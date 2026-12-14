@@ -1,0 +1,50 @@
+"""For a separate approved Linux test copy. No service, disk, task or socket access."""
+import ast
+from pathlib import Path
+import hashlib
+import json
+import re
+
+class Refusal(Exception):
+    pass
+
+def digest(data):
+    return hashlib.sha256(json.dumps(data,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+
+# Load only the actual response method. Importing the live supervisor reads protected state.
+source = (Path(__file__).resolve().parents[1]/'guest'/'d_supervisor.py').read_text()
+service, = [n for n in ast.parse(source).body if isinstance(n,ast.ClassDef) and n.name == 'Service']
+method, = [n for n in service.body if isinstance(n,ast.FunctionDef) and n.name == 'respond']
+INSTANCE = '@@VH_GUID_1@@'
+exec(compile(ast.Module(body=[method],type_ignores=[]),'response-method','exec'))
+
+class Trial:
+    seq = 125
+    def __init__(self,exc,stage,bad=False):
+        self.exc,self.where,self.bad,self.store,self.fenced = exc,stage,bad,self,False
+    def call(self,q):
+        self.stage = self.where
+        raise self.exc
+    def verify(self):
+        if self.bad:
+            raise Refusal('STORE')
+
+q = dict(payload={'x':1})
+for exc,phase,kind,code in [
+        (Refusal('ER2_CLOSED'),'BINDING','REFUSED','ER2_CLOSED'),
+        (Refusal('BUSY'),'ADMISSION','REFUSED','BUSY'),
+        (Refusal('STALE_GRANT'),'AUTHORITY','REFUSED','STALE_GRANT'),
+        (Refusal('DEADLINE'),'BINDING','REFUSED','DEADLINE'),
+        (Refusal('HIGH_WATER'),'LEDGER','LEDGER_ERROR','HIGH_WATER'),
+        (RuntimeError('private value'),'LAUNCH','INTERNAL','GUEST_EXCEPTION')]:
+    for bad in (False,True):
+        t = Trial(exc,phase,bad)
+        v = respond(t,q)
+        assert (v['kind'],v['code'],v['stage']) == (kind,code,phase)
+        assert v['status']=='ERROR' and v['effects']=='UNKNOWN' and v['requestDigest']==digest(q['payload'])
+        assert 'private value' not in str(v)
+        if bad:
+            assert t.fenced and v['ledger']=='UNAVAILABLE' and 'storeId' not in v and 'highWater' not in v
+        else:
+            assert v['ledger']=='AVAILABLE' and v['storeId']==INSTANCE and v['highWater']==125
+print('Guest response cases 12')

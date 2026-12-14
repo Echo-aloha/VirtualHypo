@@ -1,0 +1,226 @@
+#requires -Version 5.1
+#requires -RunAsAdministrator
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$PilotReceipt,
+    [Parameter(Mandatory)][string]$EvidenceRoot,
+    [IO.FileStream]$HeldRuntimeLock,$Timing
+)
+
+$ErrorActionPreference = 'Stop'
+$g2Watch=[Diagnostics.Stopwatch]::StartNew()
+$vmId = [guid]'@@VH_GUID_1@@'
+$controller = 'VirtualHypoV3-A2-Windows'
+$application = '@@VH_HOST_ROOT_2@@\VirtualHypoV3-Windows03\Controller'
+$state = '@@VH_HOST_ROOT_3@@\VirtualHypoV3-Windows03\windows\security'
+$canonicalExe = '@@VH_HEX_4@@'
+$source = Join-Path (Split-Path -Parent $PSScriptRoot) 'src'
+$install = Join-Path $application 'src'
+$files = 'windows-authority.mjs','windows-service.mjs'
+
+function Require([bool]$condition, [string]$message) {
+    if (-not $condition) { throw $message }
+}
+
+function Digest([string]$file) {
+    (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+}
+
+foreach ($path in $application,$install,(Split-Path -Parent $state),$PilotReceipt,$EvidenceRoot) {
+    $item = Get-Item -LiteralPath $path -Force
+    while ($null -ne $item) {
+        Require (-not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) "Unexpected reparse point: $($item.FullName)"
+        $item = if ($item -is [IO.FileInfo]) { $item.Directory } else { $item.Parent }
+    }
+}
+$receipt = Get-Content -LiteralPath $PilotReceipt -Raw | ConvertFrom-Json
+$vm = Get-VM -Id $vmId
+$parent = '@@VH_LOCATION_5@@\@@VH_HOSTNAME_6@@\recovery\windows-base.vhdx'
+Require ($receipt.SessionId -cmatch '^[0-9a-f]{32}$' -and $receipt.VmId -ieq "$vmId" -and
+    $receipt.G1 -ceq 'PASS' -and $receipt.Admission -ceq 'CLOSED' -and
+    $receipt.Parent -ieq $parent -and
+    $receipt.ParentSha256 -ceq '@@VH_HEX_7@@' -and
+    $receipt.BeforeProtector.SigningCertificate -ceq '@@VH_HEX_8@@' -and
+    $receipt.AfterProtector.SigningCertificate -ceq $receipt.BeforeProtector.SigningCertificate -and
+    $receipt.BeforeProtector.EncryptionCertificate -ceq '@@VH_HEX_9@@' -and
+    $receipt.AfterProtector.EncryptionCertificate -ceq $receipt.BeforeProtector.EncryptionCertificate) 'Validated Windows G1 receipt required.'
+$diskRoot=Join-Path (Split-Path -Parent (Split-Path -Parent $parent)) 'session-disks'
+$child = Join-Path $diskRoot ('run-' + $receipt.SessionId + '.vhdx')
+if ($receipt.EnvironmentId) {
+    Require ($receipt.Automatic -eq $true -and [Security.Principal.WindowsIdentity]::GetCurrent().IsSystem -and
+        $PSVersionTable.PSVersion.Major -ge 7) 'Unexpected runtime session identity.'
+    . (Join-Path $PSScriptRoot 'windows-runtime-state.ps1')
+    $runtimeDirectory=Join-Path $state 'automatic'
+    Assert-WindowsRuntimeLock $HeldRuntimeLock $runtimeDirectory
+    $runtime=Read-WindowsRuntimeState $runtimeDirectory
+    Require ($runtime.Phase -ceq 'ACTIVE' -and $runtime.VmId -ieq "$vmId" -and
+        $runtime.EnvironmentId -ceq $receipt.EnvironmentId -and $runtime.SessionId -ceq $receipt.SessionId -and
+        $runtime.FileId -ceq $receipt.ChildFileId -and $runtime.VhdId -ieq $receipt.ChildDiskId -and
+        $runtime.ParentSha256 -ceq $receipt.ParentSha256) 'The runtime state does not match G1.'
+    $budgetAt=$g2Watch.ElapsedMilliseconds
+    $budget=Get-WindowsRuntimeBudget (Read-WindowsRuntimePolicy $runtimeDirectory)
+    if ($null -ne $Timing) { $Timing.g2VolumeMs=$g2Watch.ElapsedMilliseconds-$budgetAt }
+    Require ($runtime.BudgetPin -ceq $budget.Pin) 'WINDOWS_RUNTIME_BUDGET_VOLUME'
+    $child=Get-WindowsRuntimeDiskPath $budget.Root $runtime
+}
+$diskAt=$g2Watch.ElapsedMilliseconds
+$drive = @(Get-VMHardDiskDrive -VM $vm)
+Require ($receipt.Child -ieq $child -and $drive.Count -eq 1 -and $drive[0].Path -ieq $child -and
+    $drive[0].ControllerType -eq 'SCSI' -and $drive[0].ControllerNumber -eq 0 -and $drive[0].ControllerLocation -eq 0 -and
+    (Get-VHD -Path $child).ParentPath -ieq $parent -and $vm.Name -ceq '@@VH_HOSTNAME_10@@' -and $vm.State -eq 'Running' -and
+    (Get-Item -LiteralPath $parent).IsReadOnly -and -not @(Get-VMNetworkAdapter -VM $vm).Count -and
+    -not @(Get-VMSnapshot -VM $vm).Count -and (Get-VMSecurity -VM $vm).TpmEnabled -and
+    (Get-VMFirmware -VM $vm).SecureBoot -eq 'On') 'Windows no longer matches the verified G1 session.'
+
+$service = Get-CimInstance -ClassName Win32_Service -Filter "Name='$controller'"
+$exe = Join-Path $application 'build\VhController-R1.exe'
+Require ($service.PathName -ceq ('"' + $exe + '" scm a2 windows') -and
+    $service.StartName -ieq ('NT SERVICE\' + $controller) -and $service.StartMode -eq 'Manual' -and
+    $service.State -in 'Running','Stopped' -and
+    (Digest $exe) -ceq $canonicalExe) 'Unexpected Windows Controller or stable R1.'
+$existing = Test-Path -LiteralPath $state
+Require ($existing -eq (Test-Path -LiteralPath (Join-Path $install $files[0]))) 'Windows security installation is partial.'
+$childImage = Get-VHD -Path $child
+$fileIdOutput = & "$env:SystemRoot\System32\fsutil.exe" file queryfileid $child
+$fileId = [regex]::Match(($fileIdOutput -join ' '),'(?i)\b0x[0-9a-f]{16,32}\b')
+Require ($LASTEXITCODE -eq 0 -and $fileId.Success -and $childImage.VhdType -eq 'Differencing' -and
+    $childImage.DiskIdentifier -ne [guid]::Empty) 'Windows session disk identity could not be anchored.'
+if ($runtime) {
+    Assert-WindowsRuntimeAcl $child 'Child' (Get-WindowsRuntimeVmSid $vmId)
+    $null=Read-WindowsRuntimeParentSeal $runtimeDirectory $runtime $parent $HeldRuntimeLock $child $budget
+} else {
+    Require ((Get-Acl -LiteralPath $parent).Sddl -ceq $receipt.ProtectedParentAcl) 'Windows parent disk protection changed.'
+}
+if ($receipt.ChildFileId -or $receipt.ChildDiskId) {
+    Require ($receipt.ChildFileId -ieq $fileId.Value -and
+        [guid]$receipt.ChildDiskId -eq $childImage.DiskIdentifier) 'Windows session disk identity changed after G1.'
+} else {
+    $receipt | Add-Member -NotePropertyMembers @{ChildFileId=$fileId.Value.ToLowerInvariant()
+        ChildDiskId=[string]$childImage.DiskIdentifier; ChildIdentityObservedAt=[DateTimeOffset]::UtcNow.ToString('o')}
+}
+if ($null -ne $Timing) { $Timing.g2DiskAndHostIdentityMs=$g2Watch.ElapsedMilliseconds-$diskAt }
+$manifest = @{}
+foreach ($leaf in $files) { $manifest[$leaf] = Digest (Join-Path $source $leaf) }
+
+$node = Join-Path $application 'build\node.exe'
+$previous = Join-Path $state 'g1.json'
+if ($existing) {
+    Require ($service.State -eq 'Stopped' -and -not (Test-Path -LiteralPath (Join-Path $state 'business.json')) -and
+        (Digest (Join-Path $install $files[0])) -ceq $manifest[$files[0]]) 'The previous Windows generation must be retired.'
+    $resetFile = Join-Path $state 'automatic\last-reset.json'
+    $reset = if ($receipt.EnvironmentId -and (Test-Path -LiteralPath $resetFile)) {
+        Read-WindowsRuntimeJson $resetFile
+    }
+    $useReset = $reset.Disposition -ceq 'ISOLATED' -and $reset.Admission -ceq 'CLOSED' -and
+        $reset.EnvironmentId -cmatch '^[0-9a-f]{32}$' -and $reset.LedgerSessionId -cmatch '^[0-9a-f]{32}$'
+    $old=$null
+    if (Test-Path -LiteralPath $previous) {
+        try { $old=Get-Content -LiteralPath $previous -Raw -Encoding UTF8 | ConvertFrom-Json }
+        catch { if(-not $useReset){throw} }
+    }
+    $disposition=Join-Path $state 'quarantine.json'
+    $recovered=Join-Path $state 'g3.json'
+    $retired=if(Test-Path -LiteralPath $recovered){
+        Get-Content -LiteralPath $recovered -Raw -Encoding UTF8 | ConvertFrom-Json
+    }
+    $preserved=if(Test-Path -LiteralPath $disposition){
+        Get-Content -LiteralPath $disposition -Raw -Encoding UTF8 | ConvertFrom-Json
+    }
+    Require ($useReset -or $old.SessionId -cmatch '^[a-f0-9]{32}$') 'The previous Windows session ID is invalid.'
+    $caseRoot=Join-Path (Split-Path -Parent $state) ('incidents\'+$old.SessionId)
+    $caseReceipt=Join-Path $caseRoot 'ledger-receipt.json'
+    $usePreserved=$preserved.Disposition -ceq 'PRESERVED_DETACHED' -and $preserved.G3 -ceq 'UNRESOLVED' -and
+        $preserved.SessionId -ceq $old.SessionId -and (Test-Path -LiteralPath $caseReceipt)
+    $priorGeneration='-'
+    if($useReset){
+        $priorKind='reset'
+        $priorSession=$reset.LedgerSessionId
+        Require ($reset.Generation -ge 1) 'WINDOWS_PREDECESSOR_STALE'
+        $priorGeneration=[string]$reset.Generation
+    }else{
+        Require ($old.G1 -ceq 'PASS' -and $old.SessionId -cne $receipt.SessionId -and $old.VmId -ieq "$vmId") 'No protected disposition for the previous Windows generation.'
+        $priorSession=$old.SessionId
+        if($usePreserved) { $priorKind='incident' }
+        elseif($retired.G3 -ceq 'PASS' -and $retired.SessionId -ceq $old.SessionId -and $retired.VmId -ieq "$vmId"){
+            $priorKind='release'
+        }else{
+            Require ($runtime -and $old.EnvironmentId -ceq $receipt.EnvironmentId) 'No protected disposition for the previous Windows generation.'
+            $priorKind='maintenance'
+        }
+    }
+    if($usePreserved){
+        $pinned=Join-Path $caseRoot 'disposition.json'
+        Require ((Digest $disposition) -ceq (Digest $pinned)) 'The archived incident proof differs.'
+    }
+    $reserveAt=$g2Watch.ElapsedMilliseconds
+    $observation = & $node --disable-warning=ExperimentalWarning (Join-Path $install $files[0]) reserve-closed $PilotReceipt $priorKind $priorSession $priorGeneration
+    $handoffAt=$g2Watch.ElapsedMilliseconds
+    if ($null -ne $Timing) { $Timing.g2ReserveMs=$handoffAt-$reserveAt }
+    Require ($LASTEXITCODE -eq 0 -and $observation) 'Windows session generation could not be reserved.'
+    $observed = $observation | ConvertFrom-Json
+    Require ($observed.hostSecurity -ceq 'CLOSED' -and $observed.sessionGeneration -ge 2) 'Unexpected reserved Windows generation.'
+    if (Test-Path -LiteralPath $previous) { Copy-Item -LiteralPath $previous -Destination (Join-Path $EvidenceRoot 'prior-g1.json') }
+    if($useReset){
+        Copy-Item -LiteralPath $resetFile -Destination (Join-Path $EvidenceRoot 'prior-reset.json')
+    }elseif($usePreserved){
+        Copy-Item -LiteralPath $disposition -Destination (Join-Path $EvidenceRoot 'prior-incident.json')
+        Remove-Item -LiteralPath $disposition
+    }elseif($priorKind -ceq 'maintenance'){
+        Require ($observed.handoff.kind -ceq 'MAINTENANCE_UNUSED' -and $observed.handoff.sessionId -ceq $priorSession -and
+            $observed.handoff.generation -eq ($observed.sessionGeneration-1) -and
+            $observed.handoff.evidenceDigest -cmatch '^[a-f0-9]{64}$') 'WINDOWS_MAINTENANCE_HANDOFF_INVALID'
+        Write-WindowsRuntimeJson (Join-Path $EvidenceRoot 'prior-unused-retirement.json') $observed.handoff
+    }else{
+        Copy-Item -LiteralPath $recovered -Destination (Join-Path $EvidenceRoot 'prior-g3.json')
+    }
+    [IO.File]::WriteAllText($previous,($receipt | ConvertTo-Json -Depth 12))
+    if($useReset){Remove-Item -LiteralPath $resetFile}
+    [ordered]@{VmId="$vmId"; SessionId=$receipt.SessionId; WindowsDevelopmentAdmission=$false
+        StableR1SHA256=$canonicalExe; Authority=$observed; State=$state} |
+        ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $EvidenceRoot 'windows-security-state.json') -Encoding UTF8
+    if ($null -ne $Timing) { $Timing.g2ReceiptHandoffMs=$g2Watch.ElapsedMilliseconds-$handoffAt }
+    return
+}
+$before = Join-Path $EvidenceRoot 'windows-service-before.mjs'
+Require (-not (Test-Path -LiteralPath $before)) 'Existing Worker rollback file.'
+Copy-Item -LiteralPath (Join-Path $install 'windows-service.mjs') -Destination $before
+Remove-Item Env:NODE_OPTIONS,Env:NODE_PATH -ErrorAction SilentlyContinue
+$controllerSid = ([Security.Principal.NTAccount]::new('NT SERVICE', $controller)).Translate([Security.Principal.SecurityIdentifier]).Value
+try {
+    $null = New-Item -Path $state -ItemType Directory
+    $acl = Get-Acl -LiteralPath $state
+    $sddl = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;$controllerSid)"
+    $acl.SetSecurityDescriptorSddlForm($sddl,[Security.AccessControl.AccessControlSections]::Access)
+    Set-Acl -LiteralPath $state -AclObject $acl
+    $ledger = Join-Path $state 'ledger'
+    $null = New-Item -Path $ledger -ItemType Directory
+    $ledgerAcl = Get-Acl -LiteralPath $ledger
+    $ledgerAcl.SetSecurityDescriptorSddlForm("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;$controllerSid)",
+        [Security.AccessControl.AccessControlSections]::Access)
+    Set-Acl -LiteralPath $ledger -AclObject $ledgerAcl
+    [IO.File]::WriteAllText((Join-Path $state 'g1.json'),($receipt | ConvertTo-Json -Depth 12))
+
+    Copy-Item -LiteralPath (Join-Path $source $files[0]) -Destination (Join-Path $install $files[0])
+    Require ((Digest (Join-Path $install $files[0])) -ceq $manifest[$files[0]]) 'Windows security module digest mismatch.'
+    $initialized = & $node --disable-warning=ExperimentalWarning (Join-Path $install $files[0]) initialize-closed $PilotReceipt
+    Require ($LASTEXITCODE -eq 0 -and $initialized) 'Windows security initialization failed.'
+    $observed = $initialized | ConvertFrom-Json
+    Require ($observed.hostSecurity -ceq 'CLOSED' -and $observed.sessionGeneration -eq 1) 'Unexpected security initialization result.'
+
+    if ((Get-Service -Name $controller).Status -eq 'Running') { Stop-Service -Name $controller }
+    Copy-Item -LiteralPath (Join-Path $source 'windows-service.mjs') -Destination (Join-Path $install 'windows-service.mjs') -Force
+    Require ((Digest (Join-Path $install 'windows-service.mjs')) -ceq $manifest['windows-service.mjs']) 'Windows Worker digest mismatch.'
+    Start-Service -Name $controller
+    Require ((Get-Service -Name $controller).Status -eq 'Running' -and (Digest $exe) -ceq $canonicalExe) 'Windows Controller failed verification.'
+    [ordered]@{VmId="$vmId"; SessionId=$receipt.SessionId; WindowsDevelopmentAdmission=$false
+        StableR1SHA256=$canonicalExe; Authority=$observed; Installed=$manifest; State=$state} |
+        ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $EvidenceRoot 'windows-security-state.json') -Encoding UTF8
+} catch {
+    $worker = Join-Path $install 'windows-service.mjs'
+    if ((Digest $worker) -cne (Digest $before)) {
+        if ((Get-Service -Name $controller).Status -eq 'Running') { Stop-Service -Name $controller }
+        Copy-Item -LiteralPath $before -Destination $worker -Force
+    }
+    if ((Get-Service -Name $controller).Status -ne 'Running') { Start-Service -Name $controller }
+    throw
+}

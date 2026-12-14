@@ -1,0 +1,99 @@
+#requires -Version 7.5
+#requires -RunAsAdministrator
+$ErrorActionPreference='Stop'
+$work='@@VH_ARCHIVE_1@@'
+$source='@@VH_ARCHIVE_2@@'
+$freshData='@@VH_HOST_ROOT_3@@\@@VH_NAMESPACE_4@@'
+$freshProgram='@@VH_HOST_ROOT_5@@\@@VH_NAMESPACE_6@@'
+$legacyProgram='@@VH_HOST_ROOT_7@@\VirtualHypoV3-Dev'
+$freshVmId=[guid]'@@VH_GUID_8@@'
+$callerSid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+if($callerSid -cne '@@VH_SID_9@@'){throw 'OPERATOR'}
+$common="$legacyProgram\A1\Adapter\dev-common.ps1"
+if((Get-FileHash -LiteralPath $common).Hash -cne '@@VH_HEX_10@@'){throw 'COMMON'}
+. $common
+
+function StageDirectory([string]$p){
+ if(!(Test-Path -LiteralPath $p)){
+  Plain (Split-Path -Parent $p)
+  $null=[IO.Directory]::CreateDirectory($p)
+  $acl=[Security.AccessControl.DirectorySecurity]::new()
+  $acl.SetOwner($admins)
+  $acl.SetAccessRuleProtection($true,$false)
+  foreach($principal in $admins,$system){
+   $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+    $principal,'FullControl','ContainerInherit,ObjectInherit','None','Allow'))
+  }
+  Set-Acl -LiteralPath $p -AclObject $acl
+ }
+ Private $p
+}
+function StagePinned([string]$from,[string]$to,[string]$sha){
+ Plain $from
+ $bytes=[IO.File]::ReadAllBytes($from)
+ Need ((Hash $bytes) -ceq $sha) 'RUNTIME_ARTIFACT_PIN'
+ if(!(Test-Path -LiteralPath $to)){SaveBytes $to $bytes}
+ Private $to
+ Need ((Digest $to) -ceq $sha) 'RUNTIME_STAGED_ARTIFACT'
+}
+
+$handover=Json "$work\WORKSTATION-NAME-HANDOVER.json"
+Need ($handover.name -ceq '@@VH_HOSTNAME_11@@' -and $handover.newVmId -ceq "$freshVmId" -and !$handover.dispatchable) 'WORKSTATION_NAME_REQUIRED'
+$freshVm=Get-VM -Id $freshVmId
+Need ($freshVm.Name -ceq '@@VH_HOSTNAME_12@@' -and $freshVm.EnhancedSessionTransportType -eq 'HvSocket' -and
+ !@(Get-VMNetworkAdapter -VM $freshVm).Count -and $freshVm.Path -ceq $handover.newConfigPath) 'WORKSTATION_VM_ID'
+$cfgRoot="$freshData\linux\config"
+$kitRoot="$freshData\admin\seed\enrollment"
+$guestFile="$freshData\admin\fresh-guest-initialized.json"
+foreach($file in "$cfgRoot\service.json","$cfgRoot\dev.json","$cfgRoot\dev.pause",$guestFile){Private $file}
+$config=Json "$cfgRoot\service.json"
+$permit=Json "$cfgRoot\dev.json"
+$guest=Json $guestFile
+Need ($config.deployment.vmId -ceq "$freshVmId" -and $permit.vmId -ceq "$freshVmId" -and $guest.vmId -ceq "$freshVmId" -and
+ $permit.dbId -ceq $config.dbId -and $permit.storeId -ceq $guest.storeId -and $permit.production -eq $false) 'WORKSTATION_STAGE_ID'
+$index="$source\release\protected\active.sha256"
+Need ((Digest $index) -ceq '@@VH_HEX_13@@') 'RUNTIME_INDEX'
+$tempRoot="$freshData\admin\linux-runtime-staging"
+StageDirectory $tempRoot
+$seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach($row in [IO.File]::ReadAllLines($index)){
+ if(!$row -or $row.StartsWith('#')){continue}
+ Need ($row -cmatch '^([A-F0-9]{64})  ((?:Controller|Adapter|Admin)/[A-Za-z0-9_.@+/-]+)$') 'RUNTIME_INDEX_RECORD'
+ $sha=$Matches[1];$entry=$Matches[2]
+ Need (!$entry.Contains('..') -and $seen.Add($entry)) 'RUNTIME_INDEX_PATH'
+ if($entry.StartsWith('Admin/')){continue}
+ $file=Join-Path $tempRoot $entry
+ $null=[IO.Directory]::CreateDirectory((Split-Path -Parent $file))
+ StagePinned (Join-Path "$legacyProgram\A1" $entry) $file $sha
+}
+Need ($seen.Count -eq 3698) 'RUNTIME_INDEX_COUNT'
+foreach($name in 'A1C','A1C\Adapter','Guest'){StageDirectory (Join-Path $tempRoot $name)}
+StagePinned "$source\release\A1C\Adapter\dev-adapter.ps1" "$tempRoot\A1C\Adapter\dev-adapter.ps1" '@@VH_HEX_14@@'
+StagePinned "$legacyProgram\A1C\Adapter\C1Channel.cs" "$tempRoot\A1C\Adapter\C1Channel.cs" '@@VH_HEX_15@@'
+$signedGuest='@@VH_ARCHIVE_16@@\fresh-guest-source.zip'
+Need ((Digest $signedGuest) -ceq '@@VH_HEX_17@@') 'GUEST_SOURCE_PIN'
+$zip=[IO.Compression.ZipFile]::OpenRead($signedGuest)
+try{
+ foreach($name in 'c1_probe.py','maint_status.py'){
+  $item=$zip.GetEntry("guest/$name")
+  Need ($item -and $item.Length -lt 524288) 'GUEST_SOURCE_ITEM'
+  $stream=$item.Open();$out=[IO.MemoryStream]::new()
+  try{
+   $stream.CopyTo($out)
+   $target="$tempRoot\Guest\$name"
+   $content=$out.ToArray()
+   if(!(Test-Path -LiteralPath $target)){SaveBytes $target $content}
+   Private $target
+   Need ((Digest $target) -ceq (Hash $content)) 'GUEST_SOURCE_READBACK'
+  }finally{$stream.Dispose();$out.Dispose()}
+ }
+}finally{$zip.Dispose()}
+$bind=[ordered]@{vmId="$freshVmId";nodeId=$config.deployment.nodeId;storeId=$permit.storeId;deploymentId=$permit.deploymentId;
+ installation=$permit.installation;dbId=$config.dbId;machineDigest=$guest.machineDigest;toolsSha256=$guest.toolsSha256;
+ owner=$callerSid;vmPath=$freshVm.Path}
+$bindingFile="$freshData\admin\workstation-runtime-binding.json"
+$encoded=$bind|ConvertTo-Json -Compress
+if(!(Test-Path -LiteralPath $bindingFile)){SaveText $bindingFile $encoded}
+Private $bindingFile
+Need ([IO.File]::ReadAllText($bindingFile) -ceq $encoded) 'FRESH_RUNTIME_BINDING_READBACK'
+Write-Host 'Pinned Linux runtime files staged. Ordinary admission remains closed.'

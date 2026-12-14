@@ -1,0 +1,521 @@
+#nullable enable
+using System.Buffers.Binary;
+using System.IO.Pipes;
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.AccessControl;
+using System.Security.Cryptography;
+using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using VirtualHypo.C1;
+
+namespace VirtualHypo.Windows;
+
+internal static class Program
+{
+    private static readonly Guid Service = Guid.Parse(Channel.WindowsService);
+    private static readonly Guid Parent = Guid.Parse("a42e7cda-d03f-480c-9cc2-a4de20abb878");
+    private const AddressFamily HyperV = (AddressFamily)34;
+
+    private sealed record Binding(Guid VmId, Guid DeploymentId, Guid NodeId);
+    private sealed record Settings(Binding Binding, string AccountSid);
+    private sealed record Hello(int Major, int Minor, string Op, Guid RequestId, long DeadlineUtc, Binding Binding);
+    private sealed record Welcome(Hello Request, Guid AgentInstanceId, string AccountSid, bool AcceptingTasks);
+    private sealed record TaskEnvelope(int Major, int Minor, string Op, Guid RequestId, long DeadlineUtc,
+        Binding Binding, WindowsAgentTasks.Command Command);
+    private sealed record AdapterHello(Guid Nonce);
+    private sealed record ColdBootProbe(Hello Request, Guid Challenge,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? EnvironmentId = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Timing = false);
+    private sealed record ColdBootReply(ColdBootProbe Probe, Guid AgentInstanceId, string AccountSid, string EvidenceBase64,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GuestTiming = null);
+    private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web)
+    {
+        PropertyNameCaseInsensitive = false,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        RespectRequiredConstructorParameters = true
+    };
+
+    private static async Task<int> Main(string[] args)
+    {
+        var mainStarted = Stopwatch.GetTimestamp();
+        byte[]? key = null;
+        try
+        {
+            if(args is ["package-client"])return await WindowsPackageHost.Client(null);
+            if(args is ["package-client",var destination])return await WindowsPackageHost.Client(destination);
+            if(args is ["package-host",var caller])return await WindowsPackageHost.Serve(caller);
+            if (args is ["enroll-task"])
+            {
+                TaskAccount.Enroll(Console.ReadLine() ?? throw new InvalidDataException("TASK_ENROLLMENT_INPUT"));
+                return 0;
+            }
+            if (args is ["verify-task"] or ["verify-task-vm-session"])
+            {
+                await TaskProbe.Verify(args[0] == "verify-task-vm-session");
+                return 0;
+            }
+            if (args is ["diagnostic-appcontainer-sid"])
+            {
+                Console.WriteLine(AppContainerIdentity.Derive().Value);
+                return 0;
+            }
+            if (args.Length == 2 && args[0] is "supervisor-service" or "supervisor-auto")
+            {
+                const string approvedPath = @"@@VH_HOST_ROOT_1@@\VirtualHypoV3-Windows\supervisor\session.json";
+                Require(Path.GetFullPath(args[1]) == approvedPath, "WINDOWS_SUPERVISOR_CONFIG");
+                var configuration = Decode<WindowsSupervisor.Configuration>(await File.ReadAllBytesAsync(approvedPath));
+                bool automatic = args[0] == "supervisor-auto";
+                if (configuration.Persistent)
+                {
+                    Require(automatic && configuration.BootId == Guid.Empty && configuration.Generation != Guid.Empty,
+                        "WINDOWS_SUPERVISOR_CONFIG");
+                    var timing = new WindowsBootTiming();
+                    return WindowsService.Dispatch(WindowsSupervisor.ServiceName,
+                        token => WindowsSupervisor.Listen(configuration, token),
+                        async token =>
+                        {
+                            WindowsComponentSecurity.Supervisor(new SecurityIdentifier(configuration.AgentSid));
+                            await WindowsColdBoot.PrepareGuest(configuration, token, timing);
+                            var evidence = ReadBootEvidence(await File.ReadAllBytesAsync(WindowsColdBoot.Evidence, token),
+                                Guid.Empty, configuration.Generation);
+                            configuration = configuration with { BootId = evidence.GetProperty("BootId").GetGuid() };
+                            timing.CompleteScm();
+                            timing.Publish(configuration.Generation, configuration.BootId);
+                        }, () => timing.EnterScm(mainStarted));
+                }
+                return WindowsService.Dispatch(WindowsSupervisor.ServiceName, async token =>
+                {
+                    if (automatic) await WindowsColdBoot.PrepareGuest(configuration, token);
+                    await WindowsSupervisor.Listen(configuration, token);
+                });
+            }
+            bool coldBoot = (args.Length is 3 or 4 || (args.Length == 5 && args[4] == "--timing")) && args[0] == "boot-info";
+            if (!coldBoot && (args.Length != 2 || args[0] is not ("agent-service" or "adapter-service" or "hello")))
+                return 2;
+            var config = Path.GetFullPath(args[1]);
+            var settings = Decode<Settings>(await File.ReadAllBytesAsync(config));
+            Require(settings.Binding != null && settings.Binding.VmId != Guid.Empty &&
+                    settings.Binding.DeploymentId != Guid.Empty && settings.Binding.NodeId != Guid.Empty &&
+                    settings.Binding.VmId != settings.Binding.NodeId, "CHANNEL_CONFIG");
+            var account = new SecurityIdentifier(settings.AccountSid);
+            key = await File.ReadAllBytesAsync(Path.Combine(Path.GetDirectoryName(config)!, "channel.key"));
+            Require(key.Length == 32, "CHANNEL_KEY");
+            if (args[0] == "agent-service")
+            {
+                using var identity = WindowsIdentity.GetCurrent();
+                var principal = new WindowsPrincipal(identity);
+                Require(identity.User == account && !identity.IsSystem &&
+                        !principal.IsInRole(WindowsBuiltInRole.Administrator), "AGENT_IDENTITY");
+                long scmStarted = 0;
+                return WindowsService.Dispatch("vh3agent", token => Listen(settings, key, token, mainStarted, scmStarted),
+                    entering: () => scmStarted = Stopwatch.GetTimestamp());
+            }
+            if (args[0] == "adapter-service")
+                return WindowsService.Dispatch("VirtualHypoV3-Windows03-Adapter", token =>
+                    Task.WhenAll(MonitorGuest(settings, key, Path.GetDirectoryName(config)!, token),
+                        ListenAdapterTasks(settings, key, Path.GetDirectoryName(config)!, token)),
+                    _ =>
+                    {
+                        WindowsComponentSecurity.HostAdapter();
+                        return Task.CompletedTask;
+                    });
+            object observation = coldBoot ? ProbeColdBoot(settings, key, Guid.ParseExact(args[2], "D"),
+                args.Length >= 4 ? Guid.ParseExact(args[3], "N") : null, args.Length == 5) : Probe(settings, key);
+            Console.WriteLine(JsonSerializer.SerializeToElement(observation, Wire));
+            return 0;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or JsonException or
+            SocketException or UnauthorizedAccessException or CryptographicException or TimeoutException or FormatException or
+            InvalidOperationException or KeyNotFoundException or System.ComponentModel.Win32Exception)
+        {
+            Console.Error.WriteLine(error is SocketException socket ? $"SOCKET:{socket.NativeErrorCode}" : error.GetType().Name);
+            return 1;
+        }
+        finally
+        {
+            if (key != null) CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
+    private static async Task ListenAdapterTasks(Settings settings, byte[] channelKey, string config, CancellationToken stop)
+    {
+        var controller = (SecurityIdentifier)new NTAccount("NT SERVICE", "VirtualHypoV3-A2-Windows").Translate(typeof(SecurityIdentifier));
+        using var identity = WindowsIdentity.GetCurrent();
+        var acl = new PipeSecurity();
+        acl.SetAccessRuleProtection(true, false);
+        acl.AddAccessRule(new PipeAccessRule(identity.User!, PipeAccessRights.FullControl, AccessControlType.Allow));
+        acl.AddAccessRule(new PipeAccessRule(controller, PipeAccessRights.ReadWrite, AccessControlType.Allow));
+        byte[] statusKey = await File.ReadAllBytesAsync(Path.Combine(config, "status.key"), stop);
+        Require(statusKey.Length == 32, "STATUS_KEY");
+        using var dataLife=CancellationTokenSource.CreateLinkedTokenSource(stop);
+        using var data=new WindowsPackageRoute(dataLife.Token);
+        var dataListener=data.ServePipe(WindowsPackageEndpoint.AdapterPipe,controller);
+        try
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                using var pipe = NamedPipeServerStreamAcl.Create("VirtualHypoV3.Windows.Adapter.Tasks", PipeDirection.InOut,
+                    1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 65536, 65536, acl);
+                await pipe.WaitForConnectionAsync(stop);
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                timeout.CancelAfter(TimeSpan.FromSeconds(12));
+                try
+                {
+                    var hello = await WindowsSupervisor.Read<AdapterHello>(pipe, timeout.Token);
+                    bool allowed = false;
+                    pipe.RunAsClient(() =>
+                    {
+                        using var peer = WindowsIdentity.GetCurrent();
+                        allowed = peer.User == controller;
+                    });
+                    Require(allowed && hello.Nonce != Guid.Empty, "WINDOWS_ADAPTER_CLIENT");
+                    string challenge = Convert.ToHexString(HMACSHA256.HashData(statusKey,
+                        Encoding.ASCII.GetBytes($"VH3-WindowsAdapter/ready/{hello.Nonce:D}")));
+                    await WindowsSupervisor.Write(pipe, new {hello.Nonce, challenge}, timeout.Token);
+                    var command = await WindowsSupervisor.Read<WindowsAgentTasks.Command>(pipe, timeout.Token);
+                    Require(command.Generation != Guid.Empty && command.AgentInstance != Guid.Empty &&
+                        command.Op is "identity" or "begin" or "put" or "run" or "result" or "artifact" or "cancel"
+                            or "finalize" or "queryCleanup" or "package-arm" or "package-cancel" or "package-run" or "package-result"
+                            or "package-validation-result" or "package-validation-clear" &&
+                        command.Payload.Length <= 128 * 1024, "WINDOWS_ADAPTER_COMMAND");
+                    WindowsPackageRoute.Chain? chain=null;
+                    if(command.Op=="package-arm")
+                    {
+                        if(dataListener.IsCompleted)await dataListener;
+                        chain=Decode<WindowsPackageRoute.Chain>(Convert.FromBase64String(command.Payload));
+                        var ticket=chain.Validate();
+                        Require(ticket.VmId==settings.Binding.VmId && ticket.DeploymentId==settings.Binding.DeploymentId &&
+                            ticket.NodeId==settings.Binding.NodeId && ticket.AgentId==command.AgentInstance &&
+                            ticket.EnvironmentId==command.Generation,"PACKAGE_ADAPTER_BINDING");
+                    }
+                    else if(command.Op is "package-cancel" or "cancel" or "package-validation-clear")
+                        data.Cancel(Guid.Empty);
+                    var forwarded=chain is null?command:command with
+                    {
+                        Payload=Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(chain.Remote(),Wire))
+                    };
+                    var request = new TaskEnvelope(3, 0, "windowsTask", hello.Nonce, Now() + 9500, settings.Binding, forwarded);
+                    var channel = new Channel(9500, true, Channel.WindowsService);
+                    var frame = Channel.Pack(channelKey, JsonSerializer.SerializeToUtf8Bytes(request, Wire), "host", true);
+                    byte[] json = Channel.Unpack(channelKey, channel.Exchange(settings.Binding.VmId, frame), "guest", true);
+                    using var response = JsonDocument.Parse(json);
+                    var value = response.RootElement;
+                    Require(value.GetProperty("requestId").GetGuid() == hello.Nonce &&
+                        value.GetProperty("generation").GetGuid() == command.Generation &&
+                        value.GetProperty("attempt").GetGuid() == command.Attempt &&
+                        value.GetProperty("agentInstanceId").GetGuid() == command.AgentInstance &&
+                        channel.Peer == $"{settings.Binding.VmId:D}/{Service:D}", "WINDOWS_ADAPTER_REPLY_BINDING");
+                    if(chain is not null && value.GetProperty("payload").GetProperty("state").GetString()=="ARMED")
+                        data.Arm(chain.Host,(link,stop)=>WindowsPackageRoute.Relay(link,chain.Guest,
+                            async ct=>new WindowsPackageRoute.Carrier(
+                                await WindowsPackageEndpoint.ConnectGuest(settings.Binding.VmId,ct)),stop));
+                    if(command.Op=="package-validation-clear" && value.GetProperty("payload").GetProperty("state").GetString()=="CLEARED"
+                        && data.ReadDiagnostic(command.Attempt) is { } trace)
+                    {
+                        var detail=Decode<Dictionary<string,string?>>(Convert.FromBase64String(
+                            value.GetProperty("payload").GetProperty("data").GetString()!));
+                        detail.Add("adapter",trace);
+                        var responseData=Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(detail,Wire));
+                        json=JsonSerializer.SerializeToUtf8Bytes(new {requestId=hello.Nonce,generation=command.Generation,
+                            attempt=command.Attempt,agentInstanceId=command.AgentInstance,payload=new {state="CLEARED",data=responseData}},Wire);
+                    }
+                    string body = Convert.ToBase64String(json);
+                    string mac = Convert.ToHexString(HMACSHA256.HashData(statusKey,
+                        Encoding.ASCII.GetBytes($"VH3-WindowsAdapter/result/{hello.Nonce:D}/{body}")));
+                    await WindowsSupervisor.Write(pipe, new {body, mac}, timeout.Token);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+                    SocketException or TimeoutException or OperationCanceledException or FormatException or
+                    InvalidOperationException or JsonException or KeyNotFoundException or CryptographicException)
+                {
+                    // The host fences an indeterminate attempt; the adapter does not replay it.
+                }
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(statusKey);
+            await dataLife.CancelAsync();
+            try { await dataListener; } catch(OperationCanceledException) { }
+        }
+    }
+
+    private static object Probe(Settings settings, byte[] key)
+    {
+        var request = new Hello(3, 0, "hello", Guid.NewGuid(), Now() + 9500, settings.Binding);
+        var channel = new Channel(9500, false, Channel.WindowsService);
+        var frame = Channel.Pack(key, JsonSerializer.SerializeToUtf8Bytes(request, Wire), "host");
+        var reply = Decode<Welcome>(Channel.Unpack(key, channel.Exchange(settings.Binding.VmId, frame), "guest"));
+        Require(reply.Request == request && reply.AgentInstanceId != Guid.Empty && reply.AccountSid == settings.AccountSid &&
+                !reply.AcceptingTasks && Now() <= request.DeadlineUtc &&
+                channel.Peer == $"{settings.Binding.VmId:D}/{Service:D}", "REPLY_BINDING");
+        return new
+        {
+            vmId = settings.Binding.VmId,
+            serviceId = Service,
+            reply.AgentInstanceId,
+            reply.AccountSid,
+            reply.AcceptingTasks,
+            request.RequestId
+        };
+    }
+
+    private static object ProbeColdBoot(Settings settings, byte[] key, Guid challenge, Guid? environmentId, bool trace)
+    {
+        Require(challenge != Guid.Empty, "WINDOWS_BOOT_CHALLENGE");
+        var request = new Hello(3, 0, "boot-info", Guid.NewGuid(), Now() + 9500, settings.Binding);
+        var probe = new ColdBootProbe(request, challenge, environmentId, trace);
+        var channel = new Channel(9500, false, Channel.WindowsService);
+        var spans = trace ? new List<object>(10) : null;
+        var lastStage = "prepare";
+        var diagnosticClock = Stopwatch.StartNew();
+        void Mark(string stage, long _)
+        {
+            lastStage = stage;
+            spans?.Add(new {stage, ms = diagnosticClock.ElapsedMilliseconds});
+        }
+        try
+        {
+            var frame = Channel.Pack(key, JsonSerializer.SerializeToUtf8Bytes(new {op = "boot-info", probe}, Wire), "host");
+            var reply = Decode<ColdBootReply>(Channel.Unpack(key, channel.Exchange(settings.Binding.VmId, frame, trace ? Mark : null), "guest"));
+            Require(reply.Probe == probe && reply.AgentInstanceId != Guid.Empty && reply.AccountSid == settings.AccountSid &&
+                    Now() <= request.DeadlineUtc && channel.Peer == $"{settings.Binding.VmId:D}/{Service:D}", "WINDOWS_BOOT_PEER");
+            Require(reply.EvidenceBase64 is {Length: > 0 and <= 10924}, "WINDOWS_BOOT_EVIDENCE");
+            var evidence = Convert.FromBase64String(reply.EvidenceBase64);
+            Require(Convert.ToBase64String(evidence) == reply.EvidenceBase64, "WINDOWS_BOOT_EVIDENCE");
+            var boot = ReadBootEvidence(evidence, challenge, environmentId);
+            if (trace) Mark("authenticated", diagnosticClock.ElapsedMilliseconds);
+            if (environmentId is null) return new { reply.AgentInstanceId, Guest = boot };
+            // The MAC covers both the fresh host challenge and the exact boot-local receipt.
+            var guest = boot.EnumerateObject().ToDictionary(field => field.Name, field => field.Value);
+            guest.Add("Challenge", JsonSerializer.SerializeToElement(challenge));
+            var timings = trace ? WindowsBootTiming.Decode(reply.GuestTiming) : null;
+            return new { reply.AgentInstanceId, Guest = guest, GuestTiming = timings };
+        }
+        finally
+        {
+            if (trace)
+                Console.Error.WriteLine("VH3_PROBE_TIMING " + JsonSerializer.Serialize(new {lastStage, elapsedMs = diagnosticClock.ElapsedMilliseconds, spans}, Wire));
+        }
+    }
+
+    private static JsonElement ReadBootEvidence(byte[] bytes, Guid challenge, Guid? environmentId = null)
+    {
+        Require(bytes.Length is > 0 and <= 8192, "WINDOWS_BOOT_EVIDENCE");
+        using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 8 });
+        var evidence = document.RootElement;
+        Require(evidence.ValueKind == JsonValueKind.Object, "WINDOWS_BOOT_EVIDENCE");
+        if (environmentId is null)
+        {
+            Require(evidence.TryGetProperty("Challenge", out var recorded) && recorded.GetGuid() == challenge,
+                "WINDOWS_BOOT_EVIDENCE");
+        }
+        else
+        {
+            Require(environmentId != Guid.Empty && !evidence.TryGetProperty("Challenge", out _) &&
+                evidence.GetProperty("EnvironmentId").GetGuid() == environmentId &&
+                evidence.GetProperty("BootId").GetGuid() != Guid.Empty, "WINDOWS_BOOT_EVIDENCE");
+        }
+        var fieldNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var field in evidence.EnumerateObject())
+            Require(fieldNames.Add(field.Name), "WINDOWS_BOOT_EVIDENCE");
+        return evidence.Clone();
+    }
+
+    private static async Task MonitorGuest(Settings settings, byte[] channelKey, string config, CancellationToken stop)
+    {
+        var key = await File.ReadAllBytesAsync(Path.Combine(config, "status.key"), stop);
+        Require(key.Length == 32, "STATUS_KEY");
+        var destination = Path.GetFullPath(Path.Combine(config, "..", "status", "guest.json"));
+        var temporary = destination + ".tmp";
+        try
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                object status;
+                try
+                {
+                    var guest = Probe(settings, channelKey);
+                    status = new { state = "AUTHENTICATED", observedAt = Now(), guest };
+                }
+                catch (Exception e) when (e is IOException or InvalidDataException or SocketException or TimeoutException or
+                    FormatException or CryptographicException or JsonException or KeyNotFoundException or InvalidOperationException)
+                {
+                    status = new { state = "UNAVAILABLE", observedAt = Now(), guest = (object?)null };
+                }
+                var frame = Channel.Pack(key, JsonSerializer.SerializeToUtf8Bytes(status, Wire), "host");
+                await File.WriteAllBytesAsync(temporary, frame, stop);
+                File.Move(temporary, destination, overwrite: true);
+                await Task.Delay(3000, stop);
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+            File.Delete(temporary);
+            File.Delete(destination);
+        }
+    }
+
+    private static async Task Listen(Settings settings, byte[] key, CancellationToken stop, long mainStarted, long scmStarted)
+    {
+        var agentInstance = Guid.NewGuid();
+        const string supervisorPath = @"@@VH_HOST_ROOT_2@@\VirtualHypoV3-Windows\supervisor\session.json";
+        WindowsAgentTasks? jobs = null;
+        Guid bootId = Guid.Empty;
+        Guid? environmentId = null;
+        using var dataLife=CancellationTokenSource.CreateLinkedTokenSource(stop);
+        using var data=new WindowsPackageRoute(dataLife.Token);
+        Task? dataListener=null;
+        if (File.Exists(supervisorPath))
+        {
+            var configuration = Decode<WindowsSupervisor.Configuration>(await File.ReadAllBytesAsync(supervisorPath, stop));
+            Require(configuration.AgentSid == settings.AccountSid && configuration.Generation != Guid.Empty &&
+                configuration.Persistent == (configuration.BootId == Guid.Empty), "WINDOWS_SUPERVISOR_CONFIG");
+            if (configuration.Persistent)
+            {
+                environmentId = configuration.Generation;
+                var boot = ReadBootEvidence(await File.ReadAllBytesAsync(WindowsColdBoot.Evidence, stop),
+                    Guid.Empty, environmentId);
+                bootId = boot.GetProperty("BootId").GetGuid();
+            }
+            else bootId = configuration.BootId;
+            if(configuration.Persistent)WindowsComponentSecurity.GuestAgent();
+            dataListener=configuration.Persistent?data.ServeGuest():Task.CompletedTask;
+            jobs = new WindowsAgentTasks(configuration.Generation, bootId, agentInstance, configuration.Persistent,data,dataListener);
+        }
+        var taskRequests = new Dictionary<Guid, long>();
+        using var listener = new Socket(HyperV, SocketType.Stream, (ProtocolType)1);
+        listener.Bind(new ParentEndpoint());
+        listener.Listen(4);
+        long listening = Stopwatch.GetTimestamp();
+        try
+        {
+        while (!stop.IsCancellationRequested)
+        {
+            using var socket = await listener.AcceptAsync(stop);
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            deadline.CancelAfter(TimeSpan.FromSeconds(10));
+            using var stream = new NetworkStream(socket);
+            try
+            {
+                var header = new byte[4];
+                await stream.ReadExactlyAsync(header, deadline.Token);
+                var length = BinaryPrimitives.ReadInt32BigEndian(header);
+                Require(length > 0 && length <= (jobs is null ? Channel.Limit : 524288), "FRAME_LENGTH");
+                var frame = new byte[length];
+                await stream.ReadExactlyAsync(frame, deadline.Token);
+                var json = Channel.Unpack(key, frame, "host", project: jobs is not null);
+                var now = Now();
+                using var envelope = JsonDocument.Parse(json);
+                byte[] body;
+                if (envelope.RootElement.GetProperty("op").GetString() == "windowsTask")
+                {
+                    Require(jobs is not null, "WINDOWS_ADMISSION_CLOSED");
+                    var task = JsonSerializer.Deserialize<TaskEnvelope>(json, Wire) ?? throw new InvalidDataException("JSON_NULL");
+                    Require(task.Major == 3 && task.Minor == 0 && task.RequestId != Guid.Empty &&
+                        task.Binding == settings.Binding && task.DeadlineUtc >= now && task.DeadlineUtc <= now + 10000,
+                        "WINDOWS_TASK_BINDING");
+                    foreach (var entry in taskRequests.Where(pair => pair.Value < now).ToArray()) taskRequests.Remove(entry.Key);
+                    Require(taskRequests.Count < 2048 && taskRequests.TryAdd(task.RequestId, task.DeadlineUtc),
+                        "WINDOWS_TASK_REQUEST_REPLAY");
+                    object payload = await jobs!.Handle(task.Command, deadline.Token);
+                    body = Channel.Pack(key, JsonSerializer.SerializeToUtf8Bytes(new {task.RequestId, agentInstanceId = agentInstance,
+                        task.Command.Generation, task.Command.Attempt, payload}, Wire), "guest", project: true);
+                }
+                else if (envelope.RootElement.GetProperty("op").GetString() == "boot-info")
+                {
+                    var probe = envelope.RootElement.GetProperty("probe").Deserialize<ColdBootProbe>(Wire)
+                        ?? throw new InvalidDataException("WINDOWS_BOOT_PROBE");
+                    var request = probe.Request;
+                    Require(jobs is not null && request.Op == "boot-info" && request.Major == 3 && request.Minor == 0 &&
+                        request.RequestId != Guid.Empty && request.Binding == settings.Binding &&
+                        request.DeadlineUtc >= now && request.DeadlineUtc <= now + 10000 &&
+                        bootId != Guid.Empty && probe.Challenge != Guid.Empty && probe.EnvironmentId == environmentId &&
+                        (environmentId is not null || probe.Challenge == bootId), "WINDOWS_BOOT_CHALLENGE");
+                    var bytes = await File.ReadAllBytesAsync(WindowsColdBoot.Evidence, deadline.Token);
+                    var boot = ReadBootEvidence(bytes, bootId, environmentId);
+                    if (environmentId is not null)
+                        Require(boot.GetProperty("BootId").GetGuid() == bootId, "WINDOWS_BOOT_EVIDENCE");
+                    // Keep the common channel's object-only envelope. The exact receipt is authenticated as a string.
+                    WindowsBootTiming.Sample[]? timings = null;
+                    if (probe.Timing && environmentId is Guid environment && scmStarted != 0)
+                    {
+                        var supervisor = WindowsBootTiming.Read(environment, bootId);
+                        if (supervisor is not null)
+                            timings = [..supervisor,
+                                new(24, (long)Stopwatch.GetElapsedTime(mainStarted, scmStarted).TotalMilliseconds),
+                                new(25, (long)Stopwatch.GetElapsedTime(scmStarted, listening).TotalMilliseconds)];
+                    }
+                    var reply = new ColdBootReply(probe, agentInstance, settings.AccountSid, Convert.ToBase64String(bytes), WindowsBootTiming.Encode(timings));
+                    var payload = JsonSerializer.SerializeToUtf8Bytes(reply, Wire);
+                    // Keep the object-only Channel and its original maximum frame size.
+                    if (reply.GuestTiming is not null && payload.Length > (Channel.Limit - 128) / 4 * 3)
+                        payload = JsonSerializer.SerializeToUtf8Bytes(reply with { GuestTiming = null }, Wire);
+                    body = Channel.Pack(key, payload, "guest");
+                }
+                else
+                {
+                    var request = Decode<Hello>(json);
+                    Require(request.Major == 3 && request.Minor == 0 && request.Op == "hello" &&
+                            request.RequestId != Guid.Empty && request.Binding == settings.Binding &&
+                            request.DeadlineUtc >= now && request.DeadlineUtc <= now + 10000, "REQUEST_BINDING");
+                    var reply = new Welcome(request, agentInstance, settings.AccountSid, false);
+                    body = Channel.Pack(key, JsonSerializer.SerializeToUtf8Bytes(reply, Wire), "guest");
+                }
+                BinaryPrimitives.WriteInt32BigEndian(header, body.Length);
+                await stream.WriteAsync(header, deadline.Token);
+                await stream.WriteAsync(body, deadline.Token);
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or OperationCanceledException or
+                JsonException or FormatException or KeyNotFoundException or InvalidOperationException or CryptographicException)
+            {
+                // An invalid frame closes only its own connection.
+            }
+        }
+        }
+        finally
+        {
+            await dataLife.CancelAsync();
+            if(dataListener is not null)try {await dataListener;} catch(OperationCanceledException) { }
+        }
+    }
+
+    private static T Decode<T>(byte[] bytes)
+    {
+        Channel.ValidateJson(bytes);
+        return JsonSerializer.Deserialize<T>(bytes, Wire) ?? throw new InvalidDataException("JSON_NULL");
+    }
+
+    private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    private static void Require(bool condition, string code)
+    {
+        if (!condition) throw new InvalidDataException(code);
+    }
+
+    private sealed class ParentEndpoint : EndPoint
+    {
+        public override AddressFamily AddressFamily => HyperV;
+
+        public override SocketAddress Serialize()
+        {
+            var address = new SocketAddress(HyperV, 36);
+            var vm = Parent.ToByteArray();
+            var service = Service.ToByteArray();
+            for (var i = 0; i < vm.Length; i++)
+            {
+                address[4 + i] = vm[i];
+                address[20 + i] = service[i];
+            }
+            return address;
+        }
+
+        public override EndPoint Create(SocketAddress address) => address.Family == HyperV && address.Size == 36
+            ? this : throw new InvalidDataException("HVSOCKET_ADDRESS");
+    }
+}

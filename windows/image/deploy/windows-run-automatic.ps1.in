@@ -1,0 +1,759 @@
+#requires -Version 7.0
+#requires -RunAsAdministrator
+[CmdletBinding()]
+param()
+
+$ErrorActionPreference='Stop'
+$app='@@VH_HOST_ROOT_1@@\VirtualHypoV3-Windows03\Controller'
+$root='@@VH_HOST_ROOT_2@@\VirtualHypoV3-Windows03\windows'
+$security=Join-Path $root 'security'
+$automatic=Join-Path $security 'automatic'
+$guard=Join-Path $automatic 'active.json'
+$acceptanceWindow=Join-Path $automatic 'package-acceptance-window.json'
+$acceptanceClaim=Join-Path $automatic 'package-acceptance-claimed.json'
+$directStartPath=Join-Path $automatic 'storage-first-start.json'
+$directStart=$null
+$preservingPlanPath=Join-Path $automatic 'package-preserving-plan.json'
+$maintenanceMode=(Test-Path -LiteralPath $acceptanceWindow) -or (Test-Path -LiteralPath $acceptanceClaim) -or
+    (Test-Path -LiteralPath $preservingPlanPath) -or (Test-Path -LiteralPath $directStartPath)
+$maintenance=$null
+$diagnosticCases=$null
+$freshPlan=$null
+$report=Join-Path $app 'automatic-status\last.json'
+$deploy=Join-Path $app 'deploy'
+$vmId=[guid]'@@VH_GUID_3@@'
+$controller='VirtualHypoV3-A2-Windows'
+$adapter='VirtualHypoV3-Windows03-Adapter'
+$ref=Join-Path $security 'approved-guest-reference.json'
+$node=Join-Path $app 'build\node.exe'
+$state=Join-Path $deploy 'windows-job-state.mjs'
+$started=[DateTimeOffset]::UtcNow
+$clock=[Diagnostics.Stopwatch]::StartNew()
+$timing=[ordered]@{}
+$invocation=[guid]::NewGuid().ToString('N')
+$case=Join-Path $automatic $invocation
+$receipt=$null
+$runtimeLock=$null
+$runtimePolicy=$null
+$recoveryStarted=$false
+$startupStage='VERIFY_RELEASE'
+$diskRoot='@@VH_LOCATION_4@@\@@VH_HOSTNAME_5@@\session-disks'
+$ownsGuard=$false
+$done=$false
+$peak=0L
+$lowestFree=[long]::MaxValue
+
+function Require([bool]$ok,[string]$message) { if (-not $ok) { throw $message } }
+function Get-PackageDiagnosticCases($Window,$StartPin) {
+    $pinned=$null -ne $StartPin -and $StartPin.Contains('DiagnosticOnly')
+    $hasMode=$Window.Contains('Mode')
+    $hasCases=$Window.Contains('DiagnosticCases')
+    if(-not ($pinned -or $hasMode -or $hasCases)){return}
+    Require ($pinned -and $StartPin['DiagnosticOnly'] -is [bool] -and $StartPin['DiagnosticOnly'] -and
+        $hasMode -and $Window['Mode'] -is [string] -and $Window['Mode'] -ceq 'DIAGNOSTIC_ONLY' -and $hasCases) 'WINDOWS_PACKAGE_DIAGNOSTIC_MODE'
+    $allowed='input','result','wrong-key','old-instance','old-generation','disconnect','cancel','bad-digest'
+    $selected=$Window['DiagnosticCases']
+    Require ($selected -is [array] -and $selected.Count -ge 1 -and $selected.Count -le 8 -and
+        @($selected | Select-Object -Unique).Count -eq $selected.Count -and
+        -not @($selected | Where-Object {$_ -isnot [string] -or $_ -cnotin $allowed}).Count) 'WINDOWS_PACKAGE_DIAGNOSTIC_CASES'
+    $allowed | Where-Object {$_ -cin $selected -or ($_ -ceq 'input' -and 'result' -cin $selected)}
+}
+function Publish([string]$phase,[hashtable]$more=@{}) {
+    $record=[ordered]@{Invocation=$invocation; Phase=$phase; VmId="$vmId"; PersistentRuntime=($null -ne $runtimePolicy)
+        RequestedAt=$started.ToString('o'); ObservedAt=[DateTimeOffset]::UtcNow.ToString('o'); Dispatchable=$false}
+    foreach($key in $more.Keys){$record[$key]=$more[$key]}
+    $tmp=Join-Path (Split-Path -Parent $report) ($invocation+'.partial')
+    [IO.File]::WriteAllText($tmp,($record|ConvertTo-Json -Depth 8 -Compress))
+    # Windows may return ERROR_ACCESS_DENIED for replacement while a reader
+    # omits FILE_SHARE_DELETE. Never truncate the published file or change ACLs.
+    for($retry=0;;$retry++){
+        try { [IO.File]::Move($tmp,$report,$true); return }
+        catch [UnauthorizedAccessException],[IO.IOException] {
+            $code=$_.Exception.GetBaseException().HResult -band 65535
+            if($code -notin 5,32,33 -or $retry -ge 5){throw}
+            Start-Sleep -Milliseconds (20 -shl $retry)
+        }
+    }
+}
+function Publish-Progress([string]$phase,[hashtable]$more) {
+    try { Publish $phase $more }
+    catch [UnauthorizedAccessException],[IO.IOException] {
+        if($maintenanceMode -or -not $runtimePolicy){throw}
+        # This channel is advisory. Keep the protected guard, ledger and G3
+        # authoritative, and drain a boot that cannot advertise readiness.
+        $script:publicationFailure=$_.Exception.GetBaseException()
+        Write-Warning ("WINDOWS_STATUS_PUBLICATION_FAILED {0} {1}" -f $phase,$script:publicationFailure.HResult) -WarningAction Continue
+    }
+}
+function Ledger([string]$operation,[string]$id='') {
+    $argsForNode=@($state,$operation)
+    if($id){$argsForNode+=$id}
+    $raw=& $node @argsForNode
+    if($operation -ceq 'auto-preflight' -and $LASTEXITCODE -eq 77){throw 'WINDOWS_RUNTIME_RESET_INCOMPLETE'}
+    Require ($LASTEXITCODE -eq 0 -and $raw) "Windows authority command failed: $operation."
+    $raw|ConvertFrom-Json
+}
+function Start-Component([string]$name) {
+    $component=Get-Service -Name $name
+    Require ($component.Status -eq 'Stopped') 'WINDOWS_COMPONENT_ALREADY_STARTED'
+    $component.Start()
+    try { $component.WaitForStatus([ServiceProcess.ServiceControllerStatus]::Running,[TimeSpan]::FromSeconds(25)) }
+    catch {
+        $component.Refresh()
+        $timing.componentStartFailure=@{Service=$name;State=[string]$component.Status;Error=$_.Exception.GetType().Name}
+        throw 'WINDOWS_COMPONENT_START_UNCONFIRMED'
+    }
+}
+function Stop-Component([string]$name) {
+    $service = Get-Service -Name $name
+    if ($service.Status -ne 'Stopped') {
+        if($service.Status -ne 'StopPending'){$service.Stop()}
+        $service.WaitForStatus([ServiceProcess.ServiceControllerStatus]::Stopped,[TimeSpan]::FromSeconds(30))
+    }
+}
+function Stop-PinnedSession($proof) {
+    $vm=Get-VM -Id $vmId
+    $disks=@(Get-VMHardDiskDrive -VM $vm)
+    if ($vm.State -eq 'Off') { return }
+    $expected=Join-Path $diskRoot ('run-'+$proof.SessionId+'.vhdx')
+
+    Require ($vm.Name -ceq '@@VH_HOSTNAME_6@@' -and $proof.SessionId -cmatch '^[a-f0-9]{32}$' -and
+        $vm.State -eq 'Running' -and $disks.Count -eq 1 -and $proof.Child -ieq $expected -and
+        $disks[0].Path -ieq $expected -and $disks[0].ControllerType -eq 'SCSI' -and
+        $disks[0].ControllerNumber -eq 0 -and $disks[0].ControllerLocation -eq 0) 'The failed Windows target requires operator recovery.'
+    Stop-VM -VM $vm -Confirm:$false
+    Require ((Get-VM -Id $vmId).State -eq 'Off') 'WINDOWS_RUNTIME_STOP_UNCONFIRMED'
+}
+function Test-ResetCheckpoint($Runtime) {
+    if (-not $Runtime -or $Runtime.Phase -cnotin 'RESETTING','ISOLATED') { return $false }
+    $readiness=Join-Path $automatic ('reset-'+$Runtime.EnvironmentId+'\recovery-ready.json')
+    if (-not (Test-Path -LiteralPath $readiness)) { return $false }
+    $verified=Read-WindowsRuntimeJson $readiness
+    $verified.EnvironmentId -ceq $Runtime.EnvironmentId -and $verified.SessionId -ceq $Runtime.SessionId -and
+        $verified.FileId -ceq $Runtime.FileId -and $verified.VhdId -ieq $Runtime.VhdId -and
+        $verified.ParentSha256 -ceq $Runtime.ParentSha256 -and $verified.BudgetPin -ceq $Runtime.BudgetPin
+}
+function Continue-Runtime([string]$Reason) {
+    Require (-not $maintenanceMode) 'WINDOWS_PACKAGE_ACCEPTANCE_FENCED'
+    $script:recoveryStarted=$true
+    Assert-WindowsRuntimeLock $runtimeLock $automatic
+    $runtime=Read-WindowsRuntimeState $automatic
+    Require ($runtime -and $runtime.BudgetPin -ceq $budget.Pin) 'WINDOWS_RUNTIME_BUDGET_VOLUME'
+    $origin=$runtime.EnvironmentId
+    if(Test-Path -LiteralPath $guard){
+        $record=Read-WindowsRuntimeJson $guard
+        Require ($record.PersistentRuntime -eq $true -and $record.Invocation -cmatch '^[0-9a-f]{32}$') 'WINDOWS_LIFECYCLE_FENCED'
+        $origin=$record.Invocation
+    }
+    $attemptFile=Join-Path $automatic ('continuation-'+$origin+'.json')
+    $attempt=if(Test-Path -LiteralPath $attemptFile){Read-WindowsRuntimeJson $attemptFile}
+    else{[ordered]@{EnvironmentId=$runtime.EnvironmentId;SessionId=$runtime.SessionId;Origin=$origin;Attempts=0;Phase='RECOVERING'}}
+    Require ($attempt.EnvironmentId -ceq $runtime.EnvironmentId -and $attempt.SessionId -ceq $runtime.SessionId -and
+        $attempt.Origin -ceq $origin -and $attempt.Phase -cin 'RECOVERING','RECOVERY_PENDING' -and
+        ($attempt.Attempts -is [int] -or $attempt.Attempts -is [long]) -and
+        $attempt.Attempts -ge 0 -and $attempt.Attempts -lt 3) 'WINDOWS_RUNTIME_RECOVERY_FENCED'
+    $attempt.Attempts++
+    $attempt.Phase='RECOVERING'
+    Write-WindowsRuntimeJson $attemptFile $attempt
+    Publish 'RECOVERING' @{Reason=$Reason;Attempt=$attempt.Attempts}
+    $retaining=$false
+    try {
+        if($Reason -cne 'WINDOWS_HARNESS_DOMAIN_LOST' -and $runtime.TrustDomain -ceq $runtimePolicy.DomainSha256 -and
+            $runtime.ReleaseSha256 -ceq (Get-FileHash -LiteralPath (Join-Path $deploy 'windows-release.json')).Hash){
+            $handoff=Ledger 'runtime-handoff' $runtime.EnvironmentId
+            $retaining=$handoff.retired -eq $true
+        }
+        if($retaining){
+            $null=& (Join-Path $deploy 'windows-g3.ps1') -SessionId $handoff.sessionId -HeldRuntimeLock $runtimeLock -CompleteHandoff
+            try { Stop-Component $adapter } catch [ServiceProcess.TimeoutException] { throw 'WINDOWS_RUNTIME_HANDOFF_BUSY' }
+            Require ((Get-VM -Id $vmId).State -eq 'Off' -and (Get-Service -Name $adapter).Status -eq 'Stopped') 'WINDOWS_RUNTIME_HANDOFF_PLATFORM'
+            $phase='RECOVERED'
+            $summary=@{Power='Off';G3='PASS';Generation=$handoff.generation;SessionId=$handoff.sessionId;Continued=$true}
+        } else {
+            $null=& (Join-Path $deploy 'windows-runtime-reset.ps1') -HeldRuntimeLock $runtimeLock -Reason $Reason
+            $phase='RESET_DONE'
+            $summary=@{Power='Off';Reason='WINDOWS_RUNTIME_RESET_COMPLETE';Continued=$true}
+        }
+        try { [IO.File]::Delete($guard) } catch [IO.IOException] {
+            if(($_.Exception.HResult -band 65535) -in 32,33){
+                if($retaining){throw 'WINDOWS_RUNTIME_HANDOFF_BUSY'}
+                throw 'WINDOWS_RUNTIME_ARCHIVE_BUSY'
+            }
+            throw
+        }
+        Remove-Item -LiteralPath $attemptFile
+        Publish $phase $summary
+    } catch {
+        $detail=$_.Exception.Message
+        $known=$false
+        if($retaining){
+            $known=$detail -ceq 'WINDOWS_RUNTIME_HANDOFF_BUSY'
+        } elseif($detail -cin 'WINDOWS_RUNTIME_STOP_PENDING','WINDOWS_RUNTIME_ARCHIVE_BUSY','WINDOWS_RUNTIME_ISOLATION_BUSY') {
+            $savedRuntime=Read-WindowsRuntimeState $automatic
+            if(-not $savedRuntime -and $phase -ceq 'RESET_DONE'){
+                $savedRuntime=Read-WindowsRuntimeJson (Join-Path $automatic ('reset-'+$runtime.EnvironmentId+'\runtime.json'))
+            }
+            $known=Test-ResetCheckpoint $savedRuntime
+        }
+        $attempt.Phase=Get-WindowsRecoveryPhase $detail $known $attempt.Attempts
+        $attempt.Reason=if($detail -cmatch '^WINDOWS_[A-Z0-9_]{3,60}$'){$detail}else{'WINDOWS_RUNTIME_RECOVERY_FAILED'}
+        Write-WindowsRuntimeJson $attemptFile $attempt
+        if($attempt.Phase -ceq 'RECOVERY_PENDING'){
+            Publish 'RECOVERY_PENDING' @{Reason=$attempt.Reason;Attempt=$attempt.Attempts;G3='UNRESOLVED'}
+            return
+        }
+        throw
+    }
+}
+function Stop-MaintenanceRuntime([string]$Reason) {
+    Assert-WindowsRuntimeLock $runtimeLock $automatic
+    $evidence=Join-Path $case 'package-acceptance-failure.json'
+    $failed=Read-WindowsRuntimeState $automatic
+    $record=[ordered]@{Invocation=$invocation;RunId=$maintenance.RunId;ReleaseDigest=$maintenance.ReleaseDigest;
+        EnvironmentId=$failed.EnvironmentId;FileId=$failed.FileId;VhdId=$failed.VhdId;SessionId=$failed.SessionId;
+        Reason=$Reason;StartupStage=$startupStage;StartupTiming=$timing;Admission='UNCONFIRMED';Power='UNCONFIRMED';G3='UNRESOLVED';Disposition='BLOCKED';
+        Controller='UNCONFIRMED';Adapter='UNCONFIRMED';ReservedUnused=$false;Generation=$null}
+    try {
+        Write-WindowsRuntimeJson $evidence $record
+        if($receipt -and $receipt.SessionId -ceq $failed.SessionId){
+            try {
+                $observed=Ledger 'auto-observe' $failed.SessionId
+                $record.TaskState=@{Phase=$observed.phase;Settled=$observed.recoverable;Consumed=$observed.consumed;
+                    JobId=$observed.jobId;Verdict=$observed.verdict}
+            } catch { $record.TaskStateError=$_.Exception.Message }
+        }
+        try {
+            $fence=Ledger 'maintenance-fence' $invocation
+            $record.Generation=$fence.generation
+            $record.ReservedUnused=$fence.reservedUnused
+            $record.Admission=$fence.admission
+        } catch { $record.LedgerError=$_.Exception.Message }
+        try { Stop-Component $controller; $record.Controller='Stopped' }
+        catch { $record.ControllerError=$_.Exception.Message }
+        try { Stop-Component $adapter; $record.Adapter='Stopped' }
+        catch { $record.AdapterError=$_.Exception.Message }
+        $componentsStopped=$record.Controller -ceq 'Stopped' -and $record.Adapter -ceq 'Stopped'
+        Require ($failed -and $failed.EnvironmentId -ceq $maintenance.EnvironmentId -and
+            $failed.FileId -ceq $maintenance.FileId -and $failed.VhdId -ieq $maintenance.VhdId -and
+            ($componentsStopped -or $record.ReservedUnused)) 'WINDOWS_PACKAGE_ACCEPTANCE_STOP_FENCED'
+        $child=Get-WindowsRuntimeDiskPath $budget.Root $failed
+        $parent='@@VH_LOCATION_7@@\@@VH_HOSTNAME_8@@\recovery\windows-base.vhdx'
+        $image=Get-VHD -Path $child -ErrorAction Stop
+        $drives=@(Get-VMHardDiskDrive -VM (Get-VM -Id $vmId) -ErrorAction Stop)
+        Require ((Get-WindowsRuntimePlainItem $child $budget) -is [IO.FileInfo] -and
+            (Get-WindowsRuntimeFileId $child) -ceq $failed.FileId -and $image.DiskIdentifier -eq [guid]$failed.VhdId -and
+            $image.VhdType -eq 'Differencing' -and $image.ParentPath -ieq $parent -and $drives.Count -eq 1 -and
+            $drives[0].Path -ieq $child -and $drives[0].ControllerType -eq 'SCSI' -and
+            $drives[0].ControllerNumber -eq 0 -and $drives[0].ControllerLocation -eq 0) 'WINDOWS_PACKAGE_ACCEPTANCE_STOP_DISK'
+        Require ($record.Admission -ceq 'CLOSED') 'WINDOWS_PACKAGE_ACCEPTANCE_STOP_AUTHORITY'
+        $null=Wait-WindowsRuntimePower $automatic $failed $failed.SessionId 'MAINTENANCE_STOP' $child $parent $runtimeLock
+        Require ((Get-WindowsRuntimeFileId $child) -ceq $failed.FileId -and -not (Get-VHD -Path $child).Attached)
+            'WINDOWS_PACKAGE_ACCEPTANCE_STOP_DISK'
+        $record.Power='Off'
+        Write-WindowsRuntimeJson $evidence $record
+        if($record.ReservedUnused -and $componentsStopped){
+            $null=Ledger 'maintenance-retire-unused' $invocation
+            $record.Disposition='UNUSED_RETIRED_DISK_RETAINED'
+        }
+    } finally {
+        Write-WindowsRuntimeJson $evidence $record
+    }
+}
+Require ($PSScriptRoot -ieq $deploy -and [Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) 'Unexpected Windows lifecycle identity.'
+try {
+    $null=New-Item -ItemType Directory -Path $case
+    $verify=New-Item -ItemType Directory -Path (Join-Path $case 'installed-verify')
+    $verifyAt=$clock.ElapsedMilliseconds
+    & (Join-Path $deploy 'windows-open-session.ps1') -EvidenceRoot $verify.FullName -VerifyOnly
+    $verified=Get-Content -LiteralPath (Join-Path $verify.FullName 'installed-entry-verification.json') -Raw | ConvertFrom-Json
+    Require ($verified.Status -ceq 'VERIFIED') 'WINDOWS_RELEASE_NOT_VERIFIED'
+    $timing.releaseVerifyOnlyMs=$clock.ElapsedMilliseconds-$verifyAt
+    $policyAt=$clock.ElapsedMilliseconds
+    $runtime=$null
+    if ($verified.PersistentRuntime -eq $true) {
+        . (Join-Path $deploy 'windows-runtime-state.ps1')
+        $runtimeLock=Enter-WindowsRuntimeLock $automatic
+        $runtimePolicy=Read-WindowsRuntimePolicy $automatic
+        $migration=Join-Path $automatic 'storage-migration.json'
+        Require (Test-Path -LiteralPath $migration) 'WINDOWS_RUNTIME_MIGRATION_FENCED'
+        $migrationFile=Get-WindowsRuntimePlainItem $migration
+        Require ($migrationFile -is [IO.FileInfo] -and $migrationFile.Length -le 32768) 'WINDOWS_RUNTIME_MIGRATION_FENCED'
+        $migrationState=Read-WindowsRuntimeJson $migration
+        Require ($runtimePolicy.Version -eq 3 -and $migrationState.Version -eq 2 -and $migrationState.Phase -ceq 'COMPLETE' -and
+            $migrationState.CandidateRelease -ceq (Get-FileHash -LiteralPath (Join-Path $deploy 'windows-release.json')).Hash -and
+            $migrationState.BudgetPin -ceq (Get-WindowsRuntimeBudgetPin $runtimePolicy)) 'WINDOWS_RUNTIME_MIGRATION_FENCED'
+        $mountStarted=$clock.ElapsedMilliseconds
+        $timing.lockPolicyAndMigrationMs=$mountStarted-$policyAt
+        $budget=Get-WindowsRuntimeBudget $runtimePolicy
+        $timing.runtimeStorageVerifyMs=$clock.ElapsedMilliseconds-$mountStarted
+        $diskRoot=$budget.Root
+        $runtime=Read-WindowsRuntimeState $automatic
+        Require (-not $runtime -or $runtime.BudgetPin -ceq $budget.Pin) 'WINDOWS_RUNTIME_BUDGET_VOLUME'
+    }
+    if(Test-Path -LiteralPath $preservingPlanPath){
+        Require ($runtimePolicy -and $runtimeLock) 'WINDOWS_PRESERVING_RELEASE'
+        $installedRelease=Get-Content -LiteralPath (Join-Path $deploy 'windows-release.json') -Raw|ConvertFrom-Json
+        Require ($installedRelease.WindowsPreservingMaintenance -eq 1) 'WINDOWS_PRESERVING_RELEASE'
+        . (Join-Path $deploy 'windows-preserving-maintenance.ps1')
+        $plan=Read-WindowsPreservingPlan $preservingPlanPath $migrationState.CandidateRelease $budget
+        if((Test-WindowsPreservingPhase $plan $runtime) -ceq 'RESET'){
+            Invoke-WindowsPreservingReset $plan $runtime
+            return
+        }
+        Require (-not (Test-Path -LiteralPath $guard) -and -not (Test-Path -LiteralPath $acceptanceWindow) -and
+            -not (Test-Path -LiteralPath $acceptanceClaim)) 'WINDOWS_PRESERVING_FRESH_FENCE'
+        Confirm-WindowsPreservingIsolation $plan
+        Assert-WindowsRuntimeStorageReserve $budget.Free 0
+        Require (([IO.DriveInfo]::new('@@VH_DRIVE_9@@\')).AvailableFreeSpace -ge 32GB) 'WINDOWS_HOST_DISK_LIMIT'
+        $plan.Phase='FRESH_STARTED'
+        Write-WindowsRuntimeJson $preservingPlanPath $plan
+        $freshPlan=$plan
+        $maintenance=[ordered]@{RunId=$plan.RunId;ReleaseDigest=$plan.ReleaseDigest;VmId="$vmId";
+            EnvironmentId=$null;FileId=$null;VhdId=$null;
+            Expires=[math]::Min([long]$plan.Expires,[DateTimeOffset]::UtcNow.AddMinutes(10).ToUnixTimeMilliseconds())}
+        Write-WindowsRuntimeJson $acceptanceWindow $maintenance
+    }
+    if (Test-Path -LiteralPath $directStartPath) {
+        Require ($maintenanceMode -and $runtimePolicy.Version -eq 3 -and $runtime -and
+            -not (Test-Path -LiteralPath $guard) -and -not (Test-Path -LiteralPath $acceptanceClaim)) 'WINDOWS_RUNTIME_DIRECT_FIRST_START_FENCE'
+        $directStart=Read-WindowsRuntimeDirectFirstStart $automatic $runtime $budget $migrationState.CandidateRelease
+        Require ($directStart.Phase -ceq 'ARMED') 'WINDOWS_RUNTIME_DIRECT_FIRST_START_FENCE'
+    }
+    if($maintenanceMode -and -not $freshPlan){
+        $requiredPhase=if($directStart){'ACTIVE'}else{'REUSABLE'}
+        Require ($runtimePolicy -and $runtime -and $runtime.Phase -ceq $requiredPhase -and
+            -not (Test-Path -LiteralPath $guard) -and -not (Test-Path -LiteralPath $acceptanceClaim)) 'WINDOWS_PACKAGE_ACCEPTANCE_FENCED'
+        $windowFile=Get-WindowsRuntimePlainItem $acceptanceWindow
+        Require ($windowFile -is [IO.FileInfo] -and $windowFile.Length -le 4096) 'WINDOWS_PACKAGE_ACCEPTANCE_FENCED'
+        $maintenance=Read-WindowsRuntimeJson $acceptanceWindow
+        $now=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        Require ((-not $directStart -or $directStart.RunId -ceq $maintenance.RunId) -and $maintenance.RunId -cmatch '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -and
+            $maintenance.ReleaseDigest -ceq $migrationState.CandidateRelease.ToLowerInvariant() -and
+            $maintenance.VmId -ceq "$vmId" -and $maintenance.EnvironmentId -ceq $runtime.EnvironmentId -and
+            $maintenance.FileId -ceq $runtime.FileId -and $maintenance.VhdId -ieq $runtime.VhdId -and
+            $maintenance.Expires -gt $now -and $maintenance.Expires -le $now+720000) 'WINDOWS_PACKAGE_ACCEPTANCE_FENCED'
+        $diagnosticCases=@(Get-PackageDiagnosticCases $maintenance $directStart)
+    }
+    $domainReset=Join-Path $automatic 'domain-reset.json'
+    if($runtimePolicy -and (Test-Path -LiteralPath $domainReset)){
+        $file=Get-WindowsRuntimePlainItem $domainReset
+        Require ($file -is [IO.FileInfo] -and $file.Length -le 4096) 'WINDOWS_HARNESS_DOMAIN_MAINTENANCE'
+        $domain=Read-WindowsRuntimeJson $domainReset
+        Require ($domain.Version -eq 1 -and $domain.Phase -cin 'PENDING','COMPLETE' -and
+            $domain.ReleaseSha256 -ceq $migrationState.CandidateRelease -and $domain.BudgetPin -ceq $budget.Pin -and
+            $domain.Invocation -cmatch '^[a-f0-9]{32}$' -and $domain.EnvironmentId -cmatch '^[a-f0-9]{32}$') 'WINDOWS_HARNESS_DOMAIN_MAINTENANCE'
+        if($domain.Phase -ceq 'PENDING'){
+            if($runtime){
+                Require ($runtime.Phase -cin 'REUSABLE','RESETTING','ISOLATED' -and $runtime.EnvironmentId -ceq $domain.EnvironmentId -and
+                    $runtime.FileId -ceq $domain.FileId -and $runtime.VhdId -ieq $domain.VhdId -and
+                    $runtime.TrustDomain -ceq $domain.OriginalDomain -and $runtime.ReleaseSha256 -ceq $domain.ReleaseSha256 -and
+                    $runtimePolicy.DomainSha256 -ceq $domain.OriginalDomain) 'WINDOWS_HARNESS_DOMAIN_MAINTENANCE'
+                $closed=Ledger 'auto-preflight'
+                Require ($closed.generation -eq $domain.Generation -and $closed.sessionId -ceq $domain.RetiredSession -and
+                    $closed.permit.dispatchable -eq $false) 'WINDOWS_HARNESS_DOMAIN_MAINTENANCE'
+                if(Test-Path -LiteralPath $guard){
+                    $existing=Read-WindowsRuntimeJson $guard
+                    Require ($existing.Invocation -ceq $domain.Invocation -and $existing.PersistentRuntime) 'WINDOWS_HARNESS_DOMAIN_MAINTENANCE'
+                } else {
+                    Write-WindowsRuntimeJson $guard ([ordered]@{Invocation=$domain.Invocation;PersistentRuntime=$true;RequestedAt=$domain.PreparedAt})
+                }
+                Continue-Runtime 'WINDOWS_HARNESS_DOMAIN_LOST'
+                return
+            }
+            if(-not (Test-Path -LiteralPath $guard)){
+                $isolated=Read-WindowsRuntimeJson (Join-Path $automatic 'last-reset.json')
+                Require ($isolated.EnvironmentId -ceq $domain.EnvironmentId -and $isolated.Generation -eq $domain.Generation -and
+                    $isolated.Disposition -ceq 'ISOLATED' -and $isolated.Admission -ceq 'CLOSED') 'WINDOWS_HARNESS_DOMAIN_MAINTENANCE'
+                Publish 'RESET_DONE' @{Power='Off';Reason='WINDOWS_HARNESS_DOMAIN_ROTATION_PENDING'}
+                return
+            }
+        } else {
+            Require ($runtimePolicy.DomainSha256 -ceq $domain.ReplacementDomain) 'WINDOWS_HARNESS_DOMAIN_MAINTENANCE'
+        }
+    }
+    if ($runtimePolicy -and $runtime -and -not $directStart -and ($runtime.Phase -cne 'REUSABLE' -or
+        (Test-Path -LiteralPath $guard) -or $runtime.TrustDomain -cne $runtimePolicy.DomainSha256 -or
+        $runtime.ReleaseSha256 -cne (Get-FileHash -LiteralPath (Join-Path $deploy 'windows-release.json')).Hash)) {
+        Continue-Runtime 'WINDOWS_RUNTIME_RESET_CONTINUE'
+        return
+    }
+    $vm=Get-VM -Id $vmId
+    $drives=@(Get-VMHardDiskDrive -VM $vm)
+    if ($runtimePolicy -and -not $runtime -and (Test-Path -LiteralPath $guard)) {
+        $oldGuard=Read-WindowsRuntimeJson $guard
+        Require ($oldGuard.PersistentRuntime -eq $true -and $oldGuard.Invocation -cmatch '^[a-f0-9]{32}$' -and
+            $vm.Name -ceq '@@VH_HOSTNAME_10@@' -and $vm.State -eq 'Off' -and -not $drives.Count -and
+            (Get-Service -Name $controller).Status -eq 'Stopped' -and (Get-Service -Name $adapter).Status -eq 'Stopped' -and
+            -not (Test-Path -LiteralPath (Join-Path $security 'business.json'))) 'WINDOWS_LIFECYCLE_FENCED'
+        $preflight=Ledger 'auto-preflight'
+        $attemptPath=Join-Path $automatic ('continuation-'+$oldGuard.Invocation+'.json')
+        if(Test-Path -LiteralPath $attemptPath){
+            $attempt=Read-WindowsRuntimeJson $attemptPath
+            Require ($attempt.EnvironmentId -cmatch '^[a-f0-9]{32}$' -and $attempt.Phase -cin 'RECOVERING','RECOVERY_PENDING' -and
+                $attempt.Origin -ceq $oldGuard.Invocation -and ($attempt.Attempts -is [int] -or $attempt.Attempts -is [long]) -and
+                $attempt.Attempts -ge 1 -and $attempt.Attempts -le 3) 'WINDOWS_RUNTIME_RECOVERY_FENCED'
+            $last=Read-WindowsRuntimeJson (Join-Path $automatic 'last-reset.json')
+            $saved=Read-WindowsRuntimeJson (Join-Path $automatic ('reset-'+$attempt.EnvironmentId+'\runtime.json'))
+            Assert-WindowsRuntimeState $saved
+            $archive=Join-Path $automatic ('reset-'+$attempt.EnvironmentId)
+            $complete=Read-WindowsRuntimeJson (Join-Path $archive 'archive-complete.json')
+            $ledgerReceipt=Read-WindowsRuntimeJson (Join-Path $archive 'ledger-receipt.json')
+            Require ($attempt.SessionId -ceq $saved.SessionId -and $complete.Identity.SessionId -ceq $saved.SessionId -and
+                $complete.Identity.EnvironmentId -ceq $saved.EnvironmentId -and $complete.Identity.FileId -ceq $saved.FileId -and
+                $complete.Identity.LedgerSession -ceq $preflight.sessionId -and $complete.Identity.Generation -eq $preflight.generation -and
+                $complete.IntentSha256 -ceq (Get-FileHash -LiteralPath (Join-Path $archive 'archive-intent.json')).Hash -and
+                $ledgerReceipt.operation -ceq 'runtime-isolate' -and $ledgerReceipt.environmentId -ceq $saved.EnvironmentId -and
+                $ledgerReceipt.sessionId -ceq $preflight.sessionId -and $ledgerReceipt.generation -eq $preflight.generation -and
+                $ledgerReceipt.admission -ceq 'CLOSED' -and -not @(Get-ChildItem -LiteralPath (Join-Path $root 'state') -Force).Count -and
+                !(Test-Path -LiteralPath (Join-Path $root 'config\service.json'))) 'WINDOWS_RUNTIME_RECOVERY_FENCED'
+            Require ($saved.Phase -ceq 'ISOLATED' -and $saved.EnvironmentId -ceq $attempt.EnvironmentId -and
+                $saved.BudgetPin -ceq $budget.Pin -and (Test-ResetCheckpoint $saved) -and
+                $last.EnvironmentId -ceq $saved.EnvironmentId -and $last.Disposition -ceq 'ISOLATED' -and
+                $last.Admission -ceq 'CLOSED' -and $last.LedgerSessionId -ceq $preflight.sessionId -and
+                $last.Generation -eq $preflight.generation) 'WINDOWS_RUNTIME_RECOVERY_FENCED'
+        } else { throw 'WINDOWS_RUNTIME_RECOVERY_FENCED' }
+        Remove-Item -LiteralPath $guard
+        Remove-Item -LiteralPath $attemptPath
+        Publish 'RESET_DONE' @{Power='Off';Reason='WINDOWS_RUNTIME_RESET_COMPLETE'}
+        return
+    }
+    Require (-not (Test-Path -LiteralPath $guard) -and -not (Test-Path -LiteralPath (Join-Path $security 'business.json')) -and
+        $vm.Name -ceq '@@VH_HOSTNAME_11@@' -and $vm.State -eq 'Off' -and
+        -not @(Get-VMNetworkAdapter -VM $vm).Count) 'WINDOWS_LIFECYCLE_FENCED'
+    if ($runtime) {
+        $expected=Get-WindowsRuntimeDiskPath $diskRoot $runtime
+        Require (($directStart -or $runtime.Phase -ceq 'REUSABLE') -and $drives.Count -eq 1 -and
+            $drives[0].Path -ieq $expected -and $drives[0].ControllerType -eq 'SCSI' -and
+            $drives[0].ControllerNumber -eq 0 -and $drives[0].ControllerLocation -eq 0) 'WINDOWS_LIFECYCLE_FENCED'
+    } else { Require ($drives.Count -eq 0) 'WINDOWS_LIFECYCLE_FENCED' }
+    if($runtimePolicy){
+        $existingBytes=if($runtime){(Get-Item -LiteralPath $expected -Force).Length}else{0L}
+        Assert-WindowsRuntimeDirectReserve $budget.Free $existingBytes -FirstStart:($directStart -or -not $runtime)
+    }
+    $ledgerAt=$clock.ElapsedMilliseconds
+    $preflight=Ledger 'auto-preflight'
+    $timing.ledgerPreflightMs=$clock.ElapsedMilliseconds-$ledgerAt
+    Require ($preflight.permit.kind -ceq 'PERMANENT' -and $preflight.permit.scope -ceq 'windows-dev' -and
+        $preflight.permit.dispatchable -eq $false) 'WINDOWS_GRANT_INVALID'
+    if ($directStart) {
+        Require ($preflight.generation -eq $directStart.Generation -and $preflight.sessionId -ceq $directStart.AuthoritySession -and
+            -not (Read-WindowsPowerEvidence $automatic $runtime $runtime.SessionId 'START' $runtimeLock)) 'WINDOWS_RUNTIME_DIRECT_FIRST_START_FENCE'
+    }
+    $active=[ordered]@{Invocation=$invocation;RequestedAt=$started.ToString('o');PersistentRuntime=($null -ne $runtimePolicy)}
+    if($runtimePolicy){
+        Write-WindowsRuntimeJson $guard $active
+        $ownsGuard=$true
+        if($maintenanceMode){
+            Write-WindowsRuntimeJson $acceptanceClaim ([ordered]@{Invocation=$invocation;RunId=$maintenance.RunId;
+                ReleaseDigest=$maintenance.ReleaseDigest;EnvironmentId=$maintenance.EnvironmentId})
+            if ($directStart) {
+                $directStart.Phase='CLAIMED'
+                $directStart.Invocation=$invocation
+                Write-WindowsRuntimeJson $directStartPath $directStart
+            }
+        }
+    } else {
+        $lock=[IO.File]::Open($guard,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        $ownsGuard=$true
+        try {
+            $data=[Text.Encoding]::UTF8.GetBytes(($active|ConvertTo-Json -Compress))
+            $lock.Write($data,0,$data.Length)
+            $lock.Flush($true)
+        } finally { $lock.Dispose() }
+    }
+    $timing.preflightMs=$clock.ElapsedMilliseconds
+    $publicationFailure=$null
+    Publish-Progress 'BOOTING' @{PermanentGrantId=$preflight.permit.id; UacDuringTask=$false; GuestCredentialRequired=$false}
+    if($publicationFailure){$done=$true;throw $publicationFailure}
+    Stop-Component $adapter
+    $power=@{Automatic=$true; Reference=$ref; EvidenceRoot=$case}
+    if ($runtimePolicy) {
+        $power.RuntimeTrustDomain=$runtimePolicy.DomainSha256
+        $power.HeldRuntimeLock=$runtimeLock
+        if ($directStart) { $power.PreparedStorageStart=$true }
+    }
+    $startupStage='G1'
+    $g1At=$clock.ElapsedMilliseconds
+    & (Join-Path $deploy 'windows-g1.ps1') @power
+    $timing.g1CallMs=$clock.ElapsedMilliseconds-$g1At
+    $receiptAt=$clock.ElapsedMilliseconds
+    $receipt=Get-Content -LiteralPath (Join-Path $case 'windows-g1.json') -Raw | ConvertFrom-Json
+    Require ($receipt.G1 -ceq 'PASS' -and $receipt.Automatic -eq $true -and
+        $receipt.AgentInstanceId -cmatch '^[a-f0-9-]{36}$') 'Authenticated automatic G1 is required.'
+    if($freshPlan){
+        $maintenance=Bind-WindowsFreshAcceptance $freshPlan $receipt
+    }
+    $timing.g1ReceiptReadMs=$clock.ElapsedMilliseconds-$receiptAt
+    $startupStage='G2'
+    $g2At=$clock.ElapsedMilliseconds
+    & (Join-Path $deploy 'windows-security-state.ps1') -PilotReceipt (Join-Path $case 'windows-g1.json') -EvidenceRoot $case -HeldRuntimeLock $runtimeLock -Timing $timing
+    $timing.g2CallMs=$clock.ElapsedMilliseconds-$g2At
+    if ($runtimePolicy -and -not (Test-Path -LiteralPath (Join-Path $root 'config\service.json'))) {
+        $null=Ledger 'initialize' $receipt.SessionId
+        $controllerSid=([Security.Principal.NTAccount]::new('NT SERVICE',$controller)).Translate([Security.Principal.SecurityIdentifier]).Value
+        & "$env:SystemRoot\System32\icacls.exe" (Join-Path $root 'config\service.json') /grant:r ('*'+$controllerSid+':(R)') | Out-Null
+        Require ($LASTEXITCODE -eq 0) 'WINDOWS_RUNTIME_STORAGE_ACL'
+    }
+    if($maintenanceMode){
+        $audit=Join-Path $root 'package-audit'
+        $controllerSid=([Security.Principal.NTAccount]::new('NT SERVICE',$controller)).Translate([Security.Principal.SecurityIdentifier]).Value
+        $acl=[Security.AccessControl.DirectorySecurity]::new()
+        $acl.SetSecurityDescriptorSddlForm("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;$controllerSid)")
+        if(!(Test-Path -LiteralPath $audit)){[void][IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($audit),$acl)}
+        Require ((Get-WindowsRuntimePlainItem $audit) -is [IO.DirectoryInfo] -and
+            (Get-Acl -LiteralPath $audit).GetSecurityDescriptorSddlForm('Access') -ceq $acl.GetSecurityDescriptorSddlForm('Access')) 'WINDOWS_RUNTIME_STORAGE_ACL'
+    }
+    $startupStage='ADAPTER'
+    $adapterAt=$clock.ElapsedMilliseconds
+    Start-Component $adapter
+    $timing.adapterScmStartMs=$clock.ElapsedMilliseconds-$adapterAt
+    $status=Join-Path $root 'status\guest.json'
+    $deadline=[DateTimeOffset]::UtcNow.AddSeconds(35)
+    do {
+        if(Test-Path -LiteralPath $status) {
+            try {
+                $outer=Get-Content -LiteralPath $status -Raw | ConvertFrom-Json
+                $seen=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($outer.body)) | ConvertFrom-Json
+                $age=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $seen.observedAt
+                if($seen.state -ceq 'AUTHENTICATED' -and $seen.guest.vmId -ieq "$vmId" -and
+                    $seen.guest.agentInstanceId -ceq $receipt.AgentInstanceId -and $age -ge 0 -and $age -le 8000) { break }
+            } catch [IO.IOException] {}
+        }
+        Require ([DateTimeOffset]::UtcNow -lt $deadline) 'WINDOWS_ADAPTER_NOT_READY'
+        Start-Sleep -Milliseconds 500
+    } while ($true)
+    $timing.adapterReadyMs=$clock.ElapsedMilliseconds-$adapterAt-$timing.adapterScmStartMs
+    $businessAt=$clock.ElapsedMilliseconds
+    $business=Join-Path $security 'business.json'
+    $entry=[IO.File]::Open($business,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    try {
+        $installed=@{sessionId=$receipt.SessionId;agentInstanceId=$receipt.AgentInstanceId}
+        if ($runtimePolicy) { $installed.domainSha256=$runtimePolicy.DomainSha256 }
+        if ($maintenanceMode) {
+            $installed.packageAcceptance=@{RunId=$maintenance.RunId;ReleaseDigest=$maintenance.ReleaseDigest;
+                VmId=$maintenance.VmId;EnvironmentId=$maintenance.EnvironmentId;SessionId=$receipt.SessionId;
+                Expires=$maintenance.Expires}
+            if($diagnosticCases){$installed.packageAcceptance.DiagnosticCases=$diagnosticCases}
+        }
+        $bytes=[Text.Encoding]::UTF8.GetBytes(($installed|ConvertTo-Json -Compress))
+        $entry.Write($bytes,0,$bytes.Length)
+        $entry.Flush($true)
+    } finally { $entry.Dispose() }
+    $startupStage='CONTROLLER'
+    $controllerAt=$clock.ElapsedMilliseconds
+    $timing.businessGuardMs=$controllerAt-$businessAt
+    Start-Component $controller
+    $timing.controllerScmStartMs=$clock.ElapsedMilliseconds-$controllerAt
+    $startupStage='CLOSED_ADMISSION_WAIT'
+    # R1's client verifies SCM itself, but must not connect during StartPending.
+    Publish-Progress 'BOOTING' @{ControlState='RUNNING';EnvironmentState='GUEST_AUTHENTICATED';Admission='CLOSED';
+        Generation=$preflight.generation+1;SessionId=$receipt.SessionId}
+    $deadline=if($maintenanceMode){[DateTimeOffset]::FromUnixTimeMilliseconds($maintenance.Expires)}
+        else{[DateTimeOffset]::UtcNow.AddMinutes(2)}
+    if($diagnosticCases){
+        $startupStage='DIAGNOSTIC_ONLY'
+        $path=Join-Path $root ('package-audit\package-diagnostic-'+$maintenance.RunId.Replace('-','')+'.json')
+        do{
+            $reserved=Ledger 'auto-observe' $receipt.SessionId
+            Require ($reserved.phase -ceq 'RESERVED' -and $reserved.consumed -eq $false) 'WINDOWS_PACKAGE_DIAGNOSTIC_CLOSED'
+            if(Test-Path -LiteralPath $path){
+                $file=Get-WindowsRuntimePlainItem $path
+                Require ($file -is [IO.FileInfo] -and $file.Length -le 8192) 'WINDOWS_PACKAGE_DIAGNOSTIC_RECEIPT'
+                $diagnostic=Read-WindowsRuntimeJson $path
+                Require ($diagnostic.Mode -ceq 'DIAGNOSTIC_ONLY' -and $diagnostic.RunId -ceq $maintenance.RunId -and
+                    $diagnostic.ReleaseDigest -ceq $maintenance.ReleaseDigest -and $diagnostic.VmId -ceq "$vmId" -and
+                    $diagnostic.EnvironmentId -ceq $receipt.EnvironmentId -and $diagnostic.SessionId -ceq $receipt.SessionId -and
+                    $diagnostic.BootId -ceq $receipt.Guest.BootId -and $diagnostic.AgentInstanceId -ceq $receipt.AgentInstanceId -and
+                    $diagnostic.Generation -eq $reserved.generation -and $diagnostic.Admitted -eq $false -and
+                    $diagnostic.Consumed -eq 0 -and $diagnostic.Outcome -cin 'CLEARED','STOP_REQUESTED') 'WINDOWS_PACKAGE_DIAGNOSTIC_RECEIPT'
+                if($diagnostic.Outcome -ceq 'CLEARED'){
+                    Require ($diagnostic.GuestClear -ceq 'CLEARED' -and @($diagnostic.Cases).Count -eq $diagnosticCases.Count -and
+                        ($diagnostic.Cases.step -join ',') -ceq ($diagnosticCases -join ',') -and
+                        -not @($diagnostic.Cases | Where-Object {$_.cleanup -cne 'ABSENT' -or $_.verdict -cnotin 'PASS','ASSERTION_MISMATCH'}).Count) 'WINDOWS_PACKAGE_DIAGNOSTIC_RECEIPT'
+                }
+                Write-WindowsRuntimeJson (Join-Path $case 'package-diagnostic.json') $diagnostic
+                if($diagnostic.Outcome -ceq 'CLEARED'){throw 'WINDOWS_PACKAGE_DIAGNOSTIC_COMPLETE'}
+                throw 'WINDOWS_PACKAGE_DIAGNOSTIC_STOP_REQUESTED'
+            }
+            Require ([DateTimeOffset]::UtcNow -lt $deadline) 'WINDOWS_PACKAGE_DIAGNOSTIC_DEADLINE'
+            Start-Sleep -Seconds 1
+        } while ($true)
+    }
+    do {
+        $active=Ledger 'auto-observe' $receipt.SessionId
+        Require ($active.phase -in 'RESERVED','READY') 'WINDOWS_ADMISSION_CLOSED'
+        if($active.phase -ceq 'READY'){break}
+        Require ([DateTimeOffset]::UtcNow -lt $deadline) 'WINDOWS_ADMISSION_DEADLINE'
+        Start-Sleep -Seconds 1
+    } while ($true)
+    if($maintenanceMode){
+        $path=Join-Path $root ('package-streams\'+$maintenance.RunId.Replace('-','')+'.receipt')
+        $file=Get-WindowsRuntimePlainItem $path
+        Require ($file -is [IO.FileInfo] -and $file.Length -le 8192) 'WINDOWS_PACKAGE_ACCEPTANCE_RECEIPT'
+        $accepted=Read-WindowsRuntimeJson $path
+        Require ($accepted.RunId -ceq $maintenance.RunId -and $accepted.ReleaseDigest -ceq $maintenance.ReleaseDigest -and
+            $accepted.VmId -ceq "$vmId" -and $accepted.EnvironmentId -ceq $receipt.EnvironmentId -and
+            $accepted.SessionId -ceq $receipt.SessionId -and $accepted.BootId -ceq $receipt.Guest.BootId -and
+            $accepted.AgentInstanceId -ceq $receipt.AgentInstanceId -and
+            $accepted.Generation -eq $active.generation -and $accepted.Admitted -eq $false -and $accepted.Consumed -eq 0 -and
+            $accepted.ControlWhileStreaming -eq $true -and $accepted.GuestTaskIdentityDenied -eq $true -and
+            ($accepted.Checks.step -join ',') -ceq 'wrong-key,old-instance,old-generation,disconnect,cancel,bad-digest,input,result' -and
+            @($accepted.Checks.transferId | Select-Object -Unique).Count -eq 8 -and
+            $accepted.InputSha256 -cmatch '^[0-9a-f]{64}$' -and $accepted.ResultSha256 -cmatch '^[0-9a-f]{64}$') 'WINDOWS_PACKAGE_ACCEPTANCE_RECEIPT'
+        [IO.File]::Move($path,(Join-Path $case 'package-acceptance.json'))
+    }
+    $openedMs=$clock.ElapsedMilliseconds
+    $timing.controllerAdmissionMs=$openedMs-$controllerAt-$timing.controllerScmStartMs
+    $timing.readyAtMs=$openedMs
+    $openedAt=[DateTimeOffset]::UtcNow
+    Publish-Progress 'READY' @{Generation=$active.generation; SessionId=$receipt.SessionId;
+        ColdStartSeconds=$openedMs/1000; RuntimeReused=$receipt.RuntimeReused; ParentG1FullReads=$receipt.ParentFullReads;
+        ParentG1Sha256Ms=$receipt.TimingMs.parentSha256Ms; TimingMs=$timing}
+    if($publicationFailure){
+        $null=Ledger 'auto-release' $receipt.SessionId
+        $releaseDeadline=[DateTimeOffset]::UtcNow.AddMinutes(2)
+    }
+    $unusedDeadline=$openedAt.AddMinutes(3)
+    $deadline=$openedAt.AddMinutes(20)
+    do {
+        $bytes=(Get-Item -LiteralPath $receipt.Child).Length
+        $free=(Get-Volume -DriveLetter @@VH_DRIVE_12@@).SizeRemaining
+        $peak=[math]::Max($peak,$bytes)
+        $lowestFree=[math]::Min($lowestFree,$free)
+        if ($runtimePolicy) {
+            if (($bytes -ge 88GB -or $free -lt 32GB) -and -not $releaseDeadline) {
+                $null=Ledger 'auto-release' $receipt.SessionId
+                $releaseDeadline=[DateTimeOffset]::UtcNow.AddMinutes(2)
+            }
+            Require ($free -ge 16GB) 'WINDOWS_HOST_DISK_LIMIT'
+        } else {
+            Require ($bytes -lt 97GB -and $free -ge 32GB) 'WINDOWS_HOST_DISK_LIMIT'
+        }
+        $active=Ledger 'auto-observe' $receipt.SessionId
+        Require ($active.phase -ceq 'READY') 'WINDOWS_SESSION_UNRESOLVED'
+        if ($runtimePolicy) {
+            Require ($active.action -cne 'RESET') 'WINDOWS_RUNTIME_RESET_REQUESTED'
+            if ($active.action -ceq 'RELEASE' -and $active.recoverable) { break }
+            $now=[DateTimeOffset]::UtcNow
+            if ($active.action -ceq 'OPEN' -and ($now -ge $deadline -or
+                ($active.recoverable -and $now.ToUnixTimeMilliseconds() - $active.activity -ge 90000))) {
+                $null=Ledger 'auto-release' $receipt.SessionId
+                $releaseDeadline=$now.AddMinutes(2)
+            }
+            if ($active.action -ceq 'RELEASE' -and -not $releaseDeadline) { $releaseDeadline=$now.AddMinutes(2) }
+            Require (-not $releaseDeadline -or $now -lt $releaseDeadline) 'WINDOWS_SESSION_SETTLEMENT_DEADLINE'
+        } else {
+            if($active.recoverable){break}
+            Require ([DateTimeOffset]::UtcNow -lt $deadline -and
+                ($active.consumed -or [DateTimeOffset]::UtcNow -lt $unusedDeadline)) 'WINDOWS_SESSION_SETTLEMENT_DEADLINE'
+        }
+        Start-Sleep -Seconds 2
+    } while ($true)
+    $settledMs=$clock.ElapsedMilliseconds
+    Publish-Progress 'RECOVERING' @{Generation=$active.generation; SessionId=$receipt.SessionId; JobId=$active.jobId; Verdict=$active.verdict}
+    $g3At=$clock.ElapsedMilliseconds
+    $ledger=& (Join-Path $deploy 'windows-g3.ps1') -SessionId $receipt.SessionId -HeldRuntimeLock $runtimeLock
+    $timing.activeG3Ms=$clock.ElapsedMilliseconds-$g3At
+    $ledger | Set-Content -LiteralPath (Join-Path $case 'g3-ledger.json') -Encoding UTF8
+    $g3=Get-Content -LiteralPath (Join-Path $security 'g3.json') -Raw | ConvertFrom-Json
+    $present=Test-Path -LiteralPath $receipt.Child
+    $retained=$false
+    if ($runtimePolicy) {
+        $after=Read-WindowsRuntimeState $automatic
+        $retained=$present -and $g3.RuntimeRetained -eq $true -and $after.Phase -ceq 'REUSABLE' -and
+            $after.EnvironmentId -ceq $receipt.EnvironmentId -and $after.FileId -ceq $receipt.ChildFileId
+    }
+    Require ($g3.G3 -ceq 'PASS' -and $g3.SessionId -ceq $receipt.SessionId -and
+        (Get-VM -Id $vmId).State -eq 'Off' -and $(if($runtimePolicy){$retained}else{-not $present})) 'WINDOWS_G3_UNRESOLVED'
+    Copy-Item -LiteralPath (Join-Path $security 'g3.json') -Destination (Join-Path $case 'windows-g3.json')
+    $adapterStopAt=$clock.ElapsedMilliseconds
+    Stop-Component $adapter
+    $timing.adapterStopMs=$clock.ElapsedMilliseconds-$adapterStopAt
+    Require ((Get-Service -Name $controller).Status -eq 'Stopped') 'WINDOWS_CONTROLLER_NOT_STOPPED'
+    $completeMs=$clock.ElapsedMilliseconds
+    Publish-Progress 'RECOVERED' @{Generation=$active.generation; SessionId=$receipt.SessionId; JobId=$active.jobId;
+        Verdict=$active.verdict; G1='PASS'; G3='PASS'; Power='Off'; Controller='Stopped'; Adapter='Stopped';
+        PeakObservedDiskBytes=[math]::Max($peak,[long]$g3.DiskBytes); LowestObservedHostFreeBytes=$lowestFree;
+        ColdStartSeconds=$openedMs/1000; ReadyToDeliverySeconds=($settledMs-$openedMs)/1000;
+        G3Seconds=($completeMs-$settledMs)/1000; TotalSeconds=$completeMs/1000; TimingMs=$timing;
+        EnvironmentId=$receipt.EnvironmentId; RuntimeFileId=$receipt.ChildFileId; RuntimeVhdId=$receipt.ChildDiskId;
+        RuntimeReused=$receipt.RuntimeReused; ParentG1FullReads=$receipt.ParentFullReads; ParentG3FullReads=$g3.ParentFullReads;
+        ParentG1Sha256Ms=$receipt.TimingMs.parentSha256Ms; ParentG3Sha256Ms=$g3.TimingMs.parentSha256Ms}
+    $done=$true
+    if($publicationFailure){throw $publicationFailure}
+} catch {
+    if($done){throw}
+    $reason=$_.Exception.Message
+    $disposition=[ordered]@{Error=$reason; StartupStage=$startupStage; Timing=$timing; Invocation=$invocation; G3='UNRESOLVED'}
+    if($maintenanceMode -and $ownsGuard -and $runtimePolicy -and $runtimeLock){
+        try {
+            if($freshPlan -and -not $maintenance.EnvironmentId){
+                $path=Join-Path $case 'windows-g1.json'
+                Require (Test-Path -LiteralPath $path) 'WINDOWS_PRESERVING_FRESH_EVIDENCE'
+                $failedG1=Read-WindowsRuntimeJson $path
+                $maintenance=Bind-WindowsFreshAcceptance $freshPlan $failedG1
+            }
+            try{Stop-MaintenanceRuntime $reason}
+            finally{
+                if($diagnosticCases){Disable-ScheduledTask -TaskName '@@VH_HOSTNAME_13@@-Session' -TaskPath '\' | Out-Null}
+            }
+        }
+        catch {
+            $disposition.MaintenanceStopError=$_.Exception.Message
+            Write-WindowsRuntimeJson (Join-Path $case 'incident.json') $disposition
+        }
+    }
+    if(-not $maintenanceMode -and $ownsGuard -and $runtimePolicy -and $runtimeLock -and -not $recoveryStarted){
+        try {
+            $failed=Read-WindowsRuntimeState $automatic
+            if($reason -ceq 'WINDOWS_RUNTIME_STORAGE_RESERVE' -and (-not $failed -or $failed.Phase -ceq 'REUSABLE')){
+                $done=$true
+            } elseif($failed){
+                $resetReason=if($reason -cmatch '^WINDOWS_[A-Z0-9_]{3,60}$'){$reason}else{'WINDOWS_RUNTIME_RESET_REQUIRED'}
+                Continue-Runtime $resetReason
+                return
+            }
+        } catch {
+            $reason=$_.Exception.Message
+            $disposition.ResetError=$reason
+        }
+    }
+    if($ownsGuard -and -not $runtimePolicy) {
+        if(-not $receipt -and (Test-Path -LiteralPath (Join-Path $case 'windows-g1.json'))){
+            $receipt=Get-Content -LiteralPath (Join-Path $case 'windows-g1.json') -Raw | ConvertFrom-Json
+        }
+        if($receipt) {
+            try { if($receipt.G1 -ceq 'PASS'){ $null=Ledger 'auto-close' $receipt.SessionId } }
+            catch { $disposition.FenceError=$_.Exception.Message }
+            try { Stop-Component $controller }
+            catch { $disposition.ControllerStopError=$_.Exception.Message }
+            try { Stop-Component $adapter }
+            catch { $disposition.AdapterStopError=$_.Exception.Message }
+            try { Stop-PinnedSession $receipt }
+            catch { $disposition.ShutdownError=$_.Exception.Message }
+        }
+        [IO.File]::WriteAllText((Join-Path $case 'incident.json'),($disposition|ConvertTo-Json -Depth 5))
+    }
+    if(-not $maintenanceMode -and -not $ownsGuard -and $runtimePolicy -and $runtimeLock -and $reason -ceq 'WINDOWS_RUNTIME_MOUNT_PENDING'){
+        Publish 'RECOVERY_PENDING' @{Reason=$reason;G3='UNRESOLVED'}
+        return
+    }
+    $publicReason=if($reason -cmatch '^WINDOWS_[A-Z0-9_]{3,60}$'){$reason}else{'WINDOWS_AUTOMATIC_SESSION_BLOCKED'}
+    Publish 'BLOCKED' @{Reason=$publicReason; G3='UNRESOLVED'}
+    throw
+} finally {
+    try {
+        if($ownsGuard -and $done){
+            if($maintenanceMode){
+                [IO.File]::Move($acceptanceWindow,(Join-Path $case 'package-acceptance-window.json'))
+                [IO.File]::Move($acceptanceClaim,(Join-Path $case 'package-acceptance-claimed.json'))
+                if ($directStart) { [IO.File]::Move($directStartPath,(Join-Path $case 'storage-first-start.json')) }
+                if($freshPlan){
+                    [IO.File]::Move($preservingPlanPath,(Join-Path $case 'package-preserving-plan.json'))
+                }
+            }
+            Remove-Item -LiteralPath $guard
+        }
+    }
+    finally { if($runtimeLock){$runtimeLock.Dispose()} }
+}

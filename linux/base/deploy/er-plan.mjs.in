@@ -1,0 +1,26 @@
+// Pure G2 input verification. Cannot register a window, submit a task or start a process.
+import {createHash} from 'node:crypto';
+import assert from 'node:assert/strict';
+import {normalizeTask} from '../src/task-model.mjs';
+import {target} from '../src/e-profile.mjs';
+const sha=b=>createHash('sha256').update(b).digest('hex');
+const rows=[
+  ['1','@@VH_HEX_1@@','@@VH_HEX_2@@'],
+  ['4','@@VH_HEX_3@@','@@VH_HEX_4@@'],
+  ['5','@@VH_HEX_5@@','@@VH_HEX_6@@'],
+  ['6','@@VH_HEX_7@@','@@VH_HEX_8@@']
+];
+export function reviewPlan(original){
+  assert.equal(sha(original),'@@VH_HEX_9@@');
+  const bytes=Buffer.from(original.toString().replace('Path("proof.txt")','(Path(os.environ["VH_OUT"]) / "proof.txt")'));
+  assert.equal(sha(bytes),'@@VH_HEX_10@@');
+  const file={path:'main.py',sha256:sha(bytes),size:bytes.length,content:bytes.toString('base64')};
+  return rows.map(([n,requestDigest,proof])=>{
+    const key='er-@@VH_GUID_11@@-'+n;
+    const task={idempotencyKey:key,platform:'linux',entrypoint:file.path,arguments:[key,n],
+      artifacts:['proof.txt'],timeoutSeconds:50};
+    assert.equal(normalizeTask(target,task,[file]).requestDigest,requestDigest);
+    assert.equal(sha(key+'-'+n),proof);
+    return {task,requestDigest,proof};
+  });
+}

@@ -1,0 +1,4 @@
+@echo off
+setlocal
+node.exe "%~dp0workflow.mjs"
+exit /b %errorlevel%

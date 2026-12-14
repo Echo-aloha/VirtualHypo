@@ -1,0 +1,81 @@
+"""Local root-issued E-R permit. Only the fixed, already-finished attempt is eligible."""
+from d_model import (CONF, WORK, TASK, need, valid, protected, digest, encode, now, shape, json, stat)
+import d_runner as runner
+
+PERMIT = CONF / 'er-maintenance.json'
+ATTEMPT = '@@VH_GUID_1@@'
+JOB = '@@VH_GUID_2@@'
+BOOT = '@@VH_GUID_3@@'
+CAPTURE = '@@VH_HEX_4@@'
+RESULT = '@@VH_HEX_5@@'
+MANIFEST = '@@VH_HEX_6@@'
+LAUNCH = '@@VH_HEX_7@@'
+
+
+def authorized(current, grant, instance, p):
+    need(PERMIT.exists(), 'NO_MAINTENANCE_PERMIT')
+    protected(PERMIT)
+    need(PERMIT.stat().st_size <= 4096, 'MAINTENANCE_LIMIT')
+    auth = json.loads(PERMIT.read_bytes())
+    shape(auth, ['maintenanceId', 'writer', 'session', 'attemptId', 'storeId',
+                 'captureDigest', 'issued', 'expires', 'bindingDigest'])
+    need(valid(auth['maintenanceId']) and auth['maintenanceId'] == p['maintenanceId']
+         and auth['attemptId'] == ATTEMPT and auth['captureDigest'] == CAPTURE
+         and auth['storeId'] == instance == '@@VH_GUID_8@@'
+         and auth['bindingDigest'] == digest(p['binding'])
+         and encode(auth['writer']) == encode(grant) and grant['controllerEpoch'] > 6
+         and encode(auth['session']) == encode(current) and current['bootId'] == BOOT
+         and type(auth['issued']) is int and type(auth['expires']) is int
+         and auth['issued'] <= now() < auth['expires'] <= auth['issued']+900000,
+         'MAINTENANCE_DENIED')
+    return auth
+
+
+def handle(service, q, grant, row, instance):
+    # Called with the supervisor lock held after authentication and writer verification.
+    op, p, current = q['op'], q['payload'], q['binding']
+    auth = authorized(current, grant, instance, p)
+    b, s = p['binding'], service.store
+    need(b['attemptId'] == ATTEMPT and b['jobId'] == JOB and b['bootId'] == BOOT
+         and b['controllerEpoch'] == 5 and b['controllerInstanceId'] == '@@VH_GUID_9@@'
+         and b['requestDigest'] == '@@VH_HEX_10@@'
+         and row and row['intent']['requestId'] == '@@VH_GUID_11@@'
+         and row['intent']['leaseUntil'] < now() and not service.running and runner.zero()
+         and not (runner.CG / ('vh3job'+ATTEMPT+'.service')).exists(), 'NOT_FINISHED')
+    need(all(k in row for k in ('intent','decision','start','result')) and 'fault' not in row
+         and runner.launch_record(ATTEMPT,row['start']) == LAUNCH
+         and row['start']['pid'] == 1086 and row['start']['uid'] == row['start']['gid'] == TASK
+         and row['result']['zero'] and digest(row['result']['body']) == row['result']['resultDigest'] == RESULT
+         and row['result']['manifestDigest'] == MANIFEST, 'RESULT_CHANGED')
+    def reply(status, **extra):
+        return dict(status=status, storeId=instance, highWater=s.seq, targetBinding=b,
+                    maintenanceId=p['maintenanceId'], **extra)
+    if 'cleanup' in row or 'receipt' in row or ('ack' in row and op == 'maintenanceInspect'):
+        need(op == 'maintenanceInspect', 'QUERY_ORIGINAL_RECEIPT')
+        return reply('EXISTING_INTENT',cleanupOpId=row['ack']['cleanupOpId'])
+    identity = row['decision']['workspace']
+    job = WORK / ATTEMPT
+    need(s.unresolved() == ATTEMPT and identity == [36,28] and list(WORK.iterdir()) == [job], 'WORKSPACE')
+    runner.tree(job,identity)
+    for leaf in ('home','tmp','out','env'):
+        st = (job / leaf).lstat()
+        need(stat.S_ISDIR(st.st_mode) and st.st_uid == st.st_gid == TASK, 'TASK_OWNER')
+    files, manifest = runner.collect(job,['proof.txt'],identity)
+    need(files == row['result']['body']['files'] and digest(manifest) == MANIFEST, 'FILE_CHANGED')
+    if op == 'maintenanceInspect':
+        need(s.seq == 96 and 'ack' not in row, 'LEDGER_CHANGED')
+        return reply('VERIFIED',workspace=identity,zero=True,noGuestIntent=True,launchDigest=LAUNCH)
+    need(q['deadlineUtc'] > now() and auth['expires'] > now() and valid(p['cleanupOpId'])
+         and p['resultDigest'] == RESULT and p['manifestDigest'] == MANIFEST, 'INTENT')
+    if op == 'maintenanceAck':
+        need(s.seq == 96 and 'ack' not in row and
+             not s.db.execute("SELECT 1 FROM audit WHERE kind='ack' AND json_extract(CAST(body AS TEXT),'$.cleanupOpId')=?",
+                              (p['cleanupOpId'],)).fetchone(), 'ACK_REPLAY')
+        s.add(ATTEMPT,'ack',p)
+        return reply('STORED')
+    need(op == 'maintenanceFinalize' and s.seq == 97 and encode(row.get('ack')) == encode(p), 'ACK_REQUIRED')
+    s.add(ATTEMPT,'cleanup',dict(**p,at=now(),session=current))
+    receipt = runner.cleanup(b,identity,p,row['result'])
+    s.add(ATTEMPT,'receipt',receipt)
+    service.fenced = not receipt['success']
+    return reply('PRESENT',body=receipt,receiptDigest=digest(receipt))

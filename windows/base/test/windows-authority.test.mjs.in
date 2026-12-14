@@ -1,0 +1,322 @@
+import assert from 'node:assert/strict';
+import {randomUUID,createHash} from 'node:crypto';
+import {mkdirSync,mkdtempSync,readFileSync,realpathSync,rmSync} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {test} from 'node:test';
+import {initialize} from '../deploy/initialize.mjs';
+import {requestFor} from '../src/project-model.mjs';
+import {digest as recordDigest} from '../src/task-model.mjs';
+import {Authority,files} from '../src/service-storage.mjs';
+import {TaskStore} from '../src/task-store.mjs';
+import {consumeWindowsSubmission,initializeClosedWindowsAuthority,invalidateWindowsSession,
+  markWindowsSessionReady, recordWindowsSessionRetired,recordWindowsSessionPreserved,reserveWindowsSession,restoreUnusedWindowsReservation,
+  windowsSessionActive,requireWindowsDevelopmentGrant,recordWindowsUnusedSessionPreserved,windowsProofBootId,controlWindowsRuntime,windowsRuntimeSession,recordWindowsRuntimeIsolation,windowsCanReserveSession,verifyWindowsDomainToken} from '../src/windows-authority.mjs';
+
+const binding = {vmId:'@@VH_GUID_1@@',nodeId:randomUUID(),deploymentId:randomUUID()};
+const sid = 'S-1-5-21-100-200-300-101';
+const digest = '1'.repeat(64);
+const receipt = {Status:'COMPLETE',WindowsDevelopmentAdmission:false,VmId:binding.vmId,
+  PilotId:'1'.repeat(32),ParentSha256:digest};
+
+test('Windows ACK and volume preparation do not mark a process as running', () => {
+  const base=realpathSync(os.tmpdir());
+  const root=mkdtempSync(path.join(base,'vh3-windows-progress-'));
+  let journal,store;
+  try {
+    for(const name of ['config','state'])mkdirSync(path.join(root,'windows',name),{recursive:true});
+    const deployment={platform:'windows',nodeId:binding.nodeId,vmId:binding.vmId,
+      configGeneration:1,resourcePolicyVersion:1};
+    const {dbId,probeId}=initialize(root,'windows',{purpose:'WINDOWS_DEV',deployment});
+    const {config,anchor}=files(root,'windows');
+    const {expectedCatalog}=JSON.parse(readFileSync(config,'utf8'));
+    const options={purpose:'WINDOWS_DEV',deployment,dbId,probeId,expectedCatalog};
+    journal=new Authority(options,anchor);
+    store=new TaskStore({...options,root,journal,checkpoint:journal.checkpoint,owner:journal.owner},
+      context=>context===sid?sid:null);
+    assert.equal(store.takeover(true),'RECHECK');
+    const body=requestFor({platform:'windows',language:'cmd',resourceProfile:'build',
+      entrypoint:'main.cmd',idempotencyKey:'progress-state'},{count:1,size:5,sha256:digest});
+    const jobId=store.submitProject(sid,body,{uploadId:randomUUID(),requestDigest:body.requestDigest});
+    store.observeWindows({power:'RUNNING',agentHealth:'HEALTHY',offline:true,capacity:true,exclusive:true});
+    const claim=store.claim();
+    store.prepare(claim);
+    const {token}=store.intent(claim,{agentInstanceId:randomUUID(),bootId:randomUUID()});
+    const ack=store.running(token);
+    assert.equal(ack.guestExecutionPhase,'REQUEST_ACCEPTED');
+    assert.equal(ack.execution,'UNKNOWN');
+    assert.equal(store.observeWindowsProgress(token,'PREPARING_VOLUME').execution,'UNKNOWN');
+    assert.equal(store.observeWindowsProgress(token,'PREPARING_PROCESS').execution,'UNKNOWN');
+    assert.equal(store.observeWindowsProgress(token,'PROCESS_STARTED').execution,'RUNNING');
+    assert.equal(store.observeWindowsProgress(token,'PREPARING_VOLUME').guestExecutionPhase,'PROCESS_STARTED');
+    assert.equal(store.get(sid,jobId).events.filter(event=>event.code==='WINDOWS_GUEST_PROGRESS').length,3);
+  } finally {
+    store?.close();
+    journal?.close();
+    assert.equal(path.dirname(realpathSync(root)),base);
+    rmSync(root,{recursive:true});
+  }
+});
+
+test('blocked pilot evidence does not provision admission', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    assert.throws(() => initializeClosedWindowsAuthority(db,binding,sid,randomUUID(),{...receipt,Status:'BLOCKED'}),
+      {code:'WINDOWS_PILOT_RECEIPT'});
+    assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name='host_state'").get().n,0);
+  } finally { db.close(); }
+});
+
+test('Windows requires the current boot, its own grant and an unconsumed submission', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    const dbId = randomUUID();
+    const now = Date.now();
+    initializeClosedWindowsAuthority(db,binding,sid,dbId,receipt);
+    const request = {scope:'windows-dev',...binding,generation:2,sessionId:'2'.repeat(32),bootId:randomUUID(),
+      grantId:randomUUID(),grantDigest:digest,requestId:randomUUID(),requestDigest:'2'.repeat(64),expires:now+1000};
+    const consume = updates => consumeWindowsSubmission(db,binding,sid,dbId,{...request,...updates},now);
+    assert.throws(() => consume(),{code:'WINDOWS_ADMISSION_CLOSED'});
+    assert.throws(() => consume({scope:'linux-dev'}),{code:'WINDOWS_SUBMISSION_BINDING'});
+
+    // Only the synthetic host authority advances this in-memory fixture.
+    db.prepare("INSERT INTO session VALUES (2,?,?,?,'READY',?)").run(request.sessionId,digest,request.bootId,now);
+    db.exec("UPDATE host_state SET generation=2,admission='WINDOWS_DEV'");
+    const insertGrant = db.prepare('INSERT INTO grants VALUES (?,?,?,?,?,?,?,NULL)');
+    assert.throws(() => insertGrant.run(randomUUID(),'3'.repeat(64),'linux-dev',binding.deploymentId,sid,now-1000,now+2000),
+      /CHECK constraint failed/);
+    insertGrant.run(request.grantId,digest,'windows-dev',binding.deploymentId,sid,now-1000,now+2000);
+    const otherGrant = randomUUID(), otherDigest = '4'.repeat(64);
+    insertGrant.run(otherGrant,otherDigest,'windows-dev',randomUUID(),sid,now-1000,now+2000);
+    assert.throws(() => consume({generation:1}),{code:'WINDOWS_SESSION_STALE'});
+    assert.throws(() => consume({bootId:randomUUID()}),{code:'WINDOWS_SESSION_STALE'});
+    assert.throws(() => consume({grantId:randomUUID()}),{code:'WINDOWS_GRANT_INVALID'});
+    assert.throws(() => consume({grantId:otherGrant,grantDigest:otherDigest}),{code:'WINDOWS_GRANT_INVALID'});
+    assert.throws(() => consume({expires:now-1}),{code:'WINDOWS_SUBMISSION_EXPIRED'});
+    assert.throws(() => consumeWindowsSubmission(db,binding,'S-1-5-21-100-200-300-102',dbId,request,now),
+      {code:'WINDOWS_SECURITY_IDENTITY'});
+    assert.deepEqual(consume(),{generation:2,sessionId:request.sessionId,requestId:request.requestId});
+    assert.throws(() => consume(),{code:'WINDOWS_REQUEST_CONSUMED'});
+    assert.throws(() => consume({requestId:randomUUID()}),{code:'WINDOWS_REQUEST_CONSUMED'});
+    assert.throws(() => db.exec('DELETE FROM consumed'), /immutable submission/);
+    assert.throws(() => db.exec('UPDATE host_state SET generation=1'), /stale generation/);
+
+    db.prepare('UPDATE grants SET revokedAt=? WHERE id=?').run(now,request.grantId);
+    assert.throws(() => consume(),{code:'WINDOWS_GRANT_INVALID'});
+    assert.throws(() => db.exec('UPDATE grants SET revokedAt=NULL'), /immutable grant/);
+  } finally { db.close(); }
+});
+
+test('a retired Windows session advances the generation without reissuing the permanent grant', () => {
+  const db = new DatabaseSync(':memory:');
+  const now = 100_000;
+  const dbId = randomUUID();
+  const boot = sessionId => {
+    const challenge = randomUUID();
+    return {G1:'PASS',Admission:'CLOSED',VmId:binding.vmId,SessionId:sessionId,ParentSha256:digest,
+      BeforeProtector:{Sha256:digest},AfterProtector:{Sha256:'2'.repeat(64)},BootChallenge:challenge,
+      BootAtMs:now-5000,Guest:{Challenge:challenge}};
+  };
+  const agent = proof => ({vmId:binding.vmId,sessionId:proof.SessionId,bootId:proof.BootChallenge,
+    observedAt:now,agentInstanceId:randomUUID()});
+  const first = boot('2'.repeat(32));
+  const second = boot('3'.repeat(32));
+  try {
+    const pin = initializeClosedWindowsAuthority(db,binding,sid,dbId,first);
+    const grantId = randomUUID();
+    db.prepare('INSERT INTO grants VALUES (?,?,?,?,?,?,NULL,NULL)')
+      .run(grantId,digest,'windows-dev',binding.deploymentId,sid,now-1);
+    assert.throws(() => markWindowsSessionReady(db,pin,first,{...agent(first),observedAt:now-8001},now),
+      {code:'WINDOWS_UNVERIFIED_START'});
+    assert.throws(() => markWindowsSessionReady(db,pin,first,agent(second),now),
+      {code:'WINDOWS_UNVERIFIED_START'});
+    const unused = markWindowsSessionReady(db,pin,first,agent(first),now);
+    invalidateWindowsSession(db,pin,unused,now);
+    assert.equal(restoreUnusedWindowsReservation(db,pin,first,now),1);
+    const session = markWindowsSessionReady(db,pin,first,agent(first),now);
+    assert.equal(windowsSessionActive(db,pin,session),true);
+    const request = {scope:'windows-dev',...binding,generation:session.generation,sessionId:session.sessionId,
+      bootId:session.bootId,grantId,grantDigest:digest,requestId:randomUUID(),requestDigest:digest,expires:now+1000};
+    consumeWindowsSubmission(db,binding,sid,dbId,request,now);
+    assert.throws(() => recordWindowsSessionRetired(db,pin,session,now),{code:'WINDOWS_SESSION_NOT_INVALIDATED'});
+    invalidateWindowsSession(db,pin,session,now);
+    assert.equal(windowsSessionActive(db,pin,session),false);
+    assert.throws(() => restoreUnusedWindowsReservation(db,pin,first,now),{code:'WINDOWS_SESSION_ALREADY_USED'});
+    assert.throws(() => reserveWindowsSession(db,pin,second,now),{code:'WINDOWS_SESSION_NOT_RETIRED'});
+    recordWindowsSessionRetired(db,pin,session,now);
+    assert.equal(reserveWindowsSession(db,pin,second,now),2);
+    const next = markWindowsSessionReady(db,pin,second,agent(second),now);
+    assert.throws(() => consumeWindowsSubmission(db,binding,sid,dbId,request,now),{code:'WINDOWS_SESSION_STALE'});
+    const nextRequest={...request,generation:next.generation,sessionId:next.sessionId,bootId:next.bootId};
+    assert.throws(() => consumeWindowsSubmission(db,binding,sid,dbId,nextRequest,now),{code:'WINDOWS_REQUEST_CONSUMED'});
+    const fresh={...nextRequest,requestId:randomUUID()};
+    assert.equal(consumeWindowsSubmission(db,binding,sid,dbId,fresh,now).generation,2);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM grants WHERE expires IS NULL').get().n,1);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM consumed').get().n,2);
+    invalidateWindowsSession(db,pin,next,now);
+    const incident={Disposition:'PRESERVED_DETACHED',G3:'UNRESOLVED',Admission:'CLOSED',Power:'Off',DiskAttached:false,
+      JobVerdict:'INDETERMINATE',VmId:binding.vmId,SessionId:next.sessionId,BootChallenge:next.bootId,Generation:2,
+      JobId:randomUUID(),ChildFileId:'0x'+'1'.repeat(32),ParentSha256:digest,
+      Child:'@@VH_DRIVE_2@@\\@@VH_HOSTNAME_3@@\\session-disks\\run-'+next.sessionId+'.vhdx'};
+    assert.throws(()=>recordWindowsSessionPreserved(db,pin,{...incident,DiskAttached:true},now),
+      {code:'WINDOWS_INCIDENT_EVIDENCE_INVALID'});
+    const third = boot('4'.repeat(32));
+    assert.throws(()=>reserveWindowsSession(db,pin,third,now),{code:'WINDOWS_SESSION_NOT_RETIRED'});
+    assert.equal(recordWindowsSessionPreserved(db,pin,incident,now).admission,'CLOSED');
+    assert.throws(()=>recordWindowsSessionPreserved(db,pin,{...incident,JobId:randomUUID()},now),
+      {code:'WINDOWS_INCIDENT_EVIDENCE_CONFLICT'});
+    assert.equal(reserveWindowsSession(db,pin,third,now),3);
+    assert.equal(db.prepare('SELECT state FROM session WHERE generation=2').get().state,'INVALIDATED');
+    assert.equal(db.prepare('SELECT count(*) AS n FROM consumed').get().n,2);
+  } finally { db.close(); }
+});
+
+test('cold startup accepts only the live permanent Windows development grant', () => {
+  const db=new DatabaseSync(':memory:');
+  const now=Date.now();
+  try {
+    const pin=initializeClosedWindowsAuthority(db,binding,sid,randomUUID(),receipt);
+    const grant={id:randomUUID(),kind:'PERMANENT',scope:'windows-dev',ownerSid:sid,
+      deploymentId:binding.deploymentId,vmId:binding.vmId,issued:now-1000,production:false};
+    db.prepare('INSERT INTO grants VALUES (?,?,?,?,?,?,NULL,NULL)').run(grant.id,recordDigest(grant),
+      grant.scope,grant.deploymentId,grant.ownerSid,grant.issued);
+    assert.equal(requireWindowsDevelopmentGrant(db,pin,grant,now).id,grant.id);
+    assert.throws(()=>requireWindowsDevelopmentGrant(db,pin,{...grant,scope:'linux-dev'},now),{code:'WINDOWS_GRANT_INVALID'});
+    assert.throws(()=>requireWindowsDevelopmentGrant(db,pin,{...grant,production:true},now),{code:'WINDOWS_GRANT_INVALID'});
+    db.prepare('UPDATE grants SET revokedAt=? WHERE id=?').run(now,grant.id);
+    assert.throws(()=>requireWindowsDevelopmentGrant(db,pin,grant,now),{code:'WINDOWS_GRANT_INVALID'});
+  } finally { db.close(); }
+});
+
+test('a detached automatic boot can be preserved only before consuming any request', () => {
+  const db=new DatabaseSync(':memory:');
+  const prior=Date.now();
+  try {
+    const pin=initializeClosedWindowsAuthority(db,binding,sid,randomUUID(),receipt);
+    const boot=(value)=>({VmId:binding.vmId,SessionId:value.repeat(32),ParentSha256:digest,G1:'PASS',
+      Admission:'CLOSED',BootChallenge:randomUUID(),BootAtMs:prior,BeforeProtector:{Sha256:digest},AfterProtector:{Sha256:digest}});
+    const first=boot('2');
+    assert.equal(reserveWindowsSession(db,pin,{...first,Guest:{Challenge:first.BootChallenge}},prior),2);
+    const evidence={Disposition:'PRESERVED_DETACHED',G3:'UNRESOLVED',Admission:'CLOSED',Power:'Off',
+      DiskAttached:false,NoBusinessAccepted:true,VmId:binding.vmId,SessionId:first.SessionId,
+      Generation:2,BootChallenge:first.BootChallenge,ChildFileId:'@@VH_PARTITION_4@@',ParentSha256:digest};
+    assert.throws(()=>recordWindowsUnusedSessionPreserved(db,pin,{...evidence,DiskAttached:true}),{code:'WINDOWS_INCIDENT_EVIDENCE_INVALID'});
+    const saved=recordWindowsUnusedSessionPreserved(db,pin,evidence,prior);
+    assert.equal(saved.admission,'CLOSED');
+    assert.equal(recordWindowsUnusedSessionPreserved(db,pin,evidence,prior).evidenceDigest,saved.evidenceDigest);
+    const fresh=boot('3');
+    assert.equal(reserveWindowsSession(db,pin,{...fresh,Guest:{Challenge:fresh.BootChallenge}},prior),3);
+    const grantId=randomUUID();
+    db.prepare('INSERT INTO grants VALUES (?,?,?,?,?,?,NULL,NULL)').run(grantId,digest,'windows-dev',binding.deploymentId,sid,prior);
+    db.prepare('INSERT INTO consumed VALUES (?,?,?,?,?)').run(randomUUID(),3,grantId,digest,prior);
+    assert.throws(()=>recordWindowsUnusedSessionPreserved(db,pin,{...evidence,SessionId:fresh.SessionId,
+      BootChallenge:fresh.BootChallenge,Generation:3}),{code:'WINDOWS_SESSION_ALREADY_USED'});
+  } finally { db.close(); }
+});
+
+test('a retained Windows environment requires a new authenticated boot identity', () => {
+  const db = new DatabaseSync(':memory:');
+  const now = 100_000;
+  const environment = randomUUID();
+  const challenge = randomUUID();
+  const bootId = randomUUID();
+  const proof = {G1:'PASS',Admission:'CLOSED',Automatic:true,VmId:binding.vmId,
+    EnvironmentId:environment.replaceAll('-',''),SessionId:'2'.repeat(32),ParentSha256:digest,
+    BeforeProtector:{Sha256:digest},AfterProtector:{Sha256:digest},
+    BootChallenge:challenge,BootAtMs:now-2500,Guest:{Challenge:challenge,EnvironmentId:environment,BootId:bootId}};
+  const agent = {vmId:binding.vmId,sessionId:proof.SessionId,bootId,observedAt:now,agentInstanceId:randomUUID()};
+  try {
+    const pin = initializeClosedWindowsAuthority(db,binding,sid,randomUUID(),receipt);
+    assert.equal(windowsProofBootId(proof),bootId);
+    assert.equal(windowsProofBootId({...proof,EnvironmentId:proof.SessionId}),null);
+    assert.equal(windowsProofBootId({...proof,Guest:{...proof.Guest,BootId:challenge}}),null);
+    assert.equal(windowsProofBootId({...proof,Guest:{...proof.Guest,EnvironmentId:randomUUID()}}),null);
+    reserveWindowsSession(db,pin,proof,now);
+    assert.throws(() => markWindowsSessionReady(db,pin,proof,{...agent,bootId:challenge},now),
+      {code:'WINDOWS_UNVERIFIED_START'});
+    const live = markWindowsSessionReady(db,pin,proof,agent,now);
+    assert.equal(live.bootId,bootId);
+    invalidateWindowsSession(db,pin,live,now);
+    recordWindowsSessionRetired(db,pin,live,now);
+    const nextChallenge = randomUUID();
+    const next = {...proof,SessionId:'3'.repeat(32),BootChallenge:nextChallenge,
+      Guest:{...proof.Guest,Challenge:nextChallenge,BootId:randomUUID()}};
+    assert.throws(() => reserveWindowsSession(db,pin,{...next,Guest:{...next.Guest,BootId:bootId}},now),
+      {code:'WINDOWS_BOOT_REPLAY'});
+    reserveWindowsSession(db,pin,next,now);
+    assert.throws(() => markWindowsSessionReady(db,pin,next,{...agent,sessionId:next.SessionId},now),
+      {code:'WINDOWS_UNVERIFIED_START'});
+    assert.equal(markWindowsSessionReady(db,pin,next,
+      {...agent,sessionId:next.SessionId,bootId:next.Guest.BootId},now).generation,3);
+  } finally { db.close(); }
+});
+
+test('retained Windows ledger migrates historical consumption and accepts ten distinct uploads', () => {
+  const db=new DatabaseSync(':memory:');
+  const now=100_000, dbId=randomUUID(), grantId=randomUUID();
+  const environmentId=randomUUID(), challenge=randomUUID(), bootId=randomUUID();
+  const proof={G1:'PASS',Admission:'CLOSED',Automatic:true,VmId:binding.vmId,
+    EnvironmentId:environmentId.replaceAll('-',''),SessionId:'3'.repeat(32),ParentSha256:digest,
+    BeforeProtector:{Sha256:digest},AfterProtector:{Sha256:digest},
+    BootChallenge:challenge,BootAtMs:now-1000,Guest:{Challenge:challenge,EnvironmentId:environmentId,BootId:bootId}};
+  try {
+    const pin=initializeClosedWindowsAuthority(db,binding,sid,dbId,receipt);
+    const historical=randomUUID();
+    db.prepare('INSERT INTO grants VALUES (?,?,?,?,?,?,NULL,NULL)').run(grantId,digest,'windows-dev',binding.deploymentId,sid,now-1);
+    db.prepare('INSERT INTO consumed VALUES (?,?,?,?,?)').run(historical,1,grantId,digest,now-1);
+    assert.equal(reserveWindowsSession(db,pin,proof,now),2);
+    assert.equal(db.prepare('SELECT bodyDigest FROM consumed WHERE requestId=?').get(historical).bodyDigest,digest);
+    assert.throws(()=>db.prepare('DELETE FROM consumed WHERE requestId=?').run(historical),/immutable submission/);
+    const live=markWindowsSessionReady(db,pin,proof,{vmId:binding.vmId,sessionId:proof.SessionId,bootId,
+      observedAt:now,agentInstanceId:randomUUID()},now);
+    const request={scope:'windows-dev',...binding,generation:live.generation,sessionId:live.sessionId,
+      bootId,grantId,grantDigest:digest,requestDigest:digest,expires:now+1000};
+    const first={...request,requestId:randomUUID()}, firstUpload=randomUUID();
+    consumeWindowsSubmission(db,binding,sid,dbId,first,now,firstUpload);
+    const retry={...request,requestId:randomUUID()};
+    const recover=(body,upload=firstUpload)=>consumeWindowsSubmission(db,binding,sid,dbId,body,now,upload,true);
+    assert.deepEqual(recover(retry),{generation:live.generation,sessionId:live.sessionId,requestId:first.requestId,recovered:true});
+    assert.throws(()=>recover({...retry,requestDigest:'7'.repeat(64)}),{code:'WINDOWS_REQUEST_CONSUMED'});
+    assert.throws(()=>recover({...retry,generation:1}),{code:'WINDOWS_SESSION_STALE'});
+    assert.throws(()=>recover(first,randomUUID()),{code:'WINDOWS_REQUEST_CONSUMED'});
+    assert.throws(()=>consumeWindowsSubmission(db,binding,sid,dbId,first,now,randomUUID()),{code:'WINDOWS_REQUEST_CONSUMED'});
+    assert.throws(()=>consumeWindowsSubmission(db,binding,sid,dbId,{...request,requestId:randomUUID()},now,firstUpload),{code:'WINDOWS_REQUEST_CONSUMED'});
+    for(let i=1;i<10;i++)consumeWindowsSubmission(db,binding,sid,dbId,{...request,requestId:randomUUID()},now,randomUUID());
+    assert.equal(db.prepare('SELECT count(*) n FROM consumed WHERE generation=2').get().n,10);
+    assert.equal(windowsRuntimeSession(db,live.generation).action,'OPEN');
+    controlWindowsRuntime(db,pin,live,'RELEASE',now);
+    assert.throws(()=>recover(retry),{code:'WINDOWS_RUNTIME_CLOSING'});
+    assert.throws(()=>consumeWindowsSubmission(db,binding,sid,dbId,{...request,requestId:randomUUID()},now,randomUUID()),{code:'WINDOWS_RUNTIME_CLOSING'});
+    assert.throws(()=>controlWindowsRuntime(db,pin,live,'OPEN',now),{code:'WINDOWS_RUNTIME_CLOSING'});
+    invalidateWindowsSession(db,pin,live,now);
+    assert.throws(()=>controlWindowsRuntime(db,pin,live,'RESET',now),{code:'WINDOWS_SESSION_STALE'});
+    assert.equal(db.prepare('SELECT count(*) n FROM grants').get().n,1);
+    const current={...live,state:'INVALIDATED',admission:'CLOSED'};
+    const isolation={VmId:binding.vmId,Generation:live.generation,EnvironmentId:proof.EnvironmentId,SessionId:live.sessionId,
+      ParentSha256:digest,FileId:'0x'+'4'.repeat(32),VhdId:'@@VH_GUID_5@@',Power:'Off',DiskAttached:false,Disposition:'PRESERVED_DETACHED'};
+    assert.equal(windowsCanReserveSession(db,current),false);
+    assert.throws(()=>recordWindowsRuntimeIsolation(db,pin,{...isolation,DiskAttached:true}),{code:'WINDOWS_RUNTIME_ISOLATION_PROOF'});
+    assert.throws(()=>recordWindowsRuntimeIsolation(db,pin,{...isolation,EnvironmentId:'f'.repeat(32)}),{code:'WINDOWS_RUNTIME_ISOLATION_PROOF'});
+    for(const VhdId of [null,42,'not-a-guid',isolation.VhdId+' ',isolation.VhdId.replace('D','G')])
+      assert.throws(()=>recordWindowsRuntimeIsolation(db,pin,{...isolation,VhdId}),{code:'WINDOWS_RUNTIME_ISOLATION_PROOF'});
+    const recorded=recordWindowsRuntimeIsolation(db,pin,isolation,now);
+    assert.deepEqual(recordWindowsRuntimeIsolation(db,pin,isolation,now+10),recorded);
+    assert.deepEqual(recordWindowsRuntimeIsolation(db,pin,{...isolation,VhdId:isolation.VhdId.toLowerCase()}),recorded);
+    assert.throws(()=>recordWindowsRuntimeIsolation(db,pin,{...isolation,VhdId:randomUUID()}),
+      {code:'WINDOWS_INCIDENT_EVIDENCE_CONFLICT'});
+    assert.throws(()=>recordWindowsRuntimeIsolation(db,pin,{...isolation,VhdId:'00000000-0000-0000-0000-000000000000'}),
+      {code:'WINDOWS_RUNTIME_ISOLATION_PROOF'});
+    assert.equal(windowsCanReserveSession(db,current),false); // preservation alone cannot commit a runtime reset
+    assert.equal(db.prepare('SELECT count(*) n FROM consumed').get().n,11);
+  } finally {db.close();}
+});
+
+test('persistent Windows admission requires the actual provisioned domain capability',()=>{
+  const token='6'.repeat(64);
+  const pin=createHash('sha256').update(Buffer.from(token,'hex')).digest('hex');
+  assert.equal(verifyWindowsDomainToken(token,pin),true);
+  assert.equal(verifyWindowsDomainToken(pin,pin),false);
+  assert.equal(verifyWindowsDomainToken('7'.repeat(64),pin),false);
+  assert.equal(verifyWindowsDomainToken(undefined,pin),false);
+});

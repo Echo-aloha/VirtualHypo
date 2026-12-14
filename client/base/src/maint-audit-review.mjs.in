@@ -1,0 +1,61 @@
+// Offline review of already collected 49922 decision records. No service calls.
+// Caller supplies the connection to an isolated copy, never a live database.
+import { createHash } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
+
+const schemaHash = '@@VH_HEX_1@@';
+const reasons = new Set(['FORMAT','TARGET','IDENTITY','OPERATION','POLICY','BINDING',
+  'REVOKED','CONSUMED','TIME','WINDOW','DEADLINE','ALLOW']);
+const ops = new Set(['maintenanceStatus','verifyInstallation']);
+const id = s => typeof s === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(s)
+  && /[1-9a-f]/.test(s);
+const hash = data => createHash('sha256').update(data).digest('hex');
+const objects = db => JSON.stringify(db.prepare(
+  'SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name').all());
+
+function expectedSchema() {
+  const schema = readFileSync(new URL('../guest/maint-audit.sql', import.meta.url));
+  if (hash(schema) !== schemaHash) throw Error('SCHEMA_DIGEST');
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec(schema.toString('ascii'));
+    return objects(db);
+  } finally { db.close(); }
+}
+
+export function reviewDecisions(db, previous = null) {
+  if (db.isTransaction || db.prepare('PRAGMA query_only').get().query_only !== 1)
+    throw Error('READ_ONLY_REQUIRED');
+  if (previous !== null && (!Number.isSafeInteger(previous.rows) || previous.rows < 0 ||
+      typeof previous.digest !== 'string' || !/^[0-9a-f]{64}$/.test(previous.digest)))
+    throw Error('CHECKPOINT');
+  db.exec('BEGIN');
+  try {
+    const bytes = db.prepare('PRAGMA page_count').get().page_count *
+      db.prepare('PRAGMA page_size').get().page_size;
+    if (bytes < 1 || bytes > 16777216 || objects(db) !== expectedSchema())
+      throw Error('AUDIT_SCHEMA');
+    const check = db.prepare('PRAGMA integrity_check(1)').all();
+    if (check.length !== 1 || check[0].integrity_check !== 'ok') throw Error('AUDIT_INTEGRITY');
+    const counts = Object.create(null), delta = Object.create(null);
+    let rows = 0, digest = schemaHash;
+    const verifyPrefix = () => {
+      if (previous && rows === previous.rows && digest !== previous.digest) throw Error('PREFIX_CHANGED');
+    };
+    verifyPrefix();
+    for (const r of db.prepare('SELECT rowid AS seq,* FROM decisions ORDER BY rowid').iterate()) {
+      const {seq,at_ms,boot,grant_id,request_id,operation,reason} = r;
+      if (seq !== ++rows || !Number.isSafeInteger(at_ms) || at_ms <= 0 || !id(boot) ||
+          !reasons.has(reason) || (grant_id !== null && !id(grant_id)) ||
+          (request_id !== null && !id(request_id)) || (operation !== null && !ops.has(operation)) ||
+          (reason === 'ALLOW' && !(grant_id && request_id && operation))) throw Error('AUDIT_ROW');
+      digest = hash(JSON.stringify([digest,seq,at_ms,boot,grant_id,request_id,operation,reason]));
+      verifyPrefix();
+      counts[reason] = (counts[reason] || 0) + 1;
+      if (previous && seq > previous.rows) delta[reason] = (delta[reason] || 0) + 1;
+    }
+    if (previous && rows < previous.rows) throw Error('PREFIX_TRUNCATED');
+    return {rows,digest,counts,delta: previous ? delta : null,scope:'DECISIONS_ONLY'};
+  } finally { db.exec('ROLLBACK'); }
+}

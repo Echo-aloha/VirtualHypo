@@ -1,0 +1,134 @@
+#requires -Version 7.5
+param([Parameter(Mandatory)][ValidateSet('baseline','fixed','reset-fault')][string]$Run,
+ [Parameter(Mandatory)][string]$OutputRoot,[Parameter(Mandatory)][string]$ClientRoot,
+ [switch]$Direct,[ValidateRange(1,10000)][int]$Count=1024)
+$ErrorActionPreference='Stop'
+if(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'Ordinary user only'}
+$source=Split-Path -Parent $PSScriptRoot
+$scope=[guid]::NewGuid().ToString()
+$root=Join-Path $OutputRoot "$Run-$scope"
+$bin=Join-Path $root 'build'
+if(Test-Path $root){throw 'DIR_EXISTS'}
+$null=New-Item -Path $bin -ItemType Directory
+$null=New-Item -Path "$root\tmp" -ItemType Directory
+$null=New-Item -Path "$root\src" -ItemType Directory
+$compiler=Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+$exe="$bin\VhController-R1.exe"
+$probe="$bin\PipeLifecycleLab.exe"
+$node="$bin\node.exe"
+$original="$ClientRoot\build\VhController-R1.exe"
+if((Get-FileHash $original).Hash -cne '@@VH_HEX_1@@'){throw 'OLD_HASH'}
+[IO.File]::Copy("$ClientRoot\build\node.exe",$node,$false)
+if((Get-FileHash $node).Hash -cne '@@VH_HEX_2@@'){throw 'NODE_HASH'}
+foreach($item in Get-ChildItem -LiteralPath "$source\src" -File -Filter '*.mjs'){[IO.File]::Copy($item.FullName,"$root\src\$($item.Name)",$false)}
+if($Run -eq 'baseline'){[IO.File]::Copy($original,$exe,$false)}
+else{
+ $candidate="$OutputRoot\candidate\build\VhController-R1.exe"
+ if($Run -eq 'fixed'){[IO.File]::Copy($candidate,$exe,$false)}
+ else{
+  # Only the disposable test build forces the reset exception.
+  $code=[IO.File]::ReadAllText("$source\native\ControllerHost.cs")
+  $needle='pipe.Disconnect();'
+  if($code.IndexOf($needle) -lt 0 -or $code.IndexOf($needle) -ne $code.LastIndexOf($needle)){throw 'FAULT_ANCHOR'}
+  [IO.File]::WriteAllText("$root\Fault.cs",$code.Replace($needle,'throw new IOException("Test reset failure");'))
+  & $compiler /nologo /target:exe /platform:x64 /warnaserror+ /r:System.ServiceProcess.dll "/out:$exe" "$source\native\PipeEndpoint.cs" "$root\Fault.cs"
+  if($LASTEXITCODE){throw 'FAULT_BUILD'}
+ }
+}
+& $compiler /nologo /target:exe /platform:x64 /warnaserror+ "/out:$probe" "$PSScriptRoot\PipeLifecycleLab.cs"
+if($LASTEXITCODE){throw 'LAB_BUILD'}
+function Start-LabProcess([string]$path,[string[]]$argv){
+ $pi=[Diagnostics.ProcessStartInfo]::new()
+ $pi.FileName=$path;$pi.WorkingDirectory=$root;$pi.UseShellExecute=$false;$pi.CreateNoWindow=$true
+ $pi.RedirectStandardInput=$true;$pi.RedirectStandardOutput=$true;$pi.RedirectStandardError=$true
+ $pi.Environment.Clear()
+ foreach($key in 'SystemRoot','windir','ComSpec','USERPROFILE','SystemDrive','LOCALAPPDATA','APPDATA','ProgramData','ProgramFiles'){
+  $pi.Environment[$key]=[Environment]::GetEnvironmentVariable($key)
+ }
+ $pi.Environment['TEMP']="$root\tmp";$pi.Environment['TMP']="$root\tmp"
+ $pi.Environment['PATH']="$env:SystemRoot\System32"
+ foreach($arg in $argv){$pi.ArgumentList.Add($arg)}
+ return [Diagnostics.Process]::Start($pi)
+}
+function Invoke-LabProcess([string]$path,[string[]]$argv,[string]$body='',[int]$max=15000){
+ $p=Start-LabProcess $path $argv
+ try{
+  $out=$p.StandardOutput.ReadToEndAsync();$err=$p.StandardError.ReadToEndAsync()
+  if($body){$p.StandardInput.Write($body)}
+  $p.StandardInput.Close()
+  if(!$p.WaitForExit($max)){$p.Kill($true);throw 'CHILD_TIMEOUT'}
+  [pscustomobject]@{code=$p.ExitCode;out=$out.Result.Trim();err=$err.Result.Trim()}
+ }finally{$p.Dispose()}
+}
+$init=Invoke-LabProcess $node @('src/node-entry.mjs','init-test',$scope,'linux')
+if($init.code){throw $init.err}
+$result=[ordered]@{scope=$scope;mode=$Run;direct=[bool]$Direct;binary=(Get-FileHash $exe).Hash;lab=$root}
+$server=if($Direct){Start-LabProcess $exe @('listen',$scope,'linux')}else{Start-LabProcess $probe @('count',$scope)}
+$errTask=$server.StandardError.ReadToEndAsync()
+function Measure-LabIdle {
+ $server.Refresh();$cpu0=$server.TotalProcessorTime.TotalMilliseconds
+ $timer=[Diagnostics.Stopwatch]::StartNew();Start-Sleep -Milliseconds 1200
+ $server.Refresh();$cpu1=$server.TotalProcessorTime.TotalMilliseconds
+ [pscustomobject]@{ms=$timer.ElapsedMilliseconds;cpuMs=[math]::Round($cpu1-$cpu0);cores=[math]::Round(($cpu1-$cpu0)/$timer.Elapsed.TotalMilliseconds,3);handles=$server.HandleCount;threads=$server.Threads.Count;privateBytes=$server.PrivateMemorySize64}
+}
+try{
+ $ready=$server.StandardOutput.ReadLineAsync()
+ if(!$ready.Wait(12500) -or $ready.Result -notlike "READY VirtualHypoV3.test.$scope.linux *"){throw 'SERVER_START'}
+ $result.ready=$ready.Result
+ $workerId=[int]($ready.Result.Split(' ')[-1])
+ $stdTask=$server.StandardOutput.ReadToEndAsync()
+ $result.before=Measure-LabIdle
+ if($Direct){
+  $req=@{version='3.0';requestId=[guid]::NewGuid().ToString();platform='linux';op='nodeStatus';deadlineUtc=[datetimeoffset]::UtcNow.ToUnixTimeMilliseconds()+4900;payload=@{}}
+  $res=Invoke-LabProcess $exe @('client',$scope,'linux',$req.requestId) ($req|ConvertTo-Json -Compress)
+  if($res.code -or ($res.out|ConvertFrom-Json).data.identity -cne 'OS_PIPE'){throw "AUTH $($res.err) $($res.out)"}
+  $result.identity='OS_PIPE'
+  if($Run -eq 'reset-fault'){
+    if(!$server.WaitForExit(5000) -or $server.ExitCode -ne 73){throw 'FAULT_NOT_CLOSED'}
+    $result.fault='RESET_EXIT_73'
+  }else{
+   $instance="$root\tmp\VirtualHypoV3-A1\$scope\linux\config\instance"
+   $saved=[IO.File]::ReadAllBytes($instance)
+   try{
+    [IO.File]::WriteAllText($instance,'wrong-fixture-binding')
+    $negative=Invoke-LabProcess $exe @('client',$scope,'linux',[guid]::NewGuid().ToString()) '{}'
+    if($negative.code -ne 1 -or $negative.err -notmatch 'SERVER_IDENTITY_MISMATCH'){throw "BINDING $($negative.err)"}
+    $result.wrongIdentity='REFUSED'
+   }finally{[IO.File]::WriteAllBytes($instance,$saved)}
+   $req.op='repair';$req.requestId=[guid]::NewGuid().ToString();$req.deadlineUtc=[datetimeoffset]::UtcNow.ToUnixTimeMilliseconds()+4900
+   $deny=Invoke-LabProcess $exe @('client',$scope,'linux',$req.requestId) ($req|ConvertTo-Json -Compress)
+   if($deny.code -or ($deny.out|ConvertFrom-Json).error.code -cne 'OP_NOT_ALLOWED'){throw "DENIAL $($deny.out) $($deny.err)"}
+   $result.scopeRejected=$true
+  }
+ }
+ if($Run -ne 'reset-fault'){
+  $result.rounds=@()
+  $rounds=@(@('normal',$Count,1),@('early',32,1),@('partial',32,1),@('mix',$Count,6),@('capacity',8,1),@('pending',1,1),@('normal',128,4))
+  foreach($round in $rounds){
+   $r=Invoke-LabProcess $probe @($round[0],$scope,$round[1],$round[2]) '' 105000
+   $server.Refresh()
+   $result.rounds+=@([ordered]@{handles=$server.HandleCount;threads=$server.Threads.Count;mode=$round[0];target=$round[1];concurrency=$round[2];code=$r.code;out=$r.out;error=$r.err.Substring(0,[math]::Min(220,$r.err.Length))})
+   if($r.code){break}
+  }
+  Start-Sleep -Milliseconds 400
+  if($Run -eq 'fixed'){Start-Sleep -Seconds 5}
+  $result.after=Measure-LabIdle
+ }
+}finally{
+ $stopTimer=[Diagnostics.Stopwatch]::StartNew()
+ if(!$server.HasExited){
+  $server.StandardInput.WriteLine('stop');$server.StandardInput.Close()
+  if(!$server.WaitForExit(8500)){$server.Kill($true);$result.forced=$true}
+ }
+ $result.exit=$server.ExitCode;$result.stopMs=$stopTimer.ElapsedMilliseconds
+ if($stdTask -and $stdTask.Wait(3000)){$result.exceptions=$stdTask.Result.Trim()}
+ if($errTask.Wait(2000)){$result.stderrLast=@($errTask.Result.Trim().Split([char]10)|Select-Object -Last 2)}
+ $server.Dispose()
+ if($workerId){
+  $result.workerExited=!(Get-Process -Id $workerId -ErrorAction SilentlyContinue)
+  $result.pipeReleased=([IO.Directory]::GetFiles('\\.\pipe\',"VirtualHypoV3.test.$scope.linux").Length -eq 0)
+ }
+ $result|ConvertTo-Json -Depth 7|Out-File "$root\result.json" -Encoding utf8NoBOM -NoClobber
+ $result|ConvertTo-Json -Depth 7 -Compress
+}
+if($Run -eq 'fixed' -and (!$result.workerExited -or !$result.pipeReleased -or $result.exit -ne 0 -or $result.after.cores -gt 0.1 -or $result.rounds.Count -ne 7 -or @($result.rounds|Where-Object code -ne 0).Count)){throw 'REGRESSION'}

@@ -1,0 +1,65 @@
+import { randomUUID } from 'node:crypto';
+import { closeSync, openSync, writeFileSync, realpathSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
+import { digest, requireThat } from '../src/task-model.mjs';
+import { catalog, ddl, location, version } from '../src/task-schema.mjs';
+import { files, purpose, seal } from '../src/service-storage.mjs';
+
+function create(file,setup) {
+  closeSync(openSync(file,'wx'));
+  const db = new DatabaseSync(pathToFileURL(file).href+'?mode=rw');
+  try {
+    db.exec('PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; BEGIN IMMEDIATE');
+    setup(db);
+    db.exec('COMMIT');
+  } finally { db.close(); }
+}
+
+// Explicit installer only. A failed partial provisioning requires operator review.
+export function initialize(root,role,grant=null) {
+  const {config,anchor} = files(root,role);
+  const epoch=grant?.controllerEpoch??1;
+  const label=grant?.purpose==='WINDOWS_DEV'?'WINDOWS_DEV':grant?'E1_LINUX':purpose;
+  requireThat(Number.isSafeInteger(epoch)&&epoch>=1&&(!grant||
+    (label==='E1_LINUX'&&role==='linux')||(label==='WINDOWS_DEV'&&role==='windows'&&grant.deployment?.platform==='windows')),
+    'INVALID_GRANT');
+  const deployment = grant?.deployment??{platform:role,nodeId:randomUUID(),vmId:randomUUID(),configGeneration:1,resourcePolicyVersion:1};
+  const jobFile = location(root,deployment);
+  for (const dir of [path.dirname(config),path.dirname(jobFile)]) {
+    requireThat(realpathSync(dir) === dir,'REDIRECTED_ROOT');
+  }
+  requireThat(!readdirSync(path.dirname(jobFile)).length &&
+    !readdirSync(path.dirname(config)).some(n=>n.toLowerCase()==='service.json'),'ALREADY_PROVISIONED');
+  const dbId = randomUUID(), probeId = randomUUID(), owner = randomUUID();
+  const now = Date.now();
+  let expectedCatalog;
+  create(jobFile,db=>{
+    db.exec('PRAGMA user_version='+version);
+    db.exec(ddl);
+    expectedCatalog = catalog(db);
+    db.prepare('INSERT INTO schema_version VALUES(1,?,?,?,?,?,?,?,?)').run(
+      dbId,version,version,digest(ddl),now,label,JSON.stringify(deployment),expectedCatalog);
+    db.prepare("INSERT INTO node_state VALUES(1,?,?,'UNKNOWN','UNKNOWN',NULL,'CLOSED','NO_DISPATCH',1)").run(owner,epoch);
+    db.prepare("INSERT INTO state_events(eventId,at,actor,code,beforeState,afterState) VALUES(?,?,'INSTALLER','SERVICE_INITIALIZED','{}',?)")
+      .run(probeId,now,JSON.stringify({dbId,role,dispatchable:false}));
+  });
+  const identity = {purpose:label,deployment,dbId,probeId,expectedCatalog};
+  create(anchor,db=>{
+    if(label==='E1_LINUX'){
+      db.exec('CREATE TABLE guest_head(k INTEGER PRIMARY KEY CHECK(k=1),instance TEXT NOT NULL,high INTEGER NOT NULL) STRICT');
+      db.prepare('INSERT INTO guest_head VALUES(1,?,?)').run(grant.storeId,grant.highWater);
+    }
+    db.exec('CREATE TABLE authority(k INTEGER PRIMARY KEY CHECK(k=1),epoch INTEGER NOT NULL,stable TEXT NOT NULL,pending TEXT) STRICT');
+    db.prepare('INSERT INTO authority VALUES(1,?,?,NULL)').run(epoch,seal(identity,{dbId,seq:1,eventId:probeId,controllerEpoch:epoch}));
+  });
+  writeFileSync(config,JSON.stringify(identity),{flag:'wx',flush:true});
+  return {role,dbId,probeId,purpose:label};
+}
+if (import.meta.main) {
+  const [mode,role,...extra] = process.argv.slice(2);
+  requireThat(['--initialize-a2-r1','--fault-copy'].includes(mode) && process.platform === 'win32' && !extra.length,'EXPLICIT_INIT_REQUIRED');
+  const base='@@VH_HOST_ROOT_1@@\\VirtualHypoV3-A2-R1';
+  console.log(JSON.stringify(initialize(mode==='--fault-copy'?path.join(base,'audit','fault'):base,role)));
+}

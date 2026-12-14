@@ -1,0 +1,160 @@
+#requires -Version 7.5
+#requires -RunAsAdministrator
+param([Parameter(Mandatory)][ValidatePattern('^[A-F0-9]{64}$')][string]$ResumeSha256)
+$ErrorActionPreference='Stop'
+$work='@@VH_ARCHIVE_1@@'
+$freshData='@@VH_HOST_ROOT_2@@\@@VH_NAMESPACE_3@@'
+$farm='@@VH_LOCATION_4@@\@@VH_NAMESPACE_5@@'
+$freshVm=[guid]'@@VH_GUID_6@@'
+$historical=[guid]'@@VH_GUID_7@@'
+$canonical='@@VH_HOSTNAME_8@@'
+$archived='@@VH_HOSTNAME_9@@-Archived-E48'
+$freshImage="$farm\disks\ubuntu-base.vhdx"
+$fileId='@@VH_TRACE_10@@'
+$initialIso="$farm\provision\ubuntu-install.iso"
+$seed="$farm\provision\ubuntu-seed.iso"
+$resumeIso="$farm\provision\finish-install.iso"
+$pipeName='@@VH_HOSTNAME_11@@-@@VH_PERIOD_12@@-Finish'
+if([Security.Principal.WindowsIdentity]::GetCurrent().User.Value -cne '@@VH_SID_13@@'){throw 'OPERATOR'}
+$common='@@VH_HOST_ROOT_14@@\VirtualHypoV3-Dev\A1\Adapter\dev-common.ps1'
+if((Get-FileHash -LiteralPath $common).Hash -cne '@@VH_HEX_15@@'){throw 'COMMON'}
+. $common
+function Status($state,$detail=@{}){
+ $script:checkpoint=$state
+ $temp="$work\resume-status-$PID.tmp"
+ SaveText $temp (@{status=$state;at=[DateTimeOffset]::Now.ToString('o');summary=$detail}|ConvertTo-Json -Depth 12)
+ [IO.File]::Move($temp,"$work\WORKSTATION-INSTALL-STATUS.json",$true)
+}
+function Target(){
+ $v=Get-VM -Id $freshVm
+ $drive=@(Get-VMHardDiskDrive -VM $v)
+ $firm=Get-VMFirmware -VM $v
+ Need ($v.Name -cin $canonical,'@@VH_NAMESPACE_16@@' -and $v.Generation -eq 2 -and
+  $v.ProcessorCount -eq 2 -and !$v.DynamicMemoryEnabled -and $v.MemoryStartup -eq 4GB -and
+  $firm.SecureBoot -eq 'On' -and $firm.SecureBootTemplate -ieq 'MicrosoftUEFICertificateAuthority' -and
+  !@(Get-VMNetworkAdapter -VM $v).Count -and $drive.Count -eq 1 -and
+  $drive[0].ControllerNumber -eq 0 -and $drive[0].ControllerLocation -eq 0 -and $drive[0].Path -ieq $freshImage -and
+  [DrFile]::Id($freshImage) -ceq $fileId) 'WORKSTATION_RESUME_TARGET'
+ return $v
+}
+try{
+ $checkpoint='RESUME_PREFLIGHT'
+ $prior=Json "$work\WORKSTATION-INSTALL-STATUS.json"
+ $saved="$work\WORKSTATION-FIRST-INSTALL-BLOCK.json"
+ if(Test-Path -LiteralPath $saved){$prior=Json $saved}
+ Need ($prior.status -ceq 'BLOCKED' -and $prior.summary.error -ceq 'UBUNTU_INSTALLER_FAILURE' -and
+  $prior.summary.vmId -ceq "$freshVm") 'WORKSTATION_FIRST_INSTALL_RESULT'
+ $trace=@(Get-ChildItem -LiteralPath $work -Filter 'WORKSTATION-INSTALL-TRACE-*.txt' -File)
+ Need ($trace.Count -eq 1 -and (Select-String -LiteralPath $trace[0].FullName -SimpleMatch 'xfce4-session: Cannot open display: .')) 'DESKTOP_INSTALL_RESULT'
+ if(!(Test-Path -LiteralPath $saved)){SaveText $saved ($prior|ConvertTo-Json -Depth 8)}
+ $guard=Join-Path $PSScriptRoot 'protect-workstation-boundary.ps1'
+ Private $guard
+ Need ((Digest $guard) -ceq '@@VH_HEX_17@@') 'WORKSTATION_BOUNDARY_PIN'
+ . $guard
+ Check-WorkstationWindows "WORKSTATION-WINDOWS-RESUME-$PID.json"
+ $source="$work\@@VH_HOSTNAME_18@@-finish-install.iso"
+ Need ((Digest $source) -ceq $ResumeSha256) 'WORKSTATION_RESUME_ISO'
+ $approvedKit="$freshData\admin\seed\enrollment.sha256"
+ Private $approvedKit
+ $kit=[IO.File]::ReadAllText($approvedKit)
+ $known=Json "$work\WORKSTATION-AUTHORITY.json"
+ Need ($kit -cmatch '^[a-f0-9]{64}$' -and $known.vmId -ceq "$freshVm" -and !$known.dispatchable -and
+  (Digest "$freshData\admin\seed\enrollment\enrollment.json").ToLowerInvariant() -ceq $kit -and
+  (Test-Path -LiteralPath "$freshData\linux\config\dev.pause")) 'WORKSTATION_RESUME_AUTHORITY'
+ $v=Target
+ if($v.State -eq 'Running'){
+  Status 'WAITING_FOR_FAILED_INSTALL_NORMAL_STOP' @{vmId="$freshVm";dispatchable=$false}
+  $job=Stop-VM -VM $v -AsJob -Confirm:$false
+  $done=Wait-Job -Job $job -Timeout 120
+  Need ($done -and $done.State -eq 'Completed') 'WORKSTATION_RESUME_NORMAL_STOP'
+  $null=Receive-Job $job
+ }
+ $v=Target
+ Need ($v.State -eq 'Off') 'WORKSTATION_RESUME_POWER'
+ $preceding=Get-VM -Id ([guid]'@@VH_GUID_19@@')
+ $oldVm=Get-VM -Id $historical
+ Need ($preceding.State -eq 'Off' -and !(Get-VMHardDiskDrive -VM $preceding) -and
+  $oldVm.Name -cin $canonical,$archived -and $oldVm.State -eq 'Off' -and
+  $oldVm.AutomaticStartAction -eq 'Nothing' -and !(Get-VMHardDiskDrive -VM $oldVm)) 'WORKSTATION_OLD_FENCE'
+ $matches=@(Get-VM -Name $canonical -ErrorAction SilentlyContinue)
+ $collision=@(Get-VM -Name $archived -ErrorAction SilentlyContinue)
+ Need ($matches.Count -le 1 -and !@($matches|Where-Object Id -NotIn $historical,$freshVm).Count -and
+  $collision.Count -le 1 -and !@($collision|Where-Object Id -NE $historical).Count) 'WORKSTATION_NAME_COLLISION'
+ $pathBefore=$v.Path
+ if($oldVm.Name -ceq $canonical){Rename-VM -VM $oldVm -NewName $archived -Confirm:$false}
+ if($v.Name -cne $canonical){Rename-VM -VM $v -NewName $canonical -Confirm:$false}
+ $v=Target
+ Need ($v.Name -ceq $canonical -and $v.Path -ceq $pathBefore -and
+  (Get-VM -Id $historical).Name -ceq $archived) 'WORKSTATION_NAME_READBACK'
+ SaveText "$work\WORKSTATION-NAME-APPLIED-$PID.json" (@{name=$canonical;newVmId="$freshVm";archivedName=$archived;
+  archivedVmId="$historical";diskFile=$fileId;dispatchable=$false}|ConvertTo-Json)
+ foreach($d in @(Get-VMDvdDrive -VM $v)){
+  Need ($d.ControllerNumber -eq 0 -and $d.ControllerLocation -in 2,3 -and
+    (!$d.Path -or $d.Path -iin $initialIso,$seed)) 'WORKSTATION_RESUME_MEDIA'
+  Remove-VMDvdDrive -VMDvdDrive $d -Confirm:$false
+ }
+ if(!(Test-Path -LiteralPath $resumeIso)){Private (Split-Path -Parent $resumeIso);[IO.File]::Copy($source,$resumeIso,$false)}
+ Need ((Digest $resumeIso) -ceq $ResumeSha256) 'WORKSTATION_RESUME_ISO_COPY'
+ $vmSid=[Security.Principal.NTAccount]::new("NT VIRTUAL MACHINE\$freshVm").Translate([Security.Principal.SecurityIdentifier])
+ $worker='@@VH_CAPABILITY_9001@@'
+ foreach($p in $resumeIso,$seed){
+  Plain $p
+  $currentAcl=Get-Acl -LiteralPath $p
+  foreach($ace in $currentAcl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+   Need ($ace.IdentityReference.Value -in $admins.Value,$system.Value,$vmSid.Value,$worker) 'WORKSTATION_RESUME_MEDIA_ACL'
+  }
+  $acl=[Security.AccessControl.FileSecurity]::new()
+  $acl.SetOwner($admins);$acl.SetAccessRuleProtection($true,$false)
+  foreach($s in $admins,$system){$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($s,'FullControl','Allow'))}
+  $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($vmSid,'ReadAndExecute','Allow'))
+  Set-Acl -LiteralPath $p -AclObject $acl
+ }
+ $null=Add-VMDvdDrive -VM $v -ControllerNumber 0 -ControllerLocation 2 -Path $resumeIso
+ $null=Add-VMDvdDrive -VM $v -ControllerNumber 0 -ControllerLocation 3 -Path $seed
+ $startup=@(Get-VMDvdDrive -VM $v|Where-Object {$_.ControllerLocation -eq 2 -and $_.Path -ieq $resumeIso})
+ Need ($startup.Count -eq 1) 'WORKSTATION_RESUME_BOOT'
+ Set-VMComPort -VM $v -Number 1 -Path "\\.\pipe\$pipeName"
+ Set-VMFirmware -VM $v -FirstBootDevice $startup[0]
+ Status 'WORKSTATION_RESUME_ENROLLMENT_RUNNING' @{vmId="$freshVm";name=$canonical;dispatchable=$false}
+ Start-VM -VM $v
+ $serial=[IO.Pipes.NamedPipeClientStream]::new('.',$pipeName,[IO.Pipes.PipeDirection]::In)
+ $reported=$null;$certificate=$null
+ $log=[Collections.Generic.Queue[string]]::new()
+ try{
+  $serial.Connect(40000)
+  $reader=[IO.StreamReader]::new($serial)
+  $next=$reader.ReadLineAsync()
+  $end=[datetime]::UtcNow.AddMinutes(15)
+  while([datetime]::UtcNow -lt $end){
+   if(!$next.Wait(1500)){continue}
+   $line=$next.GetAwaiter().GetResult()
+   if($null -eq $line){break}
+   if($log.Count -ge 36){[void]$log.Dequeue()}
+   $log.Enqueue(($line -replace '[\x00-\x08\x0B-\x1F\x7F]','?'))
+   if($line -cmatch '^VH_WORKSTATION_RESUME_ERROR ([A-Z_]+) line=([0-9]+)'){throw "WORKSTATION_RESUME_$($Matches[1])"}
+   if($line -cmatch '^VH_WORKSTATION_ENROLLMENT (\{.{1,4096}\})\s*$'){$reported=$Matches[1]|ConvertFrom-Json -AsHashtable}
+   if($line -cmatch '^VH_WORKSTATION_COMPLETED ([A-F0-9]{64})\s*$'){$certificate=$Matches[1];break}
+   $next=$reader.ReadLineAsync()
+  }
+ }finally{$serial.Dispose()}
+ Need ($reported -and $certificate) 'WORKSTATION_RESUME_RECEIPTS'
+ for($i=0;$i -lt 90 -and (Get-VM -Id $freshVm).State -ne 'Off';$i+=2){Start-Sleep -Seconds 2}
+ $v=Target
+ Need ($v.State -eq 'Off') 'WORKSTATION_RESUME_FINAL_POWER'
+ $post=Join-Path $PSScriptRoot 'finish-registered-workstation.ps1'
+ Private $post
+ Need ((Digest $post) -ceq '@@VH_HEX_20@@') 'WORKSTATION_RESUME_FINISH'
+ $argsForFinish=@{Created=$v;SystemDisk=$freshImage;BaseId=$fileId;Installer=$resumeIso;SeedIso=$seed;Enrollment=@{state=$known;enrollmentSha256=$kit};Reported=$reported;Certificate=$certificate}
+ & $post @argsForFinish
+ $d=Json "$work\WORKSTATION-DISK-STATUS.json"
+ $current=Get-VM -Id $freshVm
+ Need ($current.Name -ceq $canonical -and $current.Path -ceq $pathBefore -and $d.vmId -ceq "$freshVm") 'WORKSTATION_NAME_FINAL'
+ SaveText "$work\WORKSTATION-NAME-HANDOVER.json" (@{name=$canonical;newVmId="$freshVm";newConfigPath=$pathBefore;
+  archivedName=$archived;archivedVmId="$historical";childFile=$d.childFile;transport='HvSocket';dispatchable=$false}|ConvertTo-Json)
+}catch{
+ if($log -and $log.Count){SaveText "$work\WORKSTATION-RESUME-TRACE-$PID.txt" ($log.ToArray()-join [Environment]::NewLine)}
+ $fault=$_.Exception.GetBaseException()
+ Status 'BLOCKED' @{checkpoint=$script:checkpoint;error=$fault.Message;vmId="$freshVm";line=$_.InvocationInfo.ScriptLineNumber}
+ Write-Host "@@VH_HOSTNAME_21@@ continuation stopped: $($fault.Message)"
+}
+[void](Read-Host 'Press Enter to close')

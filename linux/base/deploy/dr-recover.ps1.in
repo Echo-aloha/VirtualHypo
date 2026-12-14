@@ -1,0 +1,281 @@
+#requires -Version 7.5
+# Fixed Linux Path B. Requires a separately approved private release and operation.
+param(
+ [Parameter(Mandatory)][ValidateSet('Observe','Fence','Isolate','Stage','Activate','Retire','Archive','ReadyClosed')][string]$Action,
+ [Parameter(Mandatory)][ValidatePattern('^[0-9a-f-]{36}$')][string]$Operation,
+ [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}$')][string]$Approval,
+ [Parameter(Mandatory)][ValidatePattern('^[A-F0-9]{64}$')][string]$PackageSha256
+)
+$ErrorActionPreference='Stop'
+$me=[Security.Principal.WindowsIdentity]::GetCurrent()
+if(![Security.Principal.WindowsPrincipal]::new($me).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'RECOVERY_ADMIN'}
+$kit='@@VH_HOST_ROOT_1@@\VirtualHypoV3-E1\admin\dr-02'
+if($PSCommandPath -ine "$kit\dr-recover.ps1" -or [guid]$Operation -eq [guid]::Empty){throw 'RECOVERY_LOCATION'}
+$common='@@VH_HOST_ROOT_2@@\VirtualHypoV3-Dev\A1\Adapter\dev-common.ps1'
+if((Get-FileHash -LiteralPath $common).Hash -cne '@@VH_HEX_3@@'){throw 'COMMON'}
+. $common
+$logName='path-b.log'
+Private $kit
+$op="$kit\recovery-$Operation"
+Private $op
+$package="$op\maintenance-package.json"
+Private $package
+Need ((Digest $package) -ceq $PackageSha256) 'RECOVERY_PACKAGE'
+$packagePins=Json $package
+foreach($file in 'dr-recover.ps1','dr-reset.mjs','dr-recovery-entry.mjs'){
+ Private "$kit\$file"
+ Need ((Digest "$kit\$file") -ceq $packagePins[$file]) 'RECOVERY_PACKAGE'
+}
+foreach($file in 'linux-recovery.mjs','task-store.mjs','service-storage.mjs','project-store.mjs','e-transport.mjs','dev-service.mjs'){
+ Need ((Digest "$app\src\$file") -ceq $packagePins[$file]) 'RECOVERY_PACKAGE'
+}
+Need ((Digest "$app\build\node.exe") -ceq $nodeHash -and
+ (Digest "$app\build\VhController-R1.exe") -ceq $hostHash) 'RECOVERY_PACKAGE'
+foreach($file in 'plan.json','guest-security.json'){Private "$op\$file"}
+$plan=Json "$op\plan.json"
+Need ($plan.operationId -ceq $Operation -and $plan.operatorSid -ceq $me.User.Value -and
+ $plan.vmId -ceq "$vmId" -and $plan.dbId -ceq $jobDb -and $plan.storeId -ceq $guestDb) 'RECOVERY_SCOPE'
+$oldPath="$dest\disks\retired-$Operation.vhdx"
+$nextPin="$op\running.next.json"
+$savedDiskAcl="$op\running.original.sddl"
+$pending="$root\pending.json"
+$activeOperation="$root\path-b.active.json"
+$actor=$me.User.Value
+function Driver($name,$facts=@{}){
+ $b=[Convert]::ToBase64String($utf.GetBytes(($facts|ConvertTo-Json -Compress -Depth 24)))
+ $wire=& "$app\build\node.exe" "$kit\dr-reset.mjs" '--path-b' $Operation $Approval $actor $name $b
+ Need ($LASTEXITCODE -eq 0 -and $wire) 'RECOVERY_DRIVER'
+ return ($wire|Out-String|ConvertFrom-Json -AsHashtable -Depth 24 -DateKind String)
+}
+function Held {
+ $v=Offline
+ $svc=FixedRegistration Linux
+ $task=Get-ScheduledTask -TaskName $taskName -TaskPath '\'
+ $scheduler=New-Object -ComObject 'Schedule.Service'
+ $scheduler.Connect()
+ $vmWorker=@(Get-CimInstance Win32_Process -Filter "Name='vmwp.exe'"|Where-Object CommandLine -Like "*$vmId*")
+ $adapterWorker=@(Get-CimInstance Win32_Process -Filter "Name='pwsh.exe'"|Where-Object CommandLine -Like '*A1C\Adapter\dev-adapter.ps1*')
+ $controllerWorker=@(Get-CimInstance Win32_Process -Filter "Name='node.exe' AND SessionId=0"|Where-Object ExecutablePath -IEQ "$app\build\node.exe")
+ Need ($v.State -eq 'Off' -and $svc.State -eq 'Stopped' -and $svc.ProcessId -eq 0 -and $svc.StartMode -eq 'Disabled' -and
+   $task.State -eq 'Disabled' -and $scheduler.GetFolder('\').GetTask($taskName).GetInstances(0).Count -eq 0 -and
+   !$vmWorker.Count -and !$adapterWorker.Count -and !$controllerWorker.Count -and
+   (Test-Path "$root\stop") -and (Test-Path "$linux\config\dev.pause") -and $lease.CanRead -and
+   !(Test-Path "$root\power.pending") -and !(Test-Path "$root\revoked") -and !(Test-Path "$linux\config\dev.revoked") -and
+   !(Get-VMDvdDrive -VM $v) -and (Digest $grantFile).ToLowerInvariant() -ceq $plan.policy) 'RECOVERY_FENCE'
+ return $v
+}
+function NotReferenced($file){
+ # Walk every registered drive and checkpoint, including attached descendants.
+ foreach($machine in Get-VM){
+  $drives=@(Get-VMHardDiskDrive -VM $machine)
+  foreach($point in Get-VMSnapshot -VM $machine){$drives+=@(Get-VMHardDiskDrive -VMSnapshot $point)}
+  foreach($drive in $drives){
+   if(!$drive.Path){continue}
+   $p=$drive.Path
+   for($depth=0;$p;$depth++){
+    Need ($depth -lt 32 -and [DrFile]::Id($p) -cne $file) 'RECOVERY_DISK_REFERENCED'
+    $p=(Get-VHD -Path $p).ParentPath
+   }
+  }
+ }
+ # Reject a dormant descendant within the approved Linux storage domain too.
+ foreach($image in Get-ChildItem -LiteralPath $dest -File -Recurse){
+  if($image.Extension -notin '.vhd','.vhdx','.avhd','.avhdx'){continue}
+  $next=(Get-VHD -Path $image.FullName).ParentPath
+  for($depth=0;$next;$depth++){
+   Need ($depth -lt 32 -and (Test-Path -LiteralPath $next) -and [DrFile]::Id($next) -cne $file) 'RECOVERY_DISK_REFERENCED'
+   $next=(Get-VHD -Path $next).ParentPath
+  }
+ }
+}
+function OldProof {
+ $i=Get-VHD -Path $oldPath
+ Need (!$i.Attached -and $i.ParentPath -ieq $drBase -and [DrFile]::Id($oldPath) -ceq $plan.oldFile -and
+   (Digest $oldPath).ToLowerInvariant() -ceq $plan.oldDisk -and (Get-Item -LiteralPath $oldPath).IsReadOnly) 'RECOVERY_OLD_DISK'
+ Private $oldPath
+ NotReferenced $plan.oldFile
+ return @{file=$plan.oldFile;disk=$plan.oldDisk;parent=$plan.baseline;references=0;detached=$true;retained=$true}
+}
+function PreserveDiskAcl {
+ $acl=[Security.AccessControl.FileSecurity]::new()
+ $acl.SetOwner($admins)
+ $acl.SetAccessRuleProtection($true,$false)
+ foreach($sid in $admins,$system){
+  $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','Allow'))
+ }
+ Set-Acl -LiteralPath $oldPath -AclObject $acl
+ (Get-Item -LiteralPath $oldPath).IsReadOnly=$true
+}
+function GetTarget {
+ $pair=DiskPair $disk $plan.baseline.ToUpperInvariant()
+ $pin=Digest $nextPin
+ Need ((Digest $disk).ToLowerInvariant() -ceq $bound.image -and
+  $pair.childFile -ceq $bound.file -and $pair.parent -ieq $drBase -and $pin.ToLowerInvariant() -ceq $bound.pair -and
+  ($pair|ConvertTo-Json -Compress) -ceq [IO.File]::ReadAllText($nextPin)) 'RECOVERY_TARGET'
+ foreach($name in 'task','maintenance'){Private "$op\new-keys\$name"}
+ Need ((Digest "$op\new-keys\task").ToLowerInvariant() -ceq $bound.taskKey -and
+   (Digest "$op\new-keys\maintenance").ToLowerInvariant() -ceq $bound.maintenanceKey) 'RECOVERY_KEYS'
+ $expected=("DR-PAIR-2",$Operation,"$vmId",$jobDb,$guestDb,$bound.floorEpoch,$bound.high,$bound.chain,
+    $plan.policy,$plan.baseline,$bound.pair,$bound.taskKey,$bound.maintenanceKey)-join '|'
+ Need ((Hash $utf.GetBytes($expected)).ToLowerInvariant() -ceq $bound.binding) 'RECOVERY_GUEST_BINDING'
+}
+function RequireTarget($v){
+ $d=@(Get-VMHardDiskDrive -VM $v)
+ Need ($d.Count -eq 1 -and $d[0].Path -ieq $disk -and $d[0].ControllerType -eq 'SCSI' -and
+    $d[0].ControllerNumber -eq 0 -and $d[0].ControllerLocation -eq 0) 'RECOVERY_TARGET_SLOT'
+ CheckRunningDisk $nextPin
+}
+function ReplaceKey($name,$live,$priorHash,$nextHash){
+ $saved="$op\old-$name.key"
+ $stage="$op\next-$name.key"
+ # Compare the occupied slot rather than blindly redoing a completed replace.
+ Private $live
+ if((Digest $live).ToLowerInvariant() -ceq $nextHash){
+  Private $saved
+  Need ((Digest $saved).ToLowerInvariant() -ceq $priorHash) 'RECOVERY_KEY_BACKUP'
+  return
+ }
+ Need ((Digest $live).ToLowerInvariant() -ceq $priorHash -and !(Test-Path -LiteralPath $saved)) 'RECOVERY_KEY_DRIFT'
+ if(!(Test-Path -LiteralPath $stage)){SaveBytes $stage ([IO.File]::ReadAllBytes("$op\new-keys\$name"))}
+ Private $stage
+ Need ((Digest $stage).ToLowerInvariant() -ceq $nextHash) 'RECOVERY_KEYS'
+ [IO.File]::Replace($stage,$live,$saved,$false)
+ Private $live
+ Private $saved
+ Need ((Digest $live).ToLowerInvariant() -ceq $nextHash -and (Digest $saved).ToLowerInvariant() -ceq $priorHash) 'RECOVERY_KEYS'
+}
+if($Action -eq 'Observe'){Driver Observe;return}
+Protection
+if($Action -eq 'ReadyClosed'){
+ # The live Adapter now owns the delegation. This action never takes it
+ # from the Adapter and never enables ordinary admission.
+ $v=Offline
+ $view=Driver Observe
+ $expectedOperation=([ordered]@{operation=$Operation;approval=$Approval}|ConvertTo-Json -Compress)
+ $complete="$op\window.completed.json"
+ $marker=if(Test-Path -LiteralPath $activeOperation){$activeOperation}else{$complete}
+ Private $marker
+ Need ([IO.File]::ReadAllText($marker) -ceq $expectedOperation -and $view.stages.ARCHIVED -and
+  $view.reservation.released -eq 1 -and $v.State -eq 'Running' -and
+  (Test-Path "$linux\config\dev.pause") -and !(Test-Path "$root\power.pending")) 'RECOVERY_READY_FENCE'
+ $bound=$view.stages.TARGET_BOUND
+ $d=@(Get-VMHardDiskDrive -VM $v)
+ Need ($d.Count -eq 1 -and $d[0].Path -ieq $disk -and $d[0].ControllerType -eq 'SCSI' -and
+  $d[0].ControllerNumber -eq 0 -and $d[0].ControllerLocation -eq 0 -and
+  [DrFile]::Id($disk) -ceq $bound.file -and (Get-VHD -Path $disk).ParentPath -ieq $drBase -and
+  (Digest $drPin).ToLowerInvariant() -ceq $bound.pair) 'RECOVERY_TARGET_SLOT'
+ CheckDiskAcl (Get-Acl -LiteralPath $disk)
+ BaseAcl
+ Private "$op\ready-closed.json"
+ $result=Driver READY_CLOSED (Json "$op\ready-closed.json")
+ if($marker -ceq $activeOperation){[IO.File]::Move($activeOperation,$complete,$false)}
+ $result
+ return
+}
+OwnVm
+try{
+ $v=Held
+ $snapshot=Driver Observe
+ $expectedOperation=([ordered]@{operation=$Operation;approval=$Approval}|ConvertTo-Json -Compress)
+ if(!(Test-Path -LiteralPath $activeOperation)){
+  Need ($Action -ceq 'Fence' -and !(Test-Path -LiteralPath "$op\window.completed.json")) 'RECOVERY_OPERATION'
+  SaveText $activeOperation $expectedOperation
+ }
+ Private $activeOperation
+ Need ([IO.File]::ReadAllText($activeOperation) -ceq $expectedOperation) 'RECOVERY_OPERATION'
+ if($Action -eq 'Fence'){
+  Need ((Digest $pending).ToLowerInvariant() -ceq $plan.proof.pendingHash -and
+    [DrFile]::Id($disk) -ceq $plan.oldFile -and (Digest $disk).ToLowerInvariant() -ceq $plan.oldDisk) 'RECOVERY_ORIGINAL'
+  CheckRunningDisk $drPin
+  $sddl=(Get-Acl -LiteralPath $disk).Sddl
+  if(!(Test-Path -LiteralPath $savedDiskAcl)){SaveText $savedDiskAcl $sddl}
+  Private $savedDiskAcl
+  Need ([IO.File]::ReadAllText($savedDiskAcl) -ceq $sddl) 'RECOVERY_DISK_ACL'
+  Driver FENCED @{vmId="$vmId";off=$true;workers=0;controller='DISABLED';adapter='DISABLED';powerPending=$false;exclusive=$true;admission=$false}
+  return
+ }
+ Need ($snapshot.stages.FENCED) 'RECOVERY_ORDER'
+ if($Action -eq 'Isolate'){
+  if($snapshot.stages.OLD_ISOLATED){Driver OLD_ISOLATED (OldProof);return}
+  Need ((Digest $pending).ToLowerInvariant() -ceq $plan.proof.pendingHash) 'RECOVERY_ORIGINAL'
+  if(!(Test-Path -LiteralPath $oldPath)){
+   Need ([DrFile]::Id($disk) -ceq $plan.oldFile -and (Digest $disk).ToLowerInvariant() -ceq $plan.oldDisk) 'RECOVERY_ORIGINAL'
+   $drives=@(Get-VMHardDiskDrive -VM $v)
+   if($drives.Count){
+    Need ($drives.Count -eq 1 -and $drives[0].Path -ieq $disk -and $drives[0].ControllerType -eq 'SCSI' -and
+      $drives[0].ControllerNumber -eq 0 -and $drives[0].ControllerLocation -eq 0) 'RECOVERY_OLD_SLOT'
+    Remove-VMHardDiskDrive -VMHardDiskDrive $drives[0] -Confirm:$false
+   }
+   Need (!(Get-VHD -Path $disk).Attached) 'RECOVERY_DISK_REFERENCED'
+   NotReferenced $plan.oldFile
+   [IO.File]::Move($disk,$oldPath,$false)
+  }
+  Need ([DrFile]::Id($oldPath) -ceq $plan.oldFile -and (Digest $oldPath).ToLowerInvariant() -ceq $plan.oldDisk) 'RECOVERY_OLD_DISK'
+  NotReferenced $plan.oldFile
+  PreserveDiskAcl
+  Driver OLD_ISOLATED (OldProof)
+  return
+ }
+ Need ($snapshot.stages.OLD_ISOLATED) 'RECOVERY_ORDER'
+ $null=OldProof
+ if($Action -eq 'Stage'){
+  Need (!$snapshot.stages.TARGET_BOUND -and !@(Get-VMHardDiskDrive -VM $v).Count) 'RECOVERY_ORDER'
+  $null=CheckBase $plan.baseline.ToUpperInvariant()
+  if(!(Test-Path "$op\create.intent")){SaveText "$op\create.intent" $Approval}
+  Private "$op\create.intent"
+  Need ([IO.File]::ReadAllText("$op\create.intent") -ceq $Approval) 'RECOVERY_CREATE'
+  if(!(Test-Path -LiteralPath $disk)){New-VHD -Path $disk -ParentPath $drBase -Differencing|Out-Null}
+  $pair=DiskPair $disk $plan.baseline.ToUpperInvariant()
+  Need ($pair.childFile -cne $plan.oldFile -and !(Get-VHD -Path $disk).Attached) 'RECOVERY_TARGET'
+  $pairText=$pair|ConvertTo-Json -Compress
+  if(!(Test-Path -LiteralPath $nextPin)){SaveText $nextPin $pairText}
+  Private $nextPin
+  Need ([IO.File]::ReadAllText($nextPin) -ceq $pairText) 'RECOVERY_STAGE_DRIFT'
+  @{file=$pair.childFile;pair=(Digest $nextPin);path=$disk;status='STAGED_ADMISSION_CLOSED'}
+  return
+ }
+ Private "$op\target-attestation.json"
+ $bound=(Json "$op\target-attestation.json").body.facts
+ GetTarget
+ $null=Driver VerifyTarget $bound
+ if($Action -eq 'Activate'){
+  Private $savedDiskAcl
+  $acl=Get-Acl -LiteralPath $disk
+  $acl.SetSecurityDescriptorSddlForm([IO.File]::ReadAllText($savedDiskAcl),
+    [Security.AccessControl.AccessControlSections]'Owner,Group,Access')
+  CheckDiskAcl $acl
+  Set-Acl -LiteralPath $disk -AclObject $acl
+  $d=@(Get-VMHardDiskDrive -VM $v)
+  if(!$d.Count){Add-VMHardDiskDrive -VM $v -Path $disk -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 0}
+  RequireTarget (Held)
+  Driver TARGET_BOUND $bound
+  return
+ }
+ Need ($snapshot.stages.TARGET_BOUND) 'RECOVERY_ORDER'
+ RequireTarget $v
+ if($Action -eq 'Retire'){Driver Retire;return}
+ Need ($Action -eq 'Archive' -and $snapshot.stages.RETIRED) 'RECOVERY_ORDER'
+ $archived="$op\pending.original.json"
+ if(Test-Path -LiteralPath $pending){
+  Private $pending
+  Need (!(Test-Path -LiteralPath $archived) -and (Digest $pending).ToLowerInvariant() -ceq $plan.proof.pendingHash) 'RECOVERY_PENDING'
+  [IO.File]::Move($pending,$archived,$false)
+ }
+ Private $archived
+ Need ((Digest $archived).ToLowerInvariant() -ceq $plan.proof.pendingHash) 'RECOVERY_PENDING'
+ $immutablePrior="$op\running.original.json"
+ if((Digest $drPin) -cne (Digest $nextPin)){
+  if(!(Test-Path "$op\running.publish")){SaveBytes "$op\running.publish" ([IO.File]::ReadAllBytes($nextPin))}
+  Need (!(Test-Path -LiteralPath $immutablePrior) -and (Digest "$op\running.publish") -ceq (Digest $nextPin)) 'RECOVERY_PIN'
+  [IO.File]::Replace("$op\running.publish",$drPin,$immutablePrior,$false)
+ }
+ Private $immutablePrior
+ ReplaceKey 'task' "$originalRoot\channel.key" $plan.security.taskKey $bound.taskKey
+ ReplaceKey 'maintenance' "$originalRoot\er2-02\maintenance.key" $plan.security.maintenanceKey $bound.maintenanceKey
+ RequireTarget (Held)
+ Driver Archive @{pendingHash=$plan.proof.pendingHash;transferDigest=$plan.proof.transfer.intentDigest;
+    file=$bound.file;pair=$bound.pair;taskKey=$bound.taskKey;maintenanceKey=$bound.maintenanceKey}
+}finally{
+ if($script:parentRead){$script:parentRead.Dispose();$script:parentRead=$null}
+ if($lease){$lease.Dispose()}
+}

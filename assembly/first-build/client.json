@@ -1,0 +1,292 @@
+{
+  "schema": 1,
+  "role": "client",
+  "source": "VirtualHypo-3.0.1-client-first-build",
+  "files": [
+    {
+      "path": "image/cli.mjs",
+      "stored": "image/cli.mjs",
+      "kind": "selected-source",
+      "digest": "92F8B2ACBA1CDC15D99C9D235A91BDF7487F09C55BEEF11B7663CEEB11D02F5E",
+      "tokens": []
+    },
+    {
+      "path": "image/mcp.mjs",
+      "stored": "image/mcp.mjs",
+      "kind": "selected-source",
+      "digest": "01247BFE832187014F36D7B432F7B1FCDCAFE615D169E6F241DFCC05CDCF9D9A",
+      "tokens": []
+    },
+    {
+      "path": "image/package-lock.json",
+      "stored": "image/package-lock.json",
+      "kind": "selected-source",
+      "digest": "69C8EC8FA6791C7D25861FE9864153F35A815085247D6A75CF5EF163A0293A32",
+      "tokens": []
+    },
+    {
+      "path": "image/package.json",
+      "stored": "image/package.json",
+      "kind": "selected-source",
+      "digest": "92CF7A91671B8E1B356E4871A761D38CB887A69D7D1E59B6DC1E8CC0C901DA0F",
+      "tokens": []
+    },
+    {
+      "path": "image/src/access.mjs",
+      "stored": "image/src/access.mjs.in",
+      "kind": "selected-source",
+      "digest": "B8309F99621C5A0F81C231A644ACB8B8347067639C53B1C4F1367BA7EAF7AF4E",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_NAMESPACE_2@@",
+        "@@VH_HOST_ROOT_3@@",
+        "@@VH_HOST_ROOT_4@@"
+      ]
+    },
+    {
+      "path": "image/src/c1-controller.mjs",
+      "stored": "image/src/c1-controller.mjs.in",
+      "kind": "selected-source",
+      "digest": "D413548E614BB66B94F7184B719E1F18B30EBDC69E606BBCE09FD0F355BF35DC",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_GUID_3@@",
+        "@@VH_GUID_4@@"
+      ]
+    },
+    {
+      "path": "image/src/d-transport.mjs",
+      "stored": "image/src/d-transport.mjs.in",
+      "kind": "selected-source",
+      "digest": "AA31298DF751C261A4367E99C514894E75D8B4F9575E27C4AE3AC3F51CA10CBD",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_HEX_2@@"
+      ]
+    },
+    {
+      "path": "image/src/dev-demand.mjs",
+      "stored": "image/src/dev-demand.mjs.in",
+      "kind": "selected-source",
+      "digest": "8829F1EE73BFD8DC66CE422C9394551045210AE76295D5415DAB35C9B338216F",
+      "tokens": [
+        "@@VH_SYSTEM_ROOT_1@@",
+        "@@VH_SYSTEM_ROOT_2@@",
+        "@@VH_HOSTNAME_3@@"
+      ]
+    },
+    {
+      "path": "image/src/dev-policy.mjs",
+      "stored": "image/src/dev-policy.mjs.in",
+      "kind": "selected-source",
+      "digest": "D0688E7B361D031FC7118561D51BE25FFEC266C545B234B4248FD3DEB6BD8B69",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_GUID_2@@",
+        "@@VH_HEX_3@@"
+      ]
+    },
+    {
+      "path": "image/src/dev-service.mjs",
+      "stored": "image/src/dev-service.mjs.in",
+      "kind": "selected-source",
+      "digest": "4E4094D9DAAAB1869845BDD93607DA3EBB0A139E5853C753DACAE67A62B2A82B",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_HOST_ROOT_3@@",
+        "@@VH_GUID_4@@",
+        "@@VH_HEX_5@@",
+        "@@VH_GUID_6@@",
+        "@@VH_HEX_7@@",
+        "@@VH_HEX_8@@"
+      ]
+    },
+    {
+      "path": "image/src/e-link.mjs",
+      "stored": "image/src/e-link.mjs",
+      "kind": "selected-source",
+      "digest": "CE0726E0FB2A60707DD92F5D3575F1340C861A75889F82FC8ED201B7E309ED37",
+      "tokens": []
+    },
+    {
+      "path": "image/src/e-profile.mjs",
+      "stored": "image/src/e-profile.mjs.in",
+      "kind": "selected-source",
+      "digest": "48C746E12E553FFECA41EE3F0375839462F0173B6F0ECFBA9F0609DF0B55F6AD",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_GUID_2@@",
+        "@@VH_GUID_3@@",
+        "@@VH_GUID_4@@"
+      ]
+    },
+    {
+      "path": "image/src/e-transport.mjs",
+      "stored": "image/src/e-transport.mjs.in",
+      "kind": "selected-source",
+      "digest": "B8CC1C2B02A94672264E3B1CA0129194B5E0E0813DA7F2873F32702716C95F43",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_GUID_2@@",
+        "@@VH_HEX_3@@",
+        "@@VH_HEX_4@@"
+      ]
+    },
+    {
+      "path": "image/src/er-lifecycle.mjs",
+      "stored": "image/src/er-lifecycle.mjs.in",
+      "kind": "selected-source",
+      "digest": "D28EA60870F9D6089983A1DF9387CAB9C4AC992A426990E2967D5430212DBAF5",
+      "tokens": [
+        "@@VH_SYSTEM_ROOT_1@@"
+      ]
+    },
+    {
+      "path": "image/src/linux-domain.mjs",
+      "stored": "image/src/linux-domain.mjs",
+      "kind": "selected-source",
+      "digest": "0DBC013A1C5F8EEF0B552A4DEB942F2EA4539B847C65C011B08F05C83A8FC09D",
+      "tokens": []
+    },
+    {
+      "path": "image/src/linux-recovery.mjs",
+      "stored": "image/src/linux-recovery.mjs",
+      "kind": "selected-source",
+      "digest": "D0397CD72BB5ACEC3A190BB07108C30AEF49D96C09FC0B6CAC766553EF7301E5",
+      "tokens": []
+    },
+    {
+      "path": "image/src/local-protocol.mjs",
+      "stored": "image/src/local-protocol.mjs",
+      "kind": "selected-source",
+      "digest": "36CA49AD8174D37FB0B0A04B342775DF2664FEC372EB4189110DC82481936D37",
+      "tokens": []
+    },
+    {
+      "path": "image/src/node-entry.mjs",
+      "stored": "image/src/node-entry.mjs.in",
+      "kind": "selected-source",
+      "digest": "8E039BBBB4055C17A40E2BE073D29204DC486BF1C560F1B5AB801D416A366675",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@"
+      ]
+    },
+    {
+      "path": "image/src/project-client.mjs",
+      "stored": "image/src/project-client.mjs.in",
+      "kind": "selected-source",
+      "digest": "D62AD366FBB6C77BC380AAB01158C5BA1420C992226143469A877DF373C52812",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@"
+      ]
+    },
+    {
+      "path": "image/src/project-model.mjs",
+      "stored": "image/src/project-model.mjs",
+      "kind": "selected-source",
+      "digest": "BDFD69A4BA72FAAB87B100264E53D7134755E8C0AE50D7F8FBE40F8F3668EBC4",
+      "tokens": []
+    },
+    {
+      "path": "image/src/project-store.mjs",
+      "stored": "image/src/project-store.mjs",
+      "kind": "selected-source",
+      "digest": "B68876A04E104B54137F5CBEA2E3F6C6BBAE8AD20AFA52F273DF7844CDE81654",
+      "tokens": []
+    },
+    {
+      "path": "image/src/recovery-manager.mjs",
+      "stored": "image/src/recovery-manager.mjs",
+      "kind": "selected-source",
+      "digest": "64FA51C9CC37B38E5C084EAC29AA845EF0E68ECE004C7904014E1F0FC8B04004",
+      "tokens": []
+    },
+    {
+      "path": "image/src/request.mjs",
+      "stored": "image/src/request.mjs",
+      "kind": "selected-source",
+      "digest": "3752F8F1CECEF8FF89347689611EF1FDDCE85EFBB940EED193A8AF64DF56AFC2",
+      "tokens": []
+    },
+    {
+      "path": "image/src/scheduler.mjs",
+      "stored": "image/src/scheduler.mjs",
+      "kind": "selected-source",
+      "digest": "A95B662A1973643597D67230033411409AF3D84954FC76452B891356F1E165D6",
+      "tokens": []
+    },
+    {
+      "path": "image/src/service-config.mjs",
+      "stored": "image/src/service-config.mjs.in",
+      "kind": "selected-source",
+      "digest": "3EA6BE7D536E06476FE3BC9E6BD5F28E8145BA73A8874EA9D162F34B5EFC96B3",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@"
+      ]
+    },
+    {
+      "path": "image/src/service-core.mjs",
+      "stored": "image/src/service-core.mjs",
+      "kind": "selected-source",
+      "digest": "8F817F8EA1D2260199D0273581F11A0C7B440A085229716894FC0F066DD145F8",
+      "tokens": []
+    },
+    {
+      "path": "image/src/service-storage.mjs",
+      "stored": "image/src/service-storage.mjs",
+      "kind": "selected-source",
+      "digest": "09556CFDF3EC4C338D8960540B8953026637C69ED2036F75352097E68308FF88",
+      "tokens": []
+    },
+    {
+      "path": "image/src/task-model.mjs",
+      "stored": "image/src/task-model.mjs",
+      "kind": "selected-source",
+      "digest": "913AEA1C7CCAC457467C64E27A7F80C43320DD674B302853120491D4D3D477D5",
+      "tokens": []
+    },
+    {
+      "path": "image/src/task-schema.mjs",
+      "stored": "image/src/task-schema.mjs",
+      "kind": "selected-source",
+      "digest": "FE98DF2B6E86180D094F70C42C5A48E3B94421C2B6E4F63B10A69E4C44B51B8D",
+      "tokens": []
+    },
+    {
+      "path": "image/src/task-store.mjs",
+      "stored": "image/src/task-store.mjs.in",
+      "kind": "selected-source",
+      "digest": "9B3C12E54FF81AC5187D59FEE52D8A7FF5A6654819D719012BA7BE2732E5BFE2",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_GUID_2@@",
+        "@@VH_GUID_3@@",
+        "@@VH_GUID_4@@",
+        "@@VH_HEX_5@@",
+        "@@VH_HEX_6@@",
+        "@@VH_HEX_7@@",
+        "@@VH_GUID_8@@",
+        "@@VH_GUID_9@@",
+        "@@VH_GUID_10@@",
+        "@@VH_GUID_11@@",
+        "@@VH_HEX_12@@",
+        "@@VH_HEX_13@@"
+      ]
+    },
+    {
+      "path": "image/tools.json",
+      "stored": "image/tools.json.in",
+      "kind": "selected-source",
+      "digest": "58762D52AF5952FB523034B23BE2BEDF55722E77C87FBC2C44F99EDCDDFDED39",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_GUID_2@@",
+        "@@VH_GUID_3@@"
+      ]
+    }
+  ]
+}

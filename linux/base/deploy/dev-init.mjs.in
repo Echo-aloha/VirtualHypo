@@ -1,0 +1,39 @@
+// Offline, immutable import from the final M1 evidence. Do not open a live writer.
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync,writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import assert from 'node:assert/strict';
+import {digest} from '../Controller/src/task-model.mjs';
+import {dbId,immutable} from '../Controller/src/dev-policy.mjs';
+const base='@@VH_HOST_ROOT_1@@\\VirtualHypoV3-E1';
+const root=join(base,'admin'),cfg=join(base,'linux','config');
+const read=p=>JSON.parse(readFileSync(p));
+const saved=read(join(root,'er3-03','after.json'));
+const prior=read(join(cfg,'grant.json')).prior;
+const v=read(join(cfg,'service.json'));
+assert.ok(saved.epoch===11 && saved.jobs===9 && saved.high===125 && saved.immutable===immutable &&
+  saved.proof==='@@VH_HEX_2@@' &&
+  saved.history.length===16 && v.dbId===dbId && v.purpose==='E1_LINUX');
+const db=new DatabaseSync(join(base,'linux','state','jobs.sqlite'),{readOnly:true});
+const a=new DatabaseSync(join(base,'linux','state','authority.sqlite'),{readOnly:true});
+try{
+  for(const x of [db,a]){
+    x.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; BEGIN');
+    assert.equal(x.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
+    assert.equal(x.prepare('PRAGMA foreign_key_check').get(),undefined);
+  }
+  const w=a.prepare('SELECT * FROM authority WHERE k=1').get();
+  const head=a.prepare('SELECT * FROM guest_head WHERE k=1').get();
+  const state=db.prepare('SELECT * FROM node_state').get();
+  assert.ok(w.epoch===11 && !w.pending && head.high===125 && head.instance==='@@VH_GUID_3@@' &&
+    state.eligibility==='CLOSED' && state.controllerEpoch===11 && state.controllerInstanceId==='@@VH_GUID_4@@' &&
+    !db.prepare('SELECT * FROM active_slot').get() && !db.prepare("SELECT 1 FROM jobs WHERE phase<>'CLOSED'").get());
+  const {data,checksum}=JSON.parse(w.stable);
+  assert.ok(checksum===digest({config:v,data}) && data.dbId===dbId && data.controllerEpoch===11 &&
+    data.seq===saved.head.seq && data.eventId===saved.head.eventId);
+  assert.equal(digest(db.prepare('SELECT * FROM jobs JOIN verdicts USING(jobId) ORDER BY jobs.seq').all()),immutable);
+  assert.equal(digest(saved.history.slice(0,9)),digest(read(join(cfg,'grant.json')).history));
+  const {history,incident,proof}=saved;
+  writeFileSync(join(root,'dev-a1','baseline.json'),JSON.stringify({history,incident,prior,proof}),{flag:'wx',flush:true});
+}finally{a.close();db.close();}
+console.log('M1_VERIFIED');

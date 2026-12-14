@@ -1,0 +1,96 @@
+# Called only from the protected installer. Reuses the approved Windows audit functions.
+function Check-WorkstationWindows([string]$ReceiptName) {
+ $previous='@@VH_ARCHIVE_1@@'
+ $windowsEvidence='@@VH_ARCHIVE_2@@'
+ $trusted="$previous\protect-and-seal.ps1"
+ Need ((Digest $trusted) -ceq '@@VH_HEX_3@@') 'WINDOWS_AUDIT_SCRIPT_PIN'
+ $parseErrors=$null
+ $tokens=$null
+ $ast=[System.Management.Automation.Language.Parser]::ParseFile($trusted,[ref]$tokens,[ref]$parseErrors)
+ Need (!$parseErrors.Count) 'WINDOWS_AUDIT_SCRIPT'
+ foreach($functionToLoad in 'ReleaseJson','ServiceSnapshot','AssertNoSidecars','WindowsSnapshot'){
+  $exact=@($ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $functionToLoad},$false))
+  Need ($exact.Count -eq 1) 'WINDOWS_AUDIT_FUNCTION'
+  . ([scriptblock]::Create($exact[0].Extent.Text))
+ }
+ Need ((Digest "$previous\WINDOWS-BEFORE-PROTECTED.json") -ceq '@@VH_HEX_4@@') 'WINDOWS_BASELINE_PIN'
+ $before=ReleaseJson "$previous\WINDOWS-BEFORE-PROTECTED.json"
+ $current=WindowsSnapshot
+ Need (($current|ConvertTo-Json -Depth 22 -Compress) -ceq ($before|ConvertTo-Json -Depth 22 -Compress)) 'WINDOWS_OR_GLOBAL_DRIFT'
+ SaveText "$work\$ReceiptName" ($current|ConvertTo-Json -Depth 22)
+}
+
+function Park-PreviousWorkstation {
+ $previous='@@VH_HOST_ROOT_5@@\VirtualHypoV3-Linux-Fresh-@@VH_PERIOD_6@@'
+ $oldId=[guid]'@@VH_GUID_7@@'
+ $oldAssets='@@VH_LOCATION_8@@\@@VH_HOSTNAME_9@@-Fresh-@@VH_PERIOD_10@@'
+ $sealedPath="$previous\admin\parked-workstation.json"
+ $candidate=Get-VM -Id $oldId
+ Need ($candidate.Name -ceq '@@VH_HOSTNAME_11@@-Fresh-@@VH_PERIOD_12@@' -and $candidate.State -eq 'Off' -and
+  $candidate.AutomaticStartAction -eq 'Nothing') 'PREVIOUS_WORKSTATION_POWER'
+ Need ((Get-VM -Id ([guid]'@@VH_GUID_13@@')).State -eq 'Off') 'OLD_LINUX_POWER'
+ $controller=Get-CimInstance -ClassName Win32_Service -Filter "Name='VirtualHypoV3-A2-Linux'"
+ Need ($controller.State -eq 'Stopped' -and $controller.StartMode -eq 'Disabled') 'OLD_LINUX_CONTROLLER'
+ foreach($jobName in '@@VH_HOSTNAME_14@@-Adapter','@@VH_HOSTNAME_15@@-Fresh-@@VH_PERIOD_16@@-Adapter'){
+  $schedulerTask=Get-ScheduledTask -TaskName $jobName -TaskPath '\' -ErrorAction SilentlyContinue
+  Need (!$schedulerTask -or $schedulerTask.State -eq 'Disabled') 'OLD_LINUX_ADAPTER'
+ }
+ $config="$previous\linux\config"
+ $authority="$previous\linux\state\authority.sqlite"
+ foreach($file in "$config\dev.json","$config\fresh-enrollment.json",$authority){Plain $file}
+ Need (!(Test-Path -LiteralPath "$config\dev.open.json") -and (Test-Path -LiteralPath "$config\dev.pause")) 'PREVIOUS_WORKSTATION_USED'
+ foreach($extension in '-journal','-wal','-shm'){Need (!(Test-Path -LiteralPath ($authority+$extension))) 'PREVIOUS_AUTHORITY_INCOMPLETE'}
+ $priorGrant=Json "$config\dev.json"
+ $priorGen=Json "$config\fresh-enrollment.json"
+ $digestBefore=Digest $authority
+ $trustedNode='@@VH_HOST_ROOT_17@@\VirtualHypoV3-Dev\A1\Controller\build\node.exe'
+ Need ((Digest $trustedNode) -ceq '@@VH_HEX_18@@') 'READBACK_RUNTIME_PIN'
+ $query=@'
+const {DatabaseSync}=require('node:sqlite');
+const db=new DatabaseSync(process.argv[1],{readOnly:true,timeout:0});
+try{
+  db.exec('PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; BEGIN');
+  if(db.prepare('PRAGMA integrity_check(1)').get().integrity_check!=='ok')throw Error('PREVIOUS_AUTHORITY_INTEGRITY');
+  const a=db.prepare('SELECT epoch,pending FROM authority WHERE k=1').get();
+  const b=db.prepare('SELECT instance,high FROM guest_head WHERE k=1').get();
+  console.log(JSON.stringify({epoch:a.epoch,pending:a.pending!==null,domain:b.instance,head:b.high}));
+}finally{db.close()}
+'@
+ $info=& $trustedNode --disable-warning=ExperimentalWarning -e $query $authority
+ Need (!$LASTEXITCODE -and !!$info) 'PREVIOUS_AUTHORITY_READBACK'
+ $info=$info|ConvertFrom-Json -AsHashtable
+ Need ($info.epoch -eq @@VH_HISTORIC_19@@ -and $info.head -eq @@VH_HISTORIC_20@@ -and !$info.pending -and $info.domain -ceq $priorGrant.storeId -and
+  $priorGen.floorEpoch -eq @@VH_HISTORIC_21@@ -and $priorGen.prior.vmId -ceq "$oldId" -and $priorGrant.production -eq $false) 'PREVIOUS_AUTHORITY_EPOCH'
+
+ $failedDisk="$oldAssets\disks\ubuntu-base.vhdx"
+ Need ([DrFile]::Id($failedDisk) -ceq '@@VH_TRACE_22@@') 'PREVIOUS_DISK_ID'
+ $binding=@(Get-VMHardDiskDrive -VM $candidate)
+ foreach($drive in $binding){
+  Need ($binding.Count -eq 1 -and $drive.ControllerNumber -eq 0 -and $drive.ControllerLocation -eq 0 -and
+    $drive.Path -ieq $failedDisk) 'PREVIOUS_DISK_REFERENCE'
+ }
+ $permitted=@("$oldAssets\provision\desktop-maintenance.iso","$oldAssets\provision\fresh-guest-kit.iso")
+ $media=@(Get-VMDvdDrive -VM $candidate)
+ foreach($drive in $media){
+  Need ($drive.ControllerNumber -eq 0 -and $drive.ControllerLocation -in 2,3 -and
+   (!$drive.Path -or $drive.Path -iin $permitted)) 'PREVIOUS_MEDIA_REFERENCE'
+ }
+ foreach($marker in "$config\dev.revoked","$previous\admin\dev-a1\revoked"){
+  if(!(Test-Path -LiteralPath $marker)){SaveText $marker 'ABANDONED_BY_OWNER_@@VH_NAMESPACE_23@@_LINUX'}
+  Need ([IO.File]::ReadAllText($marker) -ceq 'ABANDONED_BY_OWNER_@@VH_NAMESPACE_24@@_LINUX') 'PREVIOUS_REVOCATION_CONFLICT'
+ }
+ foreach($drive in $binding){Remove-VMHardDiskDrive -VMHardDiskDrive $drive -Confirm:$false}
+ foreach($drive in $media){Remove-VMDvdDrive -VMDvdDrive $drive -Confirm:$false}
+ $candidate=Get-VM -Id $oldId
+ Need ($candidate.State -eq 'Off' -and !(Get-VMHardDiskDrive -VM $candidate) -and !(Get-VMDvdDrive -VM $candidate) -and
+    (Digest $authority) -ceq $digestBefore -and [DrFile]::Id($failedDisk) -ceq '@@VH_TRACE_25@@') 'PREVIOUS_FENCE_READBACK'
+ $receipt=[ordered]@{state='ABANDONED_CLOSED';vmId="$oldId";floorEpoch=$info.epoch;head=$info.head;
+   authoritySha256=$digestBefore;deviceDetached=$true;licenseRevoked=$true;oldDisk=$failedDisk;oldFileId='@@VH_TRACE_26@@';
+   identity=@("$oldId",$priorGrant.storeId,$priorGrant.vmId,$priorGrant.nodeId,$priorGrant.deploymentId,$priorGrant.installation,$priorGrant.id);
+   dispatchable=$false}
+ $dataText=$receipt|ConvertTo-Json -Depth 9
+ if(!(Test-Path -LiteralPath $sealedPath)){SaveText $sealedPath $dataText}
+ Private $sealedPath
+ Need (((Json $sealedPath)|ConvertTo-Json -Depth 9 -Compress) -ceq ($receipt|ConvertTo-Json -Depth 9 -Compress)) 'PREVIOUS_SEAL_RECEIPT'
+ SaveText "$work\PREVIOUS-WORKSTATION-SEALED.json" $dataText
+}

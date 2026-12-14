@@ -1,0 +1,33 @@
+#requires -Version 7.0
+$ErrorActionPreference='Stop'
+$errors=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot '..\deploy\windows-runtime-reset.ps1'),[ref]$null,[ref]$errors)
+if($errors){throw $errors[0]}
+$fn=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Test-ArchivedPackageEvidence'},$true)
+. ([scriptblock]::Create($fn.Extent.Text))
+$dir=[IO.Directory]::CreateTempSubdirectory('vh-audit-').FullName
+$vm=[guid]::NewGuid()
+$run=[guid]::NewGuid()
+$id=$run.ToString('N')
+$row=@{runId="$run";vmId="$vm";sessionId=[guid]::NewGuid().ToString('N');releaseDigest='a'*64;event='start'}
+function Probe($leaf,$content,$expected){
+    $path=Join-Path $dir $leaf
+    [IO.File]::WriteAllText($path,$content)
+    try{
+        if((Test-ArchivedPackageEvidence (Get-Item $path -Force) $vm) -ne $expected){throw "Unexpected result for $leaf"}
+    }finally{[IO.File]::Delete($path)}
+}
+try{
+    $body=$row|ConvertTo-Json -Compress
+    $name="package-acceptance-$id.jsonl"
+    Probe $name ($body+[Environment]::NewLine+$body) $true
+    Probe $name ($body+[Environment]::NewLine+'{') $false
+    Probe $name ($body.Replace("$vm","$run")) $false
+    Probe $name ($body.Replace("$run","$vm")) $false
+    Probe ($name+'.partial') $body $false
+    Probe 'other.sqlite' $body $false
+    Probe "package-diagnostic-$id.json" $body $false
+    $row.Mode='DIAGNOSTIC_ONLY'
+    Probe "package-diagnostic-$id.json" ($row|ConvertTo-Json -Compress) $true
+    'WINDOWS_RESET_EVIDENCE_PASS'
+}finally{[IO.Directory]::Delete($dir)}

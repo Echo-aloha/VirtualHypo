@@ -1,0 +1,323 @@
+"""Offline only. Fixed, separately approved mounts. No format, partition or deletion commands."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import stat
+import subprocess
+import sys
+import uuid
+import time
+
+SRC, DST = Path('/mnt/dr-source'), Path('/mnt/dr-target')
+VM = '@@VH_GUID_1@@'
+SID = '@@VH_GUID_2@@'
+DB = '@@VH_GUID_3@@'
+APP = 'usr/local/lib/vh3d'
+STATE = 'var/lib/vh3receipts'
+CONF = 'etc/vh3d'
+UNITS = ('vh3-agent', 'vh3-supervisor', 'vh3-maint', 'vh3-preflight')
+SESSION_UNITS = {'var-lib-vh3receipts-session.mount':'var-lib-vh3receipts-session.mount',
+                 'dr-session.conf':'vh3-supervisor.service.d/dr-session.conf'}
+OLD = {'d_runner.py':'@@VH_HEX_4@@',
+       'task_authorization.py':'@@VH_HEX_5@@',
+       'd_model.py':'@@VH_HEX_6@@',
+       'd_supervisor.py':'@@VH_HEX_7@@',
+       'project_store.py':'@@VH_HEX_8@@'}
+
+def need(ok, code):
+    if not ok:
+        raise RuntimeError(code)
+
+def raw(x):
+    return json.dumps(x,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()
+
+def sha(b):
+    return hashlib.sha256(b).hexdigest()
+
+def read(p):
+    st=p.lstat()
+    need(stat.S_ISREG(st.st_mode) and st.st_uid==0 and st.st_nlink==1 and
+         not st.st_mode & 0o022 and p.resolve()==p,'UNTRUSTED_FILE')
+    return p.read_bytes()
+
+def run(*args):
+    return subprocess.check_output(args,text=True,timeout=90).strip()
+
+def volume(root, rw):
+    need(root.resolve()==root and root.is_mount() and root.stat().st_dev!=Path('/').stat().st_dev,'MOUNT')
+    options=run('findmnt','-no','OPTIONS','-M',root).split(',')
+    need(('rw' if rw else 'ro') in options and 'noexec' in options and 'nosuid' in options and
+         'nodev' in options and run('findmnt','-no','FSTYPE','-M',root)=='ext4','MOUNT_MODE')
+
+def image(root, pins):
+    for n in OLD:
+        need(sha(read(root/APP/n))==pins[n],'IMAGE_'+n)
+
+def session_units(root,pins):
+    for name,rel in SESSION_UNITS.items():
+        need(sha(read(root/'etc/systemd/system'/rel))==pins[name],'SESSION_UNIT')
+
+def install(pins, undo):
+    root=DST
+    need((root/CONF/'store.id').read_text()==SID and json.loads(read(root/CONF/'binding.json'))['vmId']==VM,'TARGET')
+    back=root/STATE/'before-dr-02'
+    state=root/STATE
+    anchor=state/'session.head'
+    units=root/'etc/systemd/system'
+    if undo and anchor.exists():
+        need(json.loads(read(anchor))==[*json.loads(read(state/'head')),None],'SESSION_ALREADY_USED')
+    if not undo:
+        image(root,OLD)
+        need(not os.path.lexists(anchor) and not os.path.lexists(state/'session') and
+             all(not os.path.lexists(units/rel) for rel in SESSION_UNITS.values()),'SESSION_EXISTS')
+        back.mkdir(mode=0o700)
+        for n in OLD:
+            shutil.copy2(root/APP/n,back/n)
+    for n in OLD:
+        p=root/APP/n  # Accept a partially applied switch only on explicit rollback.
+        data=read(back/n if undo else Path('/mnt/dr-kit/guest')/n)
+        want=(OLD if undo else pins)[n]
+        need(sha(data)==want and sha(read(p)) in (OLD[n],pins[n]) and sha(read(back/n))==OLD[n],'PIN')
+        compile(data,n,'exec')
+        tmp=p.with_name(n+'.dr-new')
+        with tmp.open('xb') as f:
+            f.write(data)
+            os.fchmod(f.fileno(),stat.S_IMODE(p.stat().st_mode))
+            os.fchown(f.fileno(),0,p.stat().st_gid)
+            os.fsync(f.fileno())
+        tmp.replace(p)
+    image(root,OLD if undo else pins)
+    for name,rel in SESSION_UNITS.items():
+        p=units/rel
+        if undo:
+            if os.path.lexists(p):
+                need(sha(read(p))==pins[name],'UNIT_DRIFT')
+                p.rename(back/name)
+        else:
+            data=read(Path('/mnt/dr-kit/guest')/name)
+            need(sha(data)==pins[name] and p.parent.resolve()==p.parent,'UNIT_PIN')
+            p.parent.mkdir(exist_ok=True)
+            with p.open('xb') as f:
+                f.write(data)
+                os.fchmod(f.fileno(),0o644)
+    if undo:
+        if anchor.exists():
+            anchor.rename(back/'session.head')
+        return
+    session_units(root,pins)
+    # Preserve the original ledger byte-for-byte. Seed only its verified high-water and spent grants.
+    sys.path.insert(0,str(root/APP))
+    import d_model as model
+    ledger=model.Store(state,json.loads(read(root/CONF/'binding.json')),SID)
+    try:
+        need(not ledger.unresolved() and ledger.seq>0,'NOT_IDLE')
+        for body, in ledger.db.execute("SELECT body FROM audit WHERE kind='intent'"):
+            grant=json.loads(body).get('oneShot')
+            if grant:
+                need(model.valid(grant['id']),'GRANT')
+                marker=state/('spent-'+grant['id'])
+                need(not os.path.lexists(marker),'DUPLICATE')
+                model.durable(marker,raw(grant))
+        model.durable(anchor,raw([SID,ledger.seq,ledger.chain,None]))
+    finally:
+        ledger.db.close()
+
+def capture(pins):
+    image(SRC,pins)
+    session_units(SRC,pins)
+    need((SRC/CONF/'store.id').read_text()==SID and json.loads(read(SRC/CONF/'binding.json'))['vmId']==VM,'SOURCE')
+    # New filesystems only. Preserve the validated GPT, UUIDs, boot and EFI references.
+    for rel in ('','boot','boot/efi'):
+        a,b=SRC/rel,DST/rel
+        need(a.is_mount() and b.is_mount() and a.stat().st_dev!=b.stat().st_dev and
+             run('findmnt','-no','UUID','-M',a)==run('findmnt','-no','UUID','-M',b)!='' and
+             'ro' in run('findmnt','-no','OPTIONS','-M',a).split(','),'LAYOUT')
+        need({p.name for p in b.iterdir()}<=({'boot','lost+found'} if not rel else
+             {'efi','lost+found'} if rel=='boot' else set()),'NOT_EMPTY')
+    # Only system trees. Never recurse into home, root, /var, /run or inherited user data.
+    names='bin sbin lib usr etc opt/node opt/vh3-make-4.4.1 var/lib/dpkg var/lib/apt/extended_states var/lib/systemd/deb-systemd-helper-enabled'.split()
+    names += [n for n in ('lib64','lib32','libx32','var/lib/ucf','var/lib/pam') if (SRC/n).exists()]
+    omit=['etc/vh3*','etc/virtualhypo*','etc/ssh/ssh_host_*','etc/ssl/private','etc/xrdp/key.pem',
+          'etc/shadow*','etc/gshadow*','etc/cloud/seed*','etc/apt/auth.conf*','etc/NetworkManager/system-connections',
+          'etc/sudoers.d/*~','usr/local/src','usr/local/share/*history*','*/__pycache__','*.key','*.pem.old']
+    for rel,entries in [('',names),('boot',['.']),('boot/efi',['.'])]:
+        args=['tar','--one-file-system','--xattrs','--acls','--numeric-owner','-C',str(SRC/rel)]
+        if not rel:
+            args.extend('--exclude='+n for n in omit)
+        with subprocess.Popen([*args,'-cf','-',*entries],stdout=subprocess.PIPE) as export:
+            subprocess.run(['tar','--numeric-owner','--xattrs','--xattrs-include=*','--acls','-C',str(DST/rel),'-xpf','-'],
+                           stdin=export.stdout,check=True,timeout=900)
+            need(export.wait(timeout=10)==0,'EXPORT')
+    os.umask(0o022)
+    for n in 'dev proc sys run mnt media srv home root tmp var/tmp var/log var/cache var/spool var/lib/virtualhypo/work var/lib/vh3work var/lib/vh3receipts var/lib/cloud var/lib/dbus etc/ssl/private'.split():
+        p=DST/n
+        p.mkdir(parents=True,exist_ok=True)
+        if n in ('tmp','var/tmp'):
+            p.chmod(0o1777)
+        if n in ('root',STATE,'etc/ssl/private'):
+            p.chmod(0o700)
+    for n in ('var','var/lib','opt','home','var/lib/virtualhypo'):
+        (DST/n).chmod(0o755)
+    (DST/'var/lib/dbus/machine-id').symlink_to('/etc/machine-id')
+    (DST/'var/lib/cloud/seed').mkdir(exist_ok=True)
+    need((DST/'etc/cloud').is_dir(),'CLOUD_CONFIG')
+    (DST/'etc/cloud/cloud-init.disabled').touch(exist_ok=True)
+    # A sealed parent has no credentials or executable service entry, even if booted.
+    for unit in UNITS:
+        p=DST/'etc/systemd/system'/(unit+'.service')
+        p.rename(p.with_suffix('.service.dr-disabled'))
+        p.symlink_to('/dev/null')
+    image(DST,pins)
+    need(all(not os.path.lexists(DST/n) for n in (CONF,'etc/vh3-maint','etc/vh3-maint-policy','etc/shadow')) and
+         not any((DST/STATE).iterdir()),'DIRTY')
+
+def recovery_keys(kit,t):
+    """The protected host verifies the independent signed export before approving this ticket."""
+    recovery=t['recovery']
+    anchor=recovery['anchor']
+    need(sha(raw(anchor))==recovery['anchorDigest'] and
+         all(anchor[k]==t[k] for k in ('vmId','dbId','storeId','high','chain','policy')),'RECOVERY_ANCHOR')
+    need(anchor['writer']['controllerEpoch']+1==t['floorEpoch']
+         and str(uuid.UUID(anchor['boot']))==anchor['boot'],'RECOVERY_WRITER')
+    old_hashes=set(recovery['previousKeyHashes'])
+    need(len(old_hashes)==2 and all(len(v)==64 and v==v.lower() and
+         all(c in '0123456789abcdef' for c in v) for v in old_hashes),'RECOVERY_KEYS')
+    keys={}
+    for name,target in (('task',CONF+'/channel.key'),
+                        ('maintenance','etc/vh3-maint/channel.key')):
+        data=read(kit/'new-keys'/name)
+        fingerprint=sha(data)
+        need(len(data)==32 and any(data) and fingerprint==recovery['newKeyHashes'][name] and
+             fingerprint not in old_hashes,'RECOVERY_KEYS')
+        keys[target]=data
+    need(len({sha(data) for data in keys.values()})==2,'RECOVERY_KEYS')
+    return anchor,keys
+
+def bind(pins,t,kit=None):
+    # The current authority bundle comes only from a separately hashed read-only current disk.
+    image(DST,pins)
+    session_units(DST,pins)
+    need(all(len(t[k])==64 and all(c in '0123456789abcdef' for c in t[k])
+             for k in ('policy','pair','baseline')),'DISK_BINDING')
+    need(t['vmId']==VM and t['storeId']==SID and t['dbId']==DB and not any((DST/STATE).iterdir()),'TARGET')
+    for unit in UNITS:
+        need(os.readlink(DST/'etc/systemd/system'/(unit+'.service'))=='/dev/null','UNMASKED')
+    cfg=SRC/CONF
+    need(t['floorEpoch']>0 and t['floorEpoch']<9007199254740990,'EPOCH')
+    w=json.loads(read(SRC/STATE/'writer.json'))
+    pin=json.loads(read(cfg/'binding.json'))
+    sid,h,chain,_=json.loads(read(SRC/STATE/'session.head'))
+    need(sid==SID==read(cfg/'store.id').decode() and 0<h==t['high'] and chain==t['chain'] and
+         w['vmId']==pin['vmId']==VM and w['controllerEpoch']<t['floorEpoch'] and
+         all(w[k]==pin[k] for k in ('nodeId','configGeneration','deploymentId','serviceId')),'ANCHOR')
+    permit=json.loads(read(cfg/'dev-permit.json'))
+    need(permit['sha256']==t['policy'] and permit['revision']==2 and permit['type']=='PERMANENT' and
+         not any(os.path.lexists(cfg/k) for k in ('dev.pause','dev.revoked','er2.json','er-maintenance.json')),'PERMIT')
+    # No task channel credentials, authentication databases or grants from the sealed parent.
+    paths=['etc/shadow','etc/gshadow','etc/vh3-maint/channel.key',CONF+'/binding.json',CONF+'/channel.key',
+           CONF+'/dev-permit.json',CONF+'/store.id',CONF+'/tools.json',CONF+'/task-admission.json']
+    paths += [CONF+'/'+p.name for p in cfg.glob('task-revoked-*')]
+    paths += [STATE+'/'+p.name for p in (SRC/STATE).glob('spent-*')]
+    audit='var/lib/private/vh3-maint-audit/decisions.sqlite'
+    if not (SRC/audit).exists():
+        audit='var/lib/vh3-maint-audit/decisions.sqlite'
+    paths.append(audit)
+    fresh_keys={}
+    if kit is not None:
+        anchor,fresh_keys=recovery_keys(kit,t)
+        need(anchor['boot']==json.loads(read(SRC/STATE/'session.head'))[3] and
+             all(w[k]==v for k,v in anchor['writer'].items()),'RECOVERY_WRITER')
+        paths=[n for n in paths if n not in fresh_keys]
+        actual={Path(n).name:sha(read(SRC/n)) for n in paths}
+        for name,p in [('session.head',SRC/STATE/'session.head'),('writer.json',SRC/STATE/'writer.json')]:
+            actual[name]=sha(read(p))
+        need(actual==anchor['files'],'RECOVERY_SECURITY_SET')
+    need(set(paths)==set(t['files']),'SECURITY_SET')
+    need(not os.path.lexists(DST/'var/lib/private') and not os.path.lexists(DST/'var/lib/vh3-maint-audit'),'OLD_AUDIT')
+    need(all(not os.path.lexists(str(SRC/audit)+s) for s in ('-wal','-shm','-journal')),'AUDIT_BUSY')
+    for n in paths:
+        p,q=SRC/n,DST/n
+        need(p.resolve()==p and q.parent.resolve()==q.parent and not os.path.lexists(q) and p.is_file() and p.stat().st_nlink==1,'CURRENT')
+        q.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+        need(q.parent.resolve()==q.parent and sha(p.read_bytes())==t['files'][n],'SECURITY_PIN')
+        shutil.copy2(p,q)
+        os.chown(q,p.stat().st_uid,p.stat().st_gid)
+        need(sha(q.read_bytes())==t['files'][n],'COPY')
+    for n,data in fresh_keys.items():
+        q=DST/n
+        q.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+        need(q.parent.resolve()==q.parent,'RECOVERY_KEYS')
+        # Both services receive a systemd LoadCredential copy from root.
+        with os.fdopen(os.open(q,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600),'wb') as f:
+            os.fchown(f.fileno(),0,0)
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+    with sqlite3.connect((DST/audit).as_uri()+'?mode=ro',uri=True) as c:
+        need(c.execute('PRAGMA integrity_check').fetchall()==[('ok',)],'AUDIT')
+    c.close()
+    for n in (CONF,'etc/vh3-maint',str(Path(audit).parent)):
+        a,b=SRC/n,DST/n
+        os.chown(b,a.stat().st_uid,a.stat().st_gid)
+        b.chmod(stat.S_IMODE(a.stat().st_mode))
+    # No maintenance permits restored. Old one-shot digests stay reserved and are denied.
+    # Bind the current login identity, never replay a prior account database.
+    for name in ('passwd','group'):
+        need(read(SRC/'etc'/name)==read(DST/'etc'/name),'ACCOUNT_DRIFT')
+    (DST/'etc/vh3-maint-policy').mkdir()
+    (DST/'etc/vh3-maint-policy').chmod(0o755)
+    account,=[l.split(':') for l in read(DST/'etc/passwd').decode().splitlines() if l.startswith('@@VH_SERVICE_ACCOUNT_9@@:')]
+    need(account[5]=='@@VH_PROFILE_10@@','ACCOUNT')
+    home=DST/'home/@@VH_SERVICE_ACCOUNT_11@@'
+    home.mkdir(mode=0o700)
+    os.chown(home,int(account[2]),int(account[3]))
+    policy=json.loads(read(DST/CONF/'task-admission.json'))
+    need(policy['storeId']==SID and policy['deploymentId']==pin['deploymentId'],'SCOPE')
+    for ref in policy['scopes'].values():
+        marker=DST/CONF/('task-revoked-'+str(uuid.UUID(ref['id'])))
+        if not marker.exists():
+            marker.touch(mode=0o600,exist_ok=False)
+    sys.path.insert(0,str(DST/APP))
+    import d_model as model
+    state=DST/STATE
+    model.durable(state/'session.head',raw([SID,h,chain,None]))
+    w.update(controllerEpoch=t['floorEpoch'],controllerInstanceId=str(uuid.uuid4()))
+    model.durable(state/'writer.json',raw(w))
+    need(json.loads(read(state/'session.head'))==[SID,h,chain,None],'RECHECK')
+    for unit in UNITS:
+        p=DST/'etc/systemd/system'/(unit+'.service')
+        p.with_suffix('.service.dr-disabled').replace(p)
+    # Public binding receipt for the same one-level child and current security floor.
+    fields=('DR-PAIR-1' if kit is None else 'DR-PAIR-2',t['operationId'],VM,DB,SID,str(w['controllerEpoch']),str(h),chain,
+            t['policy'],t['baseline'],t['pair'])
+    if kit is not None:
+        fields+=tuple(t['recovery']['newKeyHashes'][key] for key in ('task','maintenance'))
+    print('BOUND',t['operationId'],h,w['controllerEpoch'],sha('|'.join(fields).encode()))
+
+if __name__=='__main__':
+    os.umask(0o077)
+    action,approved=sys.argv[1:]
+    need(os.geteuid()==0 and run('systemd-detect-virt')=='microsoft' and
+         sorted(os.listdir('/sys/class/net'))==['lo'],'MAINTENANCE')
+    kit=Path('/mnt/dr-kit')
+    need(kit.is_mount() and 'ro' in run('findmnt','-no','OPTIONS','-M',kit).split(','),'MEDIA')
+    data=(kit/'ticket.json').read_bytes()
+    need(sha(data)==approved,'OWNER_PIN')
+    t=json.loads(data)
+    need(int(time.time()*1000)<t['expires']<=int(time.time()*1000)+3600000 and t['action']==action and t['vmId']==VM and t['program']==sha(Path(__file__).read_bytes()),'SCOPE')
+    volume(DST,True)
+    need(run('findmnt','-no','SOURCE','-M',DST)==t['destination'] and
+         t['destination'] in ('/dev/sdb1','/dev/sdc1'),'DESTINATION')
+    if action in ('capture','bind','bind-recovery'):
+        volume(SRC,False)
+        need(SRC.stat() .st_dev!=DST.stat().st_dev and run('findmnt','-no','SOURCE','-M',SRC)=='/dev/sdb1' and
+             t['destination']=='/dev/sdc1','ALIAS')
+        (capture(t['pins']) if action=='capture' else bind(t['pins'],t,kit if action=='bind-recovery' else None))
+    else:
+        need(action in ('install','rollback'),'ACTION')
+        install(t['pins'],action=='rollback')
+    os.sync()
+    print('DR_OK',action)

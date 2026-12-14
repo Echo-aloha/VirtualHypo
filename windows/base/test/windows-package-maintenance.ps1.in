@@ -1,0 +1,54 @@
+#requires -Version 7.0
+$ErrorActionPreference='Stop'
+$deploy=Join-Path $PSScriptRoot '..\deploy'
+. (Join-Path $deploy 'windows-runtime-state.ps1')
+
+function Check($value,[string]$message){if(-not $value){throw $message}}
+function Load-Function([string]$path,[string]$name){
+    $diagnostics=$null
+    $ast=[Management.Automation.Language.Parser]::ParseFile($path,[ref]$null,[ref]$diagnostics)
+    Check (-not $diagnostics) 'PowerShell parser error'
+    $match=$ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
+        $node.Name -ceq $name},$true)
+    Check $match "Missing function $name"
+    [scriptblock]::Create($match.Extent.Text)
+}
+$automatic=Join-Path $deploy 'windows-run-automatic.ps1'
+. (Load-Function $automatic 'Require')
+. (Load-Function $automatic 'Continue-Runtime')
+$maintenanceMode=$true
+try { Continue-Runtime 'fixture'; throw 'Reset was callable' }
+catch { Check ($_.Exception.Message -ceq 'WINDOWS_PACKAGE_ACCEPTANCE_FENCED') 'Unexpected automatic recovery result' }
+
+$script:grace=$null
+$script:operations=[Collections.Generic.List[string]]::new()
+$script:stopSucceeds=$false
+function Assert-WindowsRuntimeLock {}
+function Start-Sleep {}
+function Read-WindowsPowerEvidence($directory,$runtime,$session,$operation,$lock) {
+    if($operation -ceq 'GRACEFUL'){$script:grace}
+}
+function Read-WindowsPowerObservation($vmId) {
+    if($script:grace -and $script:stopSucceeds){
+        return @{State='Off';EnabledState=3;RequestedState=5;WorkerId=0;ActiveJobs=0}
+    }
+    @{State='Running';EnabledState=2;RequestedState=5;WorkerId=1;ActiveJobs=0}
+}
+function Start-WindowsPowerRequest($directory,$runtime,$session,$operation) {
+    $script:operations.Add($operation)
+    $script:grace=@{Status=$(if($script:stopSucceeds){'SUCCEEDED'}else{'FAILED'});Deadline=0}
+}
+$runtime=@{VmId=[guid]::NewGuid()}
+try {
+    Wait-WindowsRuntimePower 'test' $runtime 'test' 'MAINTENANCE_STOP'
+    throw 'Failed grace was accepted'
+} catch {
+    Check ($_.Exception.Message -ceq 'WINDOWS_MAINTENANCE_STOP_UNCONFIRMED') 'Failed grace was not fenced'
+}
+Check (($script:operations -join ',') -ceq 'GRACEFUL') 'Force must not be called during maintenance'
+$script:grace=$null
+$script:operations.Clear()
+$script:stopSucceeds=$true
+Check ((Wait-WindowsRuntimePower 'test' $runtime 'test' 'MAINTENANCE_STOP') -ceq 'GRACEFUL') 'Confirmed Off must be observed'
+Check (($script:operations -join ',') -ceq 'GRACEFUL') 'Expected exactly one graceful stop request'
+'WINDOWS_PACKAGE_MAINTENANCE_TEST_PASS'

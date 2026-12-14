@@ -1,0 +1,211 @@
+"""Owner-attended task-channel upgrade. ISO data only, no general maintenance RPC."""
+import hashlib
+import hmac
+import socket
+import struct
+import json
+import os
+from pathlib import Path
+import sqlite3
+import stat
+import subprocess
+import sys
+import time
+import uuid
+
+M = Path('/mnt')
+LIB = Path('/usr/local/lib/vh3-maint')
+POL = Path('/etc/vh3-maint-policy')
+CONF = Path('/etc/vh3d')
+DB = Path('/var/lib/vh3receipts')
+BOOT = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+
+APP = Path('/usr/local/lib/vh3d')
+BACK = DB/'before-project-01'
+PREVIOUS = '@@VH_GUID_1@@'
+OLD_PINS = {
+    "c1_probe.py": "@@VH_HEX_2@@",
+    "d_agent.py": "@@VH_HEX_3@@",
+    "d_gate.py": "@@VH_HEX_4@@",
+    "d_model.py": "@@VH_HEX_5@@",
+    "d_runner.py": "@@VH_HEX_6@@",
+    "d_supervisor.py": "@@VH_HEX_7@@",
+    "task_authorization.py": "@@VH_HEX_8@@",
+    "var-lib-vh3work.mount": "@@VH_HEX_9@@"
+}
+NEW_PINS = {
+    "c1_probe.py": "@@VH_HEX_10@@",
+    "d_agent.py": "@@VH_HEX_11@@",
+    "d_gate.py": "@@VH_HEX_12@@",
+    "d_model.py": "@@VH_HEX_13@@",
+    "d_runner.py": "@@VH_HEX_14@@",
+    "d_supervisor.py": "@@VH_HEX_15@@",
+    "project_store.py": "@@VH_HEX_16@@",
+    "task_authorization.py": "@@VH_HEX_17@@",
+    "var-lib-vh3work.mount": "@@VH_HEX_18@@"
+}
+def live(name):
+    return (Path('/etc/systemd/system') if name.endswith('.mount') else APP)/name
+OLD = {live(k):v for k,v in OLD_PINS.items()}
+NEW = {live(k):v for k,v in NEW_PINS.items()}
+
+def need(ok, why):
+    if not ok:
+        raise SystemExit('STOP ' + why)
+
+
+def run(*args):
+    r = subprocess.run(args, capture_output=True, text=True, timeout=30,
+                       env={'PATH':'/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL':'C'})
+    need(r.returncode == 0, args[0] + '/' + args[1])
+    return r.stdout.strip()
+
+
+def put(p, b, mode=0o644):
+    with p.open('xb') as file:
+        os.fchmod(file.fileno(), mode)
+        file.write(b)
+        file.flush()
+        os.fsync(file.fileno())
+
+
+def sha(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+def digest(x):
+    return sha(json.dumps(x, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode())
+
+
+def checked(p):
+    s = p.lstat()
+    need(p.resolve() == p and stat.S_ISREG(s.st_mode) and not s.st_uid and
+         s.st_nlink == 1 and not s.st_mode & 0o022, 'PATH ' + p.name)
+    return p.read_bytes()
+
+
+
+def snapshot(updated=False):
+    need(os.listdir('/sys/class/net') == ['lo'] and
+         Path('/var/lib/vh3work').is_mount() and not os.listdir('/var/lib/vh3work') and
+         'populated 0' in Path('/sys/fs/cgroup/vh3tasks.slice/cgroup.events').read_text().splitlines(),
+         'IDLE')
+    need(subprocess.run(['/usr/bin/pgrep','-u','38102'], stdout=subprocess.DEVNULL,
+                        timeout=5).returncode == 1, 'TASK_UID')
+    need(all(sha(checked(p)) == v for p,v in (NEW if updated else OLD).items()), 'ORIGINAL')
+    need(run('systemctl','is-active','vh3-agent','vh3-supervisor','vh3-maint').split() ==
+         ['active'] * 3, 'SERVICES')
+    pin = json.loads(checked(CONF/'binding.json'))
+    w = json.loads(checked(DB/'writer.json'))
+    need(w['vmId'] == pin['vmId'] == '@@VH_GUID_19@@' and
+         w['deploymentId'] == pin['deploymentId'] == '@@VH_GUID_20@@' and
+         w['nodeId'] == pin['nodeId'] == '@@VH_GUID_21@@' and
+         w['controllerEpoch'] == 24 and w['configGeneration'] == 2 and
+         w['controllerInstanceId'] == '@@VH_GUID_22@@', 'WRITER')
+    ref = json.loads(checked(CONF/'dev-permit.json'))
+    need(ref == dict(type='PERMANENT', scope='linux-dev', revision=2,
+                     id='@@VH_GUID_23@@',
+                     sha256='@@VH_HEX_24@@')
+         and not any(os.path.lexists(CONF/n) for n in ('dev.revoked','dev.pause','er2.json')), 'PERMIT')
+    chain = digest(pin)
+    sid = '@@VH_GUID_25@@'
+    c = sqlite3.connect((DB/'receipts.db').as_uri()+'?mode=ro', uri=True)
+    try:
+        c.execute('PRAGMA trusted_schema=OFF')
+        need(c.execute('PRAGMA integrity_check').fetchall() == [('ok',)] and
+             c.execute('SELECT * FROM identity').fetchall() == [(sid,chain)], 'STORE')
+        seq = 0
+        for i,a,k,t,b,h in c.execute('SELECT * FROM audit ORDER BY seq'):
+            need(i == seq+1 and h == digest([chain,i,a,k,t,sha(b)]), 'CHAIN')
+            chain,seq = h,i
+        need(seq == 195 and json.loads(checked(DB/'head')) == [sid,seq,chain], 'HEAD')
+    finally:
+        c.close()
+    witnesses = sorted((p.name,sha(checked(p))) for p in DB.glob('launch-*.json'))
+    need(len(witnesses) >= 26, 'WITNESSES')
+    need(any(x[0]=='launch-@@VH_GUID_26@@.json' for x in witnesses),'PREVIOUS_TASK')
+    return digest([chain,w,ref,witnesses,sha(checked(DB/'receipts.db')),sha(checked(CONF/'task-admission.json'))])
+
+def gate(ticket, phase, baseline):
+    """Fixed progress only. No client-selected action or path. Bind only at the actual checkpoint."""
+    import c1_probe as wire
+    run_id = ticket['permitId']
+    key = checked(Path('/etc/vh3-maint/channel.key'))
+    need(len(key) == 32 and wire.valid_uuid(BOOT) and BOOT != PREVIOUS, 'BINDING')
+    proof = hmac.digest(key, ('VH3-PROJECT/1/'+run_id).encode('ascii'), 'sha256')
+    with socket.socket(socket.AF_VSOCK, socket.SOCK_STREAM) as listener:
+        listener.bind((socket.VMADDR_CID_ANY,49923))
+        listener.listen(1)
+        listener.settimeout(25)
+        conn, peer = listener.accept()
+        with conn:
+            need(peer[0] == socket.VMADDR_CID_HOST, 'PEER')
+            end = time.monotonic()+4
+            size, = struct.unpack('>I',wire.read_exact(conn,4,end))
+            need(0 < size <= 2048, 'SIZE')
+            q = wire.unpack(proof,wire.read_exact(conn,size,end))
+            now = time.time_ns()//1000000
+            need(set(q) == {'phase','run','requestId','deadlineUtc','vm'} and
+                 q['phase'] == phase and q['run'] == run_id and wire.valid_uuid(q['requestId']) and
+                 q['vm'] == '@@VH_GUID_27@@' and type(q['deadlineUtc']) is int and
+                 now < q['deadlineUtc'] <= min(now+10000,ticket['expires']) and wire.network()['offline'], 'STEP')
+            conn.settimeout(2)
+            conn.sendall(wire.pack(proof,dict(q,boot=BOOT,baseline=baseline),'guest'))
+
+def switch():
+    need(os.geteuid()==0 and os.environ.get('SUDO_USER')=='@@VH_SERVICE_ACCOUNT_28@@' and len(sys.argv)==1 and
+         Path(__file__).resolve()==M/'g.py' and M.is_mount() and os.statvfs(M).f_flag & os.ST_RDONLY,'OPERATOR')
+    os.umask(0o077)
+    sys.path.insert(0,str(LIB))
+    need(not any(os.path.lexists(x) for x in (BACK,APP/'project_store.py',DB/'projects-v2.sqlite')), 'OCCUPIED')
+    ticket=json.loads(checked(M/'window.json'))
+    need(set(ticket)=={'issued','permitId','expires'} and str(uuid.UUID(ticket['permitId']))==ticket['permitId']
+         and ticket['issued']<=time.time_ns()//1000000<ticket['expires']==ticket['issued']+900000,'WINDOW')
+    for name,h in NEW_PINS.items():
+        b=checked(M/'guest'/name)
+        need(sha(b)==h,'MEDIA')
+        if name.endswith('.py'):
+            compile(b,name,'exec')
+    before=snapshot()
+    print('PROJECT CHECK OK', BOOT, before, flush=True)
+    gate(ticket,'CHECKED',before)
+    need(before==snapshot(),'PRECONDITION')
+    BACK.mkdir(mode=0o700)
+    attrs={}
+    for path,h in OLD.items():
+        st=path.stat()
+        attrs[path.name]=(st.st_gid,stat.S_IMODE(st.st_mode))
+        put(BACK/path.name,checked(path),0o600)
+        need(sha(checked(BACK/path.name))==h,'BACKUP')
+    put(BACK/'attributes.json',json.dumps(attrs).encode(),0o600)
+    run('systemctl','stop','vh3-agent','vh3-supervisor')
+    need(not os.path.lexists('/run/vh3d/supervisor.sock'),'NOT_STOPPED')
+    for dest,h in NEW.items():
+        if dest in OLD:
+            need(sha(checked(dest))==OLD[dest],'CHANGED')
+        else:
+            need(not os.path.lexists(dest),'OCCUPIED')
+        stage=dest.with_name(dest.name+'.project-01')
+        gid,mode=attrs.get(dest.name,(0,0o600))
+        put(stage,checked(M/'guest'/dest.name),mode)
+        os.chown(stage,0,gid)
+        need(sha(checked(stage))==h,'STAGE')
+        stage.replace(dest)
+    # Only the task-channel files change. The old mount remains empty until power-off.
+    sys.path.insert(0,str(APP))
+    import project_store
+    project_store.provision()
+    with project_store.opened() as db:
+        need(db.execute('PRAGMA integrity_check').fetchall()==[('ok',)],'SPOOL')
+    run('systemctl','daemon-reload')
+    run('systemctl','start','vh3-supervisor','vh3-agent')
+    time.sleep(2)
+    need(snapshot(True)==before,'POST')
+    os.sync()
+    gate(ticket,'INSTALLED',before)
+    need(snapshot(True)==before,'FINAL')
+    gate(ticket,'COMPLETE',before)
+    run('systemctl','poweroff','--no-block')
+
+if __name__=='__main__':
+    switch()

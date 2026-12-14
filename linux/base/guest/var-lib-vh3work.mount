@@ -1,0 +1,8 @@
+[Unit]
+Description=Bounded offline execution scratch space
+
+[Mount]
+What=tmpfs
+Where=/var/lib/vh3work
+Type=tmpfs
+Options=mode=0711,size=32M,nr_inodes=4096,nodev,nosuid,noexec

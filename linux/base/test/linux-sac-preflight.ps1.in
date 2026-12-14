@@ -1,0 +1,44 @@
+#requires -Version 7.5
+# Linux deployment preflight. Use only the installed, manifest-verified guard.
+# The caller has loaded dev-common.ps1 and supplies the verified file digest.
+param([Parameter(Mandatory)][string]$ExpectedCommonHash)
+$ErrorActionPreference='Stop'
+$fn=Get-Command Confirm-LinuxSacOff -CommandType Function
+if(!$fn.ScriptBlock.File -or (Get-FileHash -LiteralPath $fn.ScriptBlock.File).Hash -cne $ExpectedCommonHash){throw 'GUARD_SOURCE'}
+
+$inventoryJson=& "$env:SystemRoot\System32\CiTool.exe" -lp -json
+Need (!$LASTEXITCODE) 'CI_READ'
+$baselineCi=($inventoryJson -join [Environment]::NewLine)|ConvertFrom-Json
+Need ((Confirm-LinuxSacOff 'DWord' 0 0 $baselineCi) -ceq 'Off') 'EXPECTED_OFF'
+$negative=@(
+ @{label='missing registry value';value=$null},
+ @{label='string zero';value='0'},
+ @{label='wrong kind';kind='String'},
+ @{label='enforcement configured';value=1},
+ @{label='evaluation configured';value=2},
+ @{label='tool failure';exitCode=1},
+ @{label='missing tool result';alter={$doc.PSObject.Properties.Remove('OperationResult')}},
+ @{label='failed operation';alter={$doc.OperationResult=1}},
+ @{label='empty inventory';alter={$doc.Policies=@()}},
+ @{label='missing policy';alter={$doc.Policies=@($doc.Policies|Where-Object FriendlyName -ne 'VerifiedAndReputableDesktopEvaluation')}},
+ @{label='duplicate policy';alter={$doc.Policies+=@($primary)}},
+ @{label='wrong base';alter={$primary.BasePolicyID=[guid]::NewGuid().ToString()}},
+ @{label='not on disk';alter={$primary.IsOnDisk=$false}},
+ @{label='missing enforcement';alter={$primary.PSObject.Properties.Remove('IsEnforced')}},
+ @{label='string false';alter={$primary.IsEnforced='False'}},
+ @{label='enforced';alter={$primary.IsEnforced=$true}},
+ @{label='evaluation active';alter={($doc.Policies|Where-Object FriendlyName -eq 'VerifiedAndReputableDesktopEvaluation').IsEnforced=$true}},
+ @{label='supplemental conflict';alter={($doc.Policies|Where-Object FriendlyName -eq 'VerifiedAndReputableDesktopTestSupplemental').IsEnforced=$true}}
+)
+$rejected=foreach($case in $negative){
+ $doc=($inventoryJson -join [Environment]::NewLine)|ConvertFrom-Json
+ $primary=$doc.Policies|Where-Object FriendlyName -eq 'VerifiedAndReputableDesktop'
+ if($case.alter){& $case.alter}
+ $params=@{kind='DWord';value=0;exitCode=0;inventory=$doc}
+ foreach($keyName in 'kind','value','exitCode'){if($case.Contains($keyName)){$params[$keyName]=$case[$keyName]}}
+ $blocked=$false
+ try{$null=Confirm-LinuxSacOff @params}catch{if($_.Exception.Message -cne 'PROTECTION'){throw};$blocked=$true}
+ Need $blocked "FAILED: $($case.label)"
+ $case.label
+}
+[pscustomobject]@{observed=Read-LinuxSacState;rejectCount=$rejected.Count;rejected=$rejected}

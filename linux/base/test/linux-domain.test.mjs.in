@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict';
+import {createHash,generateKeyPairSync,randomUUID as id,sign} from 'node:crypto';
+import {mkdtempSync,mkdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import {initialize} from '../deploy/initialize.mjs';
+import {commitDomain,withWriter} from '../deploy/dr-domain.mjs';
+import {Authority,files} from '../src/service-storage.mjs';
+import {TaskStore} from '../src/task-store.mjs';
+import {canonical,digest} from '../src/task-model.mjs';
+import {target,storeId,deploymentId} from '../src/e-profile.mjs';
+import {linuxTransport} from '../src/e-transport.mjs';
+import {authorize,installation,statusOf} from '../src/dev-policy.mjs';
+import {recoveryReservation} from '../src/linux-recovery.mjs';
+import * as D from '../src/linux-domain.mjs';
+import {ProjectStore,provision} from '../src/project-store.mjs';
+import {uploadProject} from '../src/project-client.mjs';
+import {unframe} from '../src/project-model.mjs';
+import {observation,peer} from './b1-fixture.mjs';
+
+async function env(t){
+  const root=mkdtempSync(path.join(os.tmpdir(),'vh-domain-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  for(const n of ['config','state'])mkdirSync(path.join(root,'linux',n),{recursive:true});
+  initialize(root,'linux',{controllerEpoch:47,deployment:target,storeId,highWater:377});
+  const {config,anchor}=files(root,'linux'),cfg=JSON.parse(readFileSync(config));
+  const rt={cfg,base:root,authority:anchor,Authority,TaskStore,digest,D};
+  const journal=new Authority(cfg,anchor), owner='S-1-5-21-11-22-33-1001';
+  const store=new TaskStore({...cfg,root,owner:journal.owner,checkpoint:journal.checkpoint,journal},x=>x);
+  const spool=path.join(root,'linux','state','project-v2.sqlite'),source=path.join(root,'input');
+  provision(spool);mkdirSync(source);writeFileSync(path.join(source,'main.py'),'# never executed\n');
+  const projects=new ProjectStore(spool,store,owner);
+  store.takeover(true);
+  const guest=peer();projects.bindBoot(guest.bootId);
+  const submission=await uploadProject({platform:'linux',project:true,source,entrypoint:'main.py',artifacts:[],
+    idempotencyKey:'old-domain-fixture'},q=>projects.local(q,true));
+  const {jobId:job,uploadId}=submission;
+  store.observeLinux(observation);
+  const claim=store.claim();store.prepare(claim);
+  const input=store.readInput(claim),project=input.request.project;
+  let offset=0;
+  await projects.upload(job,input,{...journal.owner,...guest},async q=>{
+    if(q.action==='put')offset+=unframe(q.block,project.size).length;
+    return {status:'TRANSFER',meta:{offset,sealed:q.action==='seal',sha256:project.sha256}};
+  },()=>true);
+  const {token,binding}=store.intent(claim,guest);
+  store.uncertain(token);store.exhaust(token);
+  // Match the historic real conditions without using any live state.
+  const {job:oldJob}=store.get(owner,job);
+  const expected=store.inspect().checkpoint;
+  const meta=JSON.parse(projects.row(uploadId).meta),intent=JSON.parse(projects.one('SELECT body FROM intents WHERE id=?',uploadId).body);
+  projects.close();store.close();journal.close();
+  const {publicKey,privateKey}=generateKeyPairSync('ed25519');
+  const key=publicKey.export({format:'der',type:'spki'});
+  const p={operationId:id(),operatorSid:owner,vmId:target.vmId,dbId:cfg.dbId,expected,
+    old:{storeId,deploymentId,high:377,file:'@@VH_TRACE_1@@',image:digest('old image'),permitId:id(),revision:2,
+      permitHash:digest('old permit'),taskKey:digest('old task key'),maintenanceKey:digest('old maintenance key')},
+    next:{storeId:id(),deploymentId:id(),policyId:id(),high:377,permitId:id(),revision:3,permitHash:digest('new permit'),
+      taskKey:digest('new task key'),maintenanceKey:digest('new maint key'),tools:digest('tool file'),adminHash:digest('admin enrollment')},
+    release:digest('release'),parent:digest('parent'),keyPin:createHash('sha256').update(key).digest('hex'),
+    proof:{jobId:job,attemptId:binding.attemptId,claim:token.workerClaimId,bindingDigest:digest(binding),oldBoot:binding.bootId,
+      pendingHash:digest('old pending'),transfer:{uploadId,sid:owner,session:meta.session,boot:binding.bootId,
+        intentDigest:digest(intent),metadataDigest:digest(meta)}}};
+  const planDigest=digest(p),name=path.join(root,'stages.sqlite');
+  const make=(action,seq,current,facts={},now=Date.now())=>{
+    const body={operationId:p.operationId,planDigest,action,sequence:seq,phaseDigest:digest(current),issued:now,expires:now+50000,facts};
+    return {body,publicKey:key.toString('base64'),signature:sign(null,Buffer.from(canonical(body)),privateKey).toString('base64')};
+  };
+  return {p,planDigest,make,rt,name,oldJob,spool};
+}
+
+function step(x,s,stage,action,seq,v={}){
+  const ticket=x.make(action,seq,s.snapshot().current,v);
+  const checked=s.authorize(ticket,action);
+  s.record(stage,v,checked);
+  return ticket;
+}
+
+test('independent permission expiry and reapproval preserve a single plan and writer',async t=>{
+  const x=await env(t),{p,planDigest,rt}=x;
+  assert.equal(D.DomainJournal.observe(x.name,p,planDigest).current,null);
+  const s=new D.DomainJournal(x.name,p,planDigest);
+  try{
+    const expired=x.make('Fence',1,null,{},Date.now()-60000);
+    assert.throws(()=>s.authorize(expired,'Fence'),/DOMAIN_AUTHORITY/);
+    assert.equal(s.snapshot().sequence,0);
+    const first=step(x,s,'FENCED','Fence',2), old=step(x,s,'OLD_ISOLATED','Isolate',3);
+    assert.throws(()=>s.authorize(first,'Fence'),/DOMAIN_AUTHORITY/);
+    assert.throws(()=>s.authorize(old,'Isolate'),/DOMAIN_AUTHORITY/);
+    const reserve=x.make('Prepare',4,s.snapshot().current);
+    const checked=s.authorize(reserve,'Prepare');
+    const writer=withWriter(rt,p,planDigest,checked,({journal})=>journal.owner);
+    assert.throws(()=>withWriter(rt,p,planDigest,{...checked,expires:0},()=>{}),/DOMAIN_EXPIRED/);
+    const fresh=x.make('Prepare',5,s.snapshot().current);
+    assert.deepEqual(withWriter(rt,p,planDigest,s.authorize(fresh,'Prepare'),({journal})=>journal.owner),writer);
+    assert.throws(()=>s.authorize(reserve,'Prepare'),/DOMAIN_REPLAY/);
+    assert.throws(()=>new Authority(rt.cfg,rt.authority),/RECOVERY_RESERVED/);
+    assert.equal(recoveryReservation(rt.authority,p.operationId).writer,writer.controllerInstanceId);
+  }finally{s.close();}
+});
+
+test('new independent domain and real retirement survive lost Authority publish without altering the task',async t=>{
+  const x=await env(t),{p,planDigest,rt}=x;
+  const s=new D.DomainJournal(x.name,p,planDigest);
+  try{
+    step(x,s,'FENCED','Fence',1);step(x,s,'OLD_ISOLATED','Isolate',2);
+    const prepare=s.authorize(x.make('Prepare',3,s.snapshot().current),'Prepare');
+    const writer=withWriter(rt,p,planDigest,prepare,({journal})=>journal.owner);
+    const chain=digest({version:1,kind:'NEW_GUEST_DOMAIN',operationId:p.operationId,registration:planDigest,
+      storeId:p.next.storeId,deploymentId:p.next.deploymentId,floor:p.next.high});
+    const stage={file:'@@VH_TRACE_2@@',image:digest('child'),pair:digest('manifest'),chain,high:377,writer,detached:true,acl:true};
+    assert.throws(()=>D.registrationFrom(p,planDigest,writer,{...stage,detached:false},rt.cfg),/DOMAIN_TARGET/);
+    assert.throws(()=>D.registrationFrom(p,planDigest,writer,{...stage,chain:digest('invented historic chain')},rt.cfg),/DOMAIN_TARGET/);
+    step(x,s,'NEW_DOMAIN_STAGED','Stage',4,stage);
+    const ticket=s.authorize(x.make('Commit',5,s.snapshot().current),'Commit');
+    const original=Authority.prototype.publish;
+    let n=0;
+    const loss=t.mock.method(Authority.prototype,'publish',function(next){if(++n===2)throw Error('lost publication');return original.call(this,next);});
+    assert.throws(()=>commitDomain(rt,s,p,planDigest,ticket,stage),e=>e.cause?.message==='lost publication');
+    loss.mock.restore();
+    assert.equal(s.snapshot().stages.DOMAIN_SWITCH_COMMITTED,undefined);
+    const fresh=s.authorize(x.make('Commit',6,s.snapshot().current),'Commit');
+    const got=commitDomain(rt,s,p,planDigest,fresh,stage);
+    assert.equal(got.registration.storeId,p.next.storeId);
+    assert.equal(got.registration.oldStoreId,p.old.storeId);
+    assert.equal(got.registration.oldHigh,377);
+    assert.equal(got.registration.floorEpoch,writer.controllerEpoch);
+    const arc=s.authorize(x.make('Archive',7,s.snapshot().current),'Archive');
+    withWriter(rt,p,planDigest,arc,({journal,store,grant})=>{
+      const permit=grant({...p.proof,operationId:p.operationId,vmId:p.vmId,dbId:p.dbId,storeId:p.old.storeId,offline:true,
+        isolated:true,floorEpoch:writer.controllerEpoch,high:p.old.high,image:stage.image,baseline:p.parent,policy:p.old.permitHash,
+        oldDeploymentId:p.old.deploymentId,newDomain:{storeId:got.registration.storeId,deploymentId:got.registration.deploymentId,
+          high:got.registration.initialHigh,chain,registrationDigest:digest(got.registration)}});
+      assert.deepEqual(store.get(permit,p.proof.jobId).job,x.oldJob);
+      assert.equal(store.inspect().slot,null);
+      assert.equal(D.readRegistration(journal.db,rt.cfg).storeId,p.next.storeId);
+      assert.equal(journal.db.prepare('SELECT count(*) n FROM linux_guest_domain').get().n,1);
+      store.archiveResetInput(permit,x.spool);
+      const archived=store.inspect().checkpoint;
+      store.archiveResetInput(permit,x.spool);
+      assert.deepEqual(store.inspect().checkpoint,archived);
+      const rows=new ProjectStore(x.spool,store,p.operatorSid);
+      try{
+        const entry=JSON.parse(rows.row(p.proof.transfer.uploadId).meta);
+        assert.equal(entry.session,undefined);
+        assert.equal(entry.archivedAssociation.operationId,p.operationId);
+        assert.ok(rows.one('SELECT 1 FROM parts WHERE id=?',p.proof.transfer.uploadId));
+        assert.ok(rows.one('SELECT 1 FROM intents WHERE id=?',p.proof.transfer.uploadId));
+        assert.equal(store.lookup(permit,'old-domain-fixture'),p.proof.jobId);
+      }finally{rows.close();}
+    });
+  }finally{s.close();}
+});
+
+test('closed boot authenticates once and opening rejects a different writer or mismatched signed receipt',async t=>{
+  const x=await env(t),{p}=x;
+  const writer={controllerEpoch:49,controllerInstanceId:id()},boot=id(),agent=id();
+  const chain=digest({version:1,kind:'NEW_GUEST_DOMAIN',operationId:p.operationId,registration:x.planDigest,
+    storeId:p.next.storeId,deploymentId:p.next.deploymentId,floor:p.next.high});
+  const reg=D.registrationFrom(p,x.planDigest,writer,{file:'@@VH_TRACE_3@@',image:digest('image'),pair:digest('pair'),
+    chain,high:377,writer,detached:true,acl:true},x.rt.cfg);
+  const pin={nodeId:target.nodeId,vmId:target.vmId,controllerEpoch:50,controllerInstanceId:id(),deploymentId:reg.deploymentId,
+    serviceId:'0000c301-facb-11e6-bd58-64006a7986d3',configGeneration:2};
+  const ready={storeId:reg.storeId,release:reg.release,permitId:reg.permitId,file:reg.file,pair:reg.pair,boot,agent,
+    epoch:pin.controllerEpoch,writer:pin.controllerInstanceId,observedAt:Date.now(),high:377,chain,
+    r1:true,adapter:true,guest:true,maintenance:true,oldKeysDenied:true,oldDomainDenied:true,spentDenied:true,revokedDenied:true,
+    expiredDenied:true,paused:true,dispatchable:false};
+  assert.equal(D.readyDomain(reg,ready).boot,boot);
+  assert.throws(()=>D.readyDomain(reg,{...ready,observedAt:0}),/DOMAIN_READY/);
+  const signed=x.make('Open',5,{stage:'READY_CLOSED',facts:ready},{readyDigest:digest(ready)});
+  assert.equal(D.openReceipt(reg,{authorization:signed,ready,openedAt:Date.now()}).ready.boot,boot);
+  assert.throws(()=>D.openReceipt(reg,{authorization:signed,ready:{...ready,boot:id()},openedAt:Date.now()}),/DOMAIN_OPEN/);
+  assert.throws(()=>D.openReceipt(reg,{authorization:signed,ready,openedAt:signed.body.expires}),/DOMAIN_OPEN/);
+  const grant={owner:p.operatorSid,scope:'linux-dev',id:reg.permitId,installation,dbId:p.dbId,storeId:reg.storeId,vmId:p.vmId,
+    nodeId:target.nodeId,deploymentId:reg.deploymentId,configGeneration:2,type:'PERMANENT',revision:reg.revision,
+    issued:Date.now()-1,expires:null,profile:'linux-python-offline',production:false,idleSeconds:90,historyDigest:digest('history')};
+  // The real installed DB UUID is validated by dev-policy; the fixture uses a disposable DB UUID.
+  const liveGrant={...grant,dbId:'@@VH_GUID_4@@'};
+  assert.equal(authorize(liveGrant,p.operatorSid,Date.now(),reg).id,reg.permitId);
+  assert.throws(()=>authorize({...liveGrant,storeId,deploymentId,id:p.old.permitId,revision:2},p.operatorSid,Date.now(),reg),/DEV_SCOPE/);
+  const session={...pin,bootId:boot,agentInstanceId:agent},ops=[],body={status:'ONLINE',storeId:reg.storeId,highWater:377,
+    writerConfirmed:true,active:null,fenced:false,zero:true,workEmpty:true,cgroupV2:true,runner:38102,freeBytes:1,
+    selftest:{oldAgentMasked:true,c1Disabled:true,sudoCheck:'EXPLICIT_DENIAL'},uid:38101,gid:38101,pid:2,
+    network:{offline:true,loopback:true,nonLoopback:0,externalRoutes:0},python:'3',
+    machineDigest:'@@VH_HEX_5@@',port:49921,dispatchable:false,operations:[]};
+  const rpc=linuxTransport({pin,prior:{controllerEpoch:49},development:{splitDeadlines:true},domain:reg,
+    journal:{update(){}},audit(){},exchange:async q=>{
+      ops.push(q.op);
+      if(q.op==='inspect'||q.op==='ensure')return {ok:true,requestId:q.requestId,power:'RUNNING',offline:true,capacity:true,exclusive:true};
+      const {rpcBudgetMs,...wire}=q,rpcDeadlineUtc=Date.now()+rpcBudgetMs;
+      const result=q.op==='run'?{status:'ACCEPTED',duplicate:false,storeId:reg.storeId,highWater:377,targetBinding:session}:body;
+      return {ok:true,requestId:q.requestId,rpcDeadlineUtc,sent:100,stage:'verify',peer:pin.vmId+'/'+pin.serviceId,
+        reply:{...wire,binding:session,deadlineUtc:rpcDeadlineUtc,payload:{data:Buffer.from(canonical(result)).toString('base64')}}};
+    }});
+  await rpc.probeRunning();
+  const view={node:{eligibility:'CLOSED'},slot:null,queued:[]};
+  const life={ready:true,phase:'CONTROL_READY'}, recovery={attempts:0,reason:null};
+  const live={...statusOf(view,life,rpc.status(),recovery,'ADMIN_PAUSED',false),scope:'linux-dev',domain:reg,
+    observedPower:'RUNNING',epoch:50,instanceId:pin.controllerInstanceId};
+  assert.equal(live.acceptsDevelopmentJobs,false);
+  await assert.rejects(rpc('run',{binding:session}),/STALE_GRANT/);
+  D.openDomain(reg,ready,live,digest(ready));
+  assert.throws(()=>D.openDomain(reg,ready,{...live,instanceId:id()},digest(ready)),/DOMAIN_OPEN/);
+  await rpc('hello');
+  await assert.rejects(rpc('run',{binding:{...session,bootId:id()}}),/STALE_GRANT/);
+  assert.equal((await rpc('run',{binding:session,input:{}})).status,'ACCEPTED');
+  assert.deepEqual(ops,['inspect','hello','health','ensure','hello','health','run']);
+});

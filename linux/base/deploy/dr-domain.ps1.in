@@ -1,0 +1,339 @@
+#requires -Version 7.5
+#requires -RunAsAdministrator
+param(
+ [Parameter(Mandatory)][ValidateSet('Observe','Fence','Isolate','Prepare','Stage','Commit','Archive','StartClosed','ProbeMaintenance','ReadyClosed','Open')][string]$Action,
+ [Parameter(Mandatory)][ValidatePattern('^[0-9a-f-]{36}$')][string]$Operation,
+ [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}$')][string]$Approval,
+ [Parameter(Mandatory)][ValidatePattern('^[A-F0-9]{64}$')][string]$PackageSha256
+)
+$ErrorActionPreference='Stop'
+$kit='@@VH_HOST_ROOT_1@@\VirtualHypoV3-E1\admin\dr-02'
+if($PSCommandPath -ine "$kit\dr-domain.ps1"){throw 'DOMAIN_LOCATION'}
+$common='@@VH_HOST_ROOT_2@@\VirtualHypoV3-Dev\A1\Adapter\dev-common.ps1'
+if((Get-FileHash -LiteralPath $common).Hash -cne '@@VH_HEX_3@@'){throw 'COMMON'}
+. $common
+$logName='domain-recovery.log'
+$op="$kit\domain-$Operation"
+foreach($f in $kit,$op,"$op\plan.json","$op\maintenance-package.json","$op\operator.lock"){Private $f}
+Need ((Digest "$op\maintenance-package.json") -ceq $PackageSha256) 'DOMAIN_PACKAGE'
+$pkg=Json "$op\maintenance-package.json"
+foreach($n in 'dr-domain.ps1','dr-domain.mjs','MaintStatus.cs'){
+ Private "$kit\$n"
+ Need ((Digest "$kit\$n") -ceq $pkg[$n]) 'DOMAIN_PACKAGE'
+}
+foreach($n in 'linux-domain.mjs','linux-recovery.mjs','task-store.mjs','service-storage.mjs','dev-service.mjs','dev-policy.mjs','e-transport.mjs','access.mjs'){
+ Need ((Digest "$app\src\$n") -ceq $pkg[$n]) 'DOMAIN_PACKAGE'
+}
+Need ((Digest "$app\build\node.exe") -ceq $nodeHash -and (Digest "$app\build\VhController-R1.exe") -ceq $hostHash) 'DOMAIN_PACKAGE'
+$plan=Json "$op\plan.json"
+$actor=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+Need ($plan.operationId -ceq $Operation -and $plan.operatorSid -ceq $actor -and $plan.vmId -ceq "$vmId" -and $plan.dbId -ceq $jobDb) 'DOMAIN_SCOPE'
+$pending="$root\pending.json"
+$pause="$linux\config\dev.pause"
+$stop="$root\stop"
+$old="$dest\disks\retired-$Operation.vhdx"
+$marker="$root\domain-recovery.active.json"
+$receipt="$root\domain.current.json"
+function Driver($command,$facts=@{}){
+ $data=[Convert]::ToBase64String($utf.GetBytes(($facts|ConvertTo-Json -Compress -Depth 30)))
+ $out=& "$app\build\node.exe" "$kit\dr-domain.mjs" $Operation $Approval $actor $Action $command $data
+ Need ($LASTEXITCODE -eq 0 -and $out) 'DOMAIN_DRIVER'
+ $out|Out-String|ConvertFrom-Json -AsHashtable -Depth 30 -DateKind String
+}
+function Gate {
+ Private "$op\authorization.json"
+ Need ((Digest "$op\authorization.json") -ceq $script:ticketHash) 'DOMAIN_TICKET_CHANGED'
+ $g=Driver Guard
+ Need ((NowMs) -lt $g.expires) 'DOMAIN_EXPIRED'
+ return $g
+}
+function Effect([scriptblock]$effect){$null=Gate;& $effect}
+function Held {
+ $v=Offline
+ $controller=FixedRegistration Linux
+ $t=Get-ScheduledTask -TaskName $taskName -TaskPath '\'
+ $scheduler=New-Object -ComObject 'Schedule.Service';$scheduler.Connect()
+ $workers=@(Get-CimInstance Win32_Process -Filter "Name='vmwp.exe' OR Name='node.exe' OR Name='pwsh.exe'"|Where-Object {
+  ($_.Name -eq 'vmwp.exe' -and $_.CommandLine -like "*$vmId*") -or
+  ($_.Name -eq 'node.exe' -and $_.SessionId -eq 0 -and $_.ExecutablePath -ieq "$app\build\node.exe") -or
+  ($_.Name -eq 'pwsh.exe' -and $_.CommandLine -like '*A1C\Adapter\dev-adapter.ps1*')})
+ Need ($v.State -eq 'Off' -and $controller.State -eq 'Stopped' -and $controller.ProcessId -eq 0 -and $controller.StartMode -eq 'Disabled' -and
+  $t.State -eq 'Disabled' -and $scheduler.GetFolder('\').GetTask($taskName).GetInstances(0).Count -eq 0 -and !$workers.Count -and
+  !(Get-VMDvdDrive -VM $v) -and $lease.CanRead -and (Test-Path $pause) -and (Test-Path $stop) -and
+  !(Test-Path "$root\power.pending") -and !(Test-Path "$originalRoot\power.pending")) 'DOMAIN_FENCE'
+ return $v
+}
+function NoReference($id){
+ $paths=@(foreach($v in Get-VM){
+   foreach($d in Get-VMHardDiskDrive -VM $v){$d.Path}
+   foreach($s in Get-VMSnapshot -VM $v){foreach($d in Get-VMHardDiskDrive -VMSnapshot $s){$d.Path}}
+ })
+ foreach($file in Get-ChildItem -LiteralPath $dest -Recurse -File){
+  if($file.Extension -in '.vhd','.vhdx','.avhd','.avhdx'){$paths+=(Get-VHD -Path $file.FullName).ParentPath}
+ }
+ foreach($p in $paths){
+  for($i=0;$p;$i++){
+   Need ($i -lt 32 -and [DrFile]::Id($p) -cne $id) 'DOMAIN_DISK_REFERENCED'
+   $p=(Get-VHD -Path $p).ParentPath
+  }
+ }
+}
+function OldProof {
+ Private $old
+ $m=Get-VHD -Path $old
+ Need (!$m.Attached -and $m.ParentPath -ieq $drBase -and [DrFile]::Id($old) -ceq $plan.old.file -and
+  (Digest $old).ToLowerInvariant() -ceq $plan.old.image -and (Get-Item -LiteralPath $old).IsReadOnly) 'DOMAIN_OLD_DISK'
+ NoReference $plan.old.file
+ return @{file=$plan.old.file;image=$plan.old.image;parent=$plan.parent;detached=$true;references=0;retained=$true}
+}
+function Slot($v){return @(Get-VMHardDiskDrive -VM $v)}
+function FixedSlot($d){
+ Need ($d.Path -ieq $disk -and $d.ControllerType -eq 'SCSI' -and $d.ControllerNumber -eq 0 -and $d.ControllerLocation -eq 0) 'DOMAIN_TARGET_SLOT'
+}
+function Pair {
+ $p=DiskPair $disk $plan.parent.ToUpperInvariant()
+ $p.deployment=$plan.next.deploymentId;$p.storeId=$plan.next.storeId;$p.policy=$plan.next.permitHash.ToUpperInvariant()
+ return $p
+}
+function ChildProof($stage){
+ $p=Pair
+ Need ($p.childFile -ceq $stage.file -and (Digest $disk).ToLowerInvariant() -ceq $stage.image -and
+  (Digest "$op\running.next.json").ToLowerInvariant() -ceq $stage.pair -and
+  ($p|ConvertTo-Json -Compress) -ceq [IO.File]::ReadAllText("$op\running.next.json")) 'DOMAIN_TARGET'
+}
+function SetTargetAcl {
+ Private "$op\running.original.sddl"
+ $acl=Get-Acl -LiteralPath $disk
+ $acl.SetSecurityDescriptorSddlForm([IO.File]::ReadAllText("$op\running.original.sddl"),[Security.AccessControl.AccessControlSections]'Owner,Group,Access')
+ CheckDiskAcl $acl
+ Effect {Set-Acl -LiteralPath $disk -AclObject $acl}
+ CheckDiskAcl (Get-Acl -LiteralPath $disk)
+}
+function Swap($inputFile,$live,$oldName,$oldHash,$newHash){
+ $backup="$op\$oldName"
+ Private $inputFile
+ Need ((Digest $inputFile).ToLowerInvariant() -ceq $newHash) 'DOMAIN_PUBLISH_INPUT'
+ if((Digest $live).ToLowerInvariant() -ceq $newHash){
+  Private $backup
+  Need ((Digest $backup).ToLowerInvariant() -ceq $oldHash) 'DOMAIN_PUBLISH_BACKUP'
+  return
+ }
+ Need ((Digest $live).ToLowerInvariant() -ceq $oldHash) 'DOMAIN_PUBLISH_DRIFT'
+ NewFile $backup ([IO.File]::ReadAllBytes($live));Private $backup
+ $tmp="$op\$oldName.next"
+ if(!(Test-Path $tmp)){Effect {SaveBytes $tmp ([IO.File]::ReadAllBytes($inputFile))}}
+ Private $tmp
+ Need ((Digest $tmp).ToLowerInvariant() -ceq $newHash) 'DOMAIN_PUBLISH_STAGE'
+ Effect {[IO.File]::Replace($tmp,$live,[NullString]::Value,$false)}
+ Private $backup
+ Need ((Digest $live).ToLowerInvariant() -ceq $newHash -and (Digest $backup).ToLowerInvariant() -ceq $oldHash) 'DOMAIN_PUBLISH'
+}
+function NewFile($file,[byte[]]$payload){
+ if(!(Test-Path -LiteralPath $file)){Effect {SaveBytes $file $payload}}
+ Plain $file
+ Need ([E1Local]::Equal([IO.File]::ReadAllBytes($file),$payload)) 'DOMAIN_FILE_CONFLICT'
+}
+function PublishPin($live,$content,$backup){
+ $new=[byte[]]$utf.GetBytes($content)
+ if([E1Local]::Equal([IO.File]::ReadAllBytes($live),$new)){Private $backup;return}
+ NewFile $backup ([IO.File]::ReadAllBytes($live));Private $backup
+ $tmp=$backup+'.next'
+ NewFile $tmp $new; Private $tmp
+ Effect {[IO.File]::Replace($tmp,$live,[NullString]::Value,$false)}
+ Private $backup
+}
+function Live($reg){
+ $v=Offline;$d=@(Slot $v)
+ Need ($v.State -eq 'Running' -and $d.Count -eq 1 -and !(Get-VMDvdDrive -VM $v) -and
+  [DrFile]::Id($disk) -ceq $reg.file -and (Get-VHD -Path $disk).ParentPath -ieq $drBase -and
+  (Digest $drPin).ToLowerInvariant() -ceq $reg.pair -and (Digest $grantFile).ToLowerInvariant() -ceq $reg.permitHash -and
+  (Digest "$root\active.sha256").ToLowerInvariant() -ceq $reg.release -and
+  (Digest "$originalRoot\channel.key").ToLowerInvariant() -ceq $reg.taskKey -and
+  (Digest "$originalRoot\er2-02\maintenance.key").ToLowerInvariant() -ceq $reg.maintenanceKey -and
+  !(Test-Path $pending) -and !(Test-Path "$root\power.pending") -and (FixedRegistration Linux).State -eq 'Running') 'DOMAIN_LIVE'
+ FixedSlot $d[0];BaseAcl;CheckDiskAcl (Get-Acl -LiteralPath $disk)
+ # Status is permitted only after checking the fixed service is already Running.
+ Need (!$env:VH3_SCOPE -and !$env:VH3_TEST_TRANSPORT -and !$env:NODE_OPTIONS -and !$env:NODE_PATH) 'DOMAIN_ENV'
+ return (Driver Live)
+}
+if($Action -eq 'Observe'){Driver Read;return}
+$serial=[IO.File]::Open("$op\operator.lock",'Open','Read','None')
+try{
+ Private "$op\authorization.json"
+ $script:ticketHash=Digest "$op\authorization.json"
+ $g=Gate
+ Protection
+ $auth=PersonalHostRelease
+ Need ($auth.record.manifestSha256.ToLowerInvariant() -ceq $plan.release) 'DOMAIN_RELEASE'
+ if($Action -in 'StartClosed','ProbeMaintenance','ReadyClosed','Open'){
+  $reg=$g.stages.ARCHIVED.registration
+  Private $receipt
+  Need ((Json $receipt).operationId -ceq $Operation -and (Json $receipt).planDigest -ceq $Approval) 'DOMAIN_PUBLICATION'
+  if($Action -eq 'StartClosed'){
+   Need ((Test-Path $pause) -and !(Test-Path $pending)) 'DOMAIN_PAUSE'
+   VerifyFiles
+   $v=Offline;$d=@(Slot $v);Need ($d.Count -eq 1 -and [DrFile]::Id($disk) -ceq $reg.file -and
+    (Digest $drPin).ToLowerInvariant() -ceq $reg.pair -and !(Get-VMDvdDrive -VM $v)) 'DOMAIN_TARGET';FixedSlot $d[0]
+   $s=FixedRegistration Linux
+   Need ($s.State -in 'Stopped','Running' -and $s.StartMode -in 'Disabled','Manual') 'DOMAIN_SERVICES'
+   if($v.State -eq 'Off'){
+    Need (!(Test-Path "$op\boot.request") -and $s.State -eq 'Stopped') 'DOMAIN_BOOT_UNCERTAIN'
+    $null=CheckBase $plan.parent.ToUpperInvariant()
+    Need ((Get-VHD -Path $disk).ParentPath -ieq $drBase -and
+     (Digest $disk).ToLowerInvariant() -ceq $g.stages.NEW_DOMAIN_STAGED.image) 'DOMAIN_BOOT_MEDIA'
+    CheckDiskAcl (Get-Acl -LiteralPath $disk)
+    Budget
+    NewFile "$op\boot.request" ($utf.GetBytes($Approval))
+    Effect {Start-VM -VM $v -Confirm:$false|Out-Null}
+   }
+   Need ((Offline).State -eq 'Running') 'DOMAIN_BOOT_UNCERTAIN'
+   if(Test-Path $stop){Effect {[IO.File]::Move($stop,"$op\adapter.stop.original",$false)}}
+   if((Get-ScheduledTask -TaskPath '\' -TaskName $taskName).State -eq 'Disabled'){
+    Effect {Enable-ScheduledTask -TaskPath '\' -TaskName $taskName|Out-Null}
+   }
+   if($s.StartMode -eq 'Disabled'){
+    Effect {$null=& $sc config $s.Name start= demand;Need (!$LASTEXITCODE) 'DOMAIN_SCM'}
+   }
+   if((FixedRegistration Linux).State -eq 'Stopped'){
+    Effect {$null=& $sc start $s.Name;Need (!$LASTEXITCODE) 'DOMAIN_SCM'}
+   }
+   return @{status='BOOTED_CLOSED';operation=$Operation}
+  }
+  if($Action -eq 'Open' -and $g.stages.OPEN -and !(Test-Path $pause)){
+   Private "$op\dev.pause.released"
+   return $g.stages.OPEN
+  }
+  Need (Test-Path $pause) 'DOMAIN_PAUSE'
+  $live=Live $reg
+  if($Action -eq 'ProbeMaintenance'){
+   $facts=$g.facts
+   Need ($live.currentBlock -ceq 'ADMIN_PAUSED' -and $live.domain.storeId -ceq $reg.storeId -and
+    $facts.boot -ceq $live.transport.guestBoot -and $facts.image -cmatch '^[a-f0-9]{64}$' -and
+    $facts.expires -is [long] -and $facts.expires -le $g.expires -and !$live.occupied -and $live.queue -eq 0) 'DOMAIN_MAINT_PROBE'
+   $channel="$base\A1C\Adapter\C1Channel.cs"
+   Private $channel
+   Need ((Digest $channel) -ceq '@@VH_HEX_4@@') 'DOMAIN_MAINT_PACKAGE'
+   Add-Type -Path @($channel,"$kit\MaintStatus.cs")
+   $keyFile="$originalRoot\er2-02\maintenance.key";Private $keyFile
+   $ma=[VirtualHypo.Maintenance.Status]::new(8000)
+   $result=Effect {$ma.QueryDomain([IO.File]::ReadAllBytes($keyFile),'verifyInstallation',[guid]$facts.boot,$facts.image,
+    [guid]$facts.permit,[guid]$facts.request,$facts.expires,[guid]$reg.deploymentId)}
+   Need ($ma.Peer -ceq "$vmId/$mgmtSvc" -and $ma.Stage -ceq 'verified') 'DOMAIN_MAINT_PEER'
+   $bytes=[byte[]]$result
+   return @{operation=$Operation;boot=$facts.boot;storeId=$reg.storeId;peer=$ma.Peer;sha256=(Hash $bytes).ToLowerInvariant()}
+  }
+  $r=Driver Record $live
+  if($Action -eq 'Open'){
+   Need ((FixedRegistration Linux).State -eq 'Running' -and (Offline).State -eq 'Running' -and
+    (Test-Path $pause) -and !(Test-Path $pending) -and !(Test-Path "$root\power.pending")) 'DOMAIN_OPEN_DRIFT'
+   # Recording OPEN consumes this phase ticket; publication rechecks this ticket and R1 without a wake.
+   Need ((NowMs) -lt $g.expires -and (Digest "$op\authorization.json") -ceq $ticketHash) 'DOMAIN_EXPIRED'
+   $null=Driver Publish
+  }
+  return $r
+ }
+ OwnVm
+ $v=Held
+ $expected=@{operation=$Operation;approval=$Approval}
+ if(!(Test-Path $marker)){
+  Need ($Action -eq 'Fence') 'DOMAIN_OPERATION'
+  NewFile $marker ($utf.GetBytes(($expected|ConvertTo-Json -Compress)))
+ }
+ Private $marker
+ $m=Json $marker
+ Need ($m.operation -ceq $Operation -and $m.approval -ceq $Approval) 'DOMAIN_OPERATION'
+ $null=CheckBase $plan.parent.ToUpperInvariant()
+ if($Action -eq 'Fence'){
+  $d=@(Slot $v);Need ($d.Count -eq 1 -and [DrFile]::Id($disk) -ceq $plan.old.file -and
+   (Digest $disk).ToLowerInvariant() -ceq $plan.old.image) 'DOMAIN_OLD_DISK';FixedSlot $d[0]
+  CheckRunningDisk $drPin
+  NewFile "$op\running.original.sddl" ($utf.GetBytes((Get-Acl -LiteralPath $disk).Sddl))
+  Driver Record @{vmId="$vmId";off=$true;controller='DISABLED';adapter='DISABLED';workers=0;exclusive=$true;paused=$true;powerPending=$false}
+  return
+ }
+ if($Action -eq 'Isolate'){
+  if(!(Test-Path $old)){
+   Need ([DrFile]::Id($disk) -ceq $plan.old.file -and (Digest $disk).ToLowerInvariant() -ceq $plan.old.image) 'DOMAIN_OLD_DISK'
+   $d=@(Slot $v);Need ($d.Count -le 1) 'DOMAIN_OLD_SLOT'
+   if($d.Count){FixedSlot $d[0];Effect {Remove-VMHardDiskDrive -VMHardDiskDrive $d[0] -Confirm:$false}}
+   Need (!(Get-VHD -Path $disk).Attached) 'DOMAIN_OLD_DISK'
+   NoReference $plan.old.file
+   Effect {[IO.File]::Move($disk,$old,$false)}
+  }
+  Need ([DrFile]::Id($old) -ceq $plan.old.file -and !(Get-VHD -Path $old).Attached) 'DOMAIN_OLD_DISK'
+  NoReference $plan.old.file
+  $acl=[Security.AccessControl.FileSecurity]::new();$acl.SetOwner($admins);$acl.SetAccessRuleProtection($true,$false)
+  foreach($sid in $admins,$system){$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','Allow'))}
+  Effect {Set-Acl -LiteralPath $old -AclObject $acl}
+  Effect {(Get-Item -LiteralPath $old).IsReadOnly=$true}
+  Driver Record (OldProof)
+  return
+ }
+ $null=OldProof
+ if($Action -eq 'Prepare'){
+  Need (!@(Slot $v).Count) 'DOMAIN_TARGET_SLOT'
+  if(!(Test-Path "$op\create.intent")){
+   Need (!(Test-Path $disk)) 'DOMAIN_TARGET_OCCUPIED'
+   NewFile "$op\create.intent" ($utf.GetBytes($Approval))
+   Effect {New-VHD -Path $disk -ParentPath $drBase -Differencing|Out-Null}
+  }
+  if(!(Test-Path $disk) -and $g.facts.confirmAbsentAfterInterruption -eq $true){
+   Private "$op\create.intent"
+   Need ([IO.File]::ReadAllText("$op\create.intent") -ceq $Approval -and !(Test-Path "$op\running.next.json")) 'DOMAIN_CREATE_UNCERTAIN'
+   $null=Held
+   Effect {New-VHD -Path $disk -ParentPath $drBase -Differencing|Out-Null}
+  }
+  Need ((Test-Path $disk) -and [IO.File]::ReadAllText("$op\create.intent") -ceq $Approval -and !(Get-VHD -Path $disk).Attached) 'DOMAIN_CREATE_UNCERTAIN'
+  $p=Pair;Need ($p.childFile -cne $plan.old.file) 'DOMAIN_OLD_DISK'
+  NewFile "$op\running.next.json" ($utf.GetBytes(($p|ConvertTo-Json -Compress)))
+  $writer=Driver Reserve
+  return @{file=$p.childFile;pair=(Digest "$op\running.next.json").ToLowerInvariant();writer=$writer;path=$disk}
+ }
+ $stage=if($Action -eq 'Stage'){$g.facts}else{$g.stages.NEW_DOMAIN_STAGED}
+ Private "$op\running.next.json"
+ ChildProof $stage
+ if($Action -eq 'Stage'){
+  Need (!@(Slot $v).Count -and !(Get-VHD -Path $disk).Attached) 'DOMAIN_TARGET_SLOT'
+  NoReference $stage.file
+  SetTargetAcl
+  Driver Record $stage
+  return
+ }
+ $d=@(Slot $v)
+ if($Action -eq 'Commit'){
+  if(!$d.Count){Effect {Add-VMHardDiskDrive -VM $v -Path $disk -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 0}}
+  $d=@(Slot (Held));Need ($d.Count -eq 1) 'DOMAIN_TARGET_SLOT';FixedSlot $d[0]
+  CheckDiskAcl (Get-Acl -LiteralPath $disk)
+  Driver Record @{file=$stage.file;pair=$stage.pair;bound=$true;oldDetached=$true}
+  return
+ }
+ Need ($Action -eq 'Archive' -and $d.Count -eq 1) 'DOMAIN_ORDER';FixedSlot $d[0]
+ CheckDiskAcl (Get-Acl -LiteralPath $disk)
+ $reg=$g.stages.DOMAIN_SWITCH_COMMITTED.registration
+ Plain $grantFile
+ Swap "$op\dev.json" $grantFile 'dev.original.json' $plan.old.permitHash $reg.permitHash
+ PublishPin "$root\policy.sha256" $reg.permitHash.ToUpperInvariant() "$op\policy.original"
+ PublishPin "$linux\config\dev.current" $reg.permitHash "$op\dev-current.original"
+ PublishPin $drPin ([IO.File]::ReadAllText("$op\running.next.json")) "$op\running.original.json"
+ Swap "$op\new-keys\task" "$originalRoot\channel.key" 'task.original.key' $plan.old.taskKey $reg.taskKey
+ Swap "$op\new-keys\maintenance" "$originalRoot\er2-02\maintenance.key" 'maintenance.original.key' $plan.old.maintenanceKey $reg.maintenanceKey
+ # Only this static capability manifest is newly published inside the service configuration directory.
+ Private "$op\dev-tools.json"
+ Need ((Digest "$op\dev-tools.json").ToLowerInvariant() -ceq $reg.tools) 'DOMAIN_TOOLS'
+ NewFile "$linux\config\dev-tools.json" ([IO.File]::ReadAllBytes("$op\dev-tools.json"))
+ $wp=[ordered]@{vmId="$vmId";nodeId=$prior.nodeId;deploymentId=$reg.deploymentId;serviceId=$svc;configGeneration=2;
+  controllerEpoch=$stage.writer.controllerEpoch;controllerInstanceId=$stage.writer.controllerInstanceId}
+ NewFile "$root\writer-$($reg.floorEpoch).json" ($utf.GetBytes((@{pin=$wp;identity='DOMAIN_OFFLINE'}|ConvertTo-Json -Compress)))
+ NewFile $receipt ($utf.GetBytes(($reg|ConvertTo-Json -Compress -Depth 24)));Private $receipt
+ if(Test-Path $pending){
+  Private $pending
+  Need ((Digest $pending).ToLowerInvariant() -ceq $plan.proof.pendingHash) 'DOMAIN_PENDING'
+  Effect {[IO.File]::Move($pending,"$op\pending.original.json",$false)}
+ }
+ Private "$op\pending.original.json"
+ Driver Record @{registration=$reg;published=$true}
+}finally{
+ if($script:parentRead){$script:parentRead.Dispose();$script:parentRead=$null}
+ if($lease){$lease.Dispose()}
+ $serial.Dispose()
+}

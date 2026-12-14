@@ -1,0 +1,141 @@
+// Render the Linux-only release in a staging directory. This tool never changes installed files.
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {lstatSync, readFileSync, realpathSync, writeFileSync} from 'node:fs';
+import path from 'node:path';
+
+const dataRoot = String.raw`@@VH_HOST_ROOT_1@@\@@VH_NAMESPACE_2@@`;
+const programRoot = String.raw`@@VH_HOST_ROOT_3@@\@@VH_NAMESPACE_4@@`;
+const oldDataRoot = String.raw`@@VH_HOST_ROOT_5@@\VirtualHypoV3-E1`;
+const oldProgramRoot = String.raw`@@VH_HOST_ROOT_6@@\VirtualHypoV3-Dev`;
+const old = Object.freeze({vmId:'@@VH_GUID_7@@', nodeId:'@@VH_GUID_8@@',
+  storeId:'@@VH_GUID_9@@', deploymentId:'@@VH_GUID_10@@',
+  installation:'@@VH_GUID_11@@', dbId:'@@VH_GUID_12@@'});
+const hex = x => typeof x === 'string' && /^[a-f0-9]{64}$/i.test(x);
+const uuid = x => typeof x === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
+const sha = input => createHash('sha256').update(input).digest('hex');
+const js = value => JSON.stringify(value).slice(1,-1);
+
+function once(text, before, after, label) {
+  assert.equal(text.split(before).length, 2, `BINDING_ANCHOR ${label}`);
+  return text.replace(before,()=>after);
+}
+
+export function renderLinux(input, b) {
+  for (const k of Object.keys(old)) assert.ok(uuid(b[k]) && b[k]!==old[k],`FRESH_BINDING_${k}`);
+  assert.equal(new Set(Object.keys(old).map(k=>b[k])).size,Object.keys(old).length);
+  assert.notEqual(b.vmId,'@@VH_GUID_13@@');
+  assert.notEqual(b.vmId,'@@VH_GUID_14@@');
+  assert.ok(hex(b.machineDigest)&&hex(b.toolsSha256)&&/^S-1-5-21-(\d+-){3}\d+$/.test(b.owner),'FRESH_BINDING_PARAMETERS');
+  const fresh=new Map();
+  function change(file,fn) {
+    assert.ok(typeof input.get(file)==='string',`MISSING_LINUX_SOURCE ${file}`);
+    fresh.set(file,fn(input.get(file).replace(/\r\n/g,'\n')));
+  }
+  const identities=text=>Object.entries(old).reduce((s,[k,v])=>s.replaceAll(v,b[k]),text);
+  const jsPaths=text=>text.replaceAll(js(oldDataRoot),js(dataRoot))
+    .replaceAll(js(oldProgramRoot+String.raw`\A1\Controller`),js(programRoot+String.raw`\Controller`));
+  change('Controller/src/e-profile.mjs',identities);
+  change('Controller/src/dev-policy.mjs',identities);
+  change('Controller/src/d-transport.mjs',s=>identities(s).replaceAll('49921','50001'));
+  change('Controller/src/service-config.mjs',jsPaths);
+  change('Controller/src/node-entry.mjs',s=>{
+    let t=once(jsPaths(s),"checkRole(role);", "checkRole(role);\nif(role!=='linux')throw Error('LINUX_RELEASE_ONLY');",'entry role');
+    return once(t,"'service.json','dev.json','dev-history.json','ipc.key'",
+      "'service.json','dev.json','fresh-enrollment.json','fresh-registration.json','fresh-registration.sha256','ipc.key'",'entry ACL');
+  });
+  change('Controller/src/dev-demand.mjs',s=>once(s,"'\\\\@@VH_HOSTNAME_15@@-Adapter'","'\\\\@@VH_NAMESPACE_16@@-Adapter'",'adapter task'));
+  change('Controller/src/dev-service.mjs',s=>{
+    let t=jsPaths(s);
+    t=once(t,"import {openReceipt,readRegistration} from './linux-domain.mjs';",
+      "import {openReceipt} from './linux-domain.mjs';\nimport {readFreshRegistration,readFreshGenesis} from './linux-fresh-runtime.mjs';",'fresh imports');
+    t=once(t,`  const db=new DatabaseSync(anchor,{readOnly:true,timeout:0});
+  let domain;
+  try{domain=readRegistration(db,cfg);}finally{db.close();}`,
+      '  const domain=readFreshRegistration(read,dir,anchor,cfg,{target,installation,storeId,deploymentId});','fresh registration');
+    t=once(t,"import {DatabaseSync} from 'node:sqlite';\n",'','legacy authority import');
+    t=once(t,'  rpc.onIdle=async()=>{','  const guiHold=()=>{try{return marker(\'dev.gui-hold\');}catch{return true;}};\n  rpc.onIdle=async()=>{\n    if(guiHold())return;','manual GUI power hold');
+    t=once(t,"const eligible=()=>!stopping && current() && !projects.busy()","const eligible=()=>!guiHold() && !stopping && current() && !projects.busy()",'power hold recheck');
+    const from=t.indexOf("  const evidence=read(path.join(dir,'dev-history.json')");
+    const to=t.indexOf('  let revoked=null',from);
+    assert.ok(from>=0&&to>from,'BINDING_ANCHOR migrated history');
+    t=t.slice(0,from)+"  const prior=readFreshGenesis(read,dir,cfg,permit,domain);\n"+t.slice(to);
+    const proof=t.indexOf('  // The installation supplies a read-only, independently approved anchor.');
+    const tools=t.indexOf('  const toolFile=',proof);
+    assert.ok(proof>=0&&tools>proof&&t.slice(proof,tools).includes('AR_ANCHOR'),'BINDING_ANCHOR legacy incident');
+    return t.slice(0,proof)+t.slice(tools);
+  });
+  change('Adapter/dev-common.ps1',s=>{
+    let t=identities(s).replaceAll(oldDataRoot,dataRoot).replaceAll(oldProgramRoot,programRoot)
+      .replaceAll('0000c301-facb-11e6-bd58-64006a7986d3','0000c351-facb-11e6-bd58-64006a7986d3')
+      .replaceAll('0000c302-facb-11e6-bd58-64006a7986d3','0000c352-facb-11e6-bd58-64006a7986d3');
+    assert.ok(t.includes("$name='@@VH_HOSTNAME_17@@'"),'BINDING_ANCHOR canonical VM name');
+    t=once(t,String.raw`$dest="$top\$name"`,String.raw`$dest='@@VH_LOCATION_18@@\@@VH_NAMESPACE_19@@'`,'new fixed assets');
+    const vmPath=String.raw`@@VH_LOCATION_20@@\@@VH_NAMESPACE_21@@\vm\@@VH_NAMESPACE_22@@`;
+    assert.equal(b.vmPath?.toLowerCase(),vmPath.toLowerCase(),'fixed VM config path');
+    t=once(t,String.raw`"$dest\vm\$name"`,"'"+vmPath+"'",'new VM configuration path');
+    t=once(t,"$roles='Linux','Windows'","$roles=@('Linux')",'role scope');
+    t=once(t,"$taskName='@@VH_HOSTNAME_23@@-Adapter'","$taskName='@@VH_NAMESPACE_24@@-Adapter'",'task name');
+    t=once(t,String.raw`$release="$base\A1"`,'$release=$base','application root');
+    t=once(t,String.raw`$tools="$release\Adapter"`,String.raw`$tools="$release\A1C\Adapter"`,'adapter application root');
+    t=once(t,'(Controller|Adapter|Admin)/','(Controller|Adapter|A1C)/','active Linux program set');
+    t=once(t,String.raw`$historyFile="$linux\config\dev-history.json"`,String.raw`$historyFile="$linux\config\fresh-enrollment.json"`,'enrollment policy');
+    t=once(t,String.raw`$owners='@@VH_HOST_ROOT_25@@\VirtualHypoV3-Delegations'`,String.raw`$owners='@@VH_HOST_ROOT_26@@\@@VH_NAMESPACE_27@@\admin\delegations'`,'node delegation root');
+    t=once(t,"'@@VH_SID_28@@'",
+      "([Security.Principal.NTAccount]::new(\"NT VIRTUAL MACHINE\\$script:vmId\").Translate([Security.Principal.SecurityIdentifier]).Value)",'new VM SID');
+    t=once(t,'0000c303-facb-11e6-bd58-64006a7986d3','0000c353-facb-11e6-bd58-64006a7986d3','proof endpoint absence');
+    t=once(t,'@@VH_HEX_29@@',b.machineDigest.toLowerCase(),'guest machine binding');
+    t=once(t,'@@VH_HEX_30@@',sha(b.owner).toUpperCase(),'operator binding');
+    const aclFrom=t.indexOf('function CheckDiskAcl($acl)');
+    const aclTo=t.indexOf('function Budget(',aclFrom);
+    assert.ok(aclFrom>=0&&aclTo>aclFrom,'BINDING_ANCHOR disk ACL');
+    t=t.slice(0,aclFrom)+String.raw`function CheckDiskAcl($acl){
+ Need ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Equals($admins)) 'DISK_OWNER'
+ $proof="$drKit\running-dacl.sha256"
+ Private $proof
+ $sddl=$acl.GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::Access)
+ Need ((Hash ($utf.GetBytes($sddl))) -ceq [IO.File]::ReadAllText($proof)) 'DISK_ACL'
+}
+`+t.slice(aclTo);
+    return t;
+  });
+  change('A1C/Adapter/dev-adapter.ps1',s=>{
+    let t=s.replaceAll(oldProgramRoot,programRoot).replaceAll('49921','50001');
+    const channel=input.get('A1C/Adapter/C1Channel.cs').replace(/\r\n/g,'\n').replaceAll(
+      '0000c301-facb-11e6-bd58-64006a7986d3','0000c351-facb-11e6-bd58-64006a7986d3');
+    t=once(t,'@@VH_HEX_31@@',sha(channel).toUpperCase(),'new task transport pin');
+    t=once(t,String.raw`\A1\Adapter\dev-common.ps1`,String.raw`\Adapter\dev-common.ps1`,'adapter common path');
+    t=once(t,'@@VH_HEX_32@@',
+      sha(fresh.get('Adapter/dev-common.ps1')).toUpperCase(),'adapter common pin');
+    t=once(t,'@@VH_HEX_33@@',b.toolsSha256.toUpperCase(),'adapter tools pin');
+    t=once(t,`  Need ($domain.oldStoreId -ceq $guestDb -and [guid]$domain.storeId -ne [guid]::Empty -and $domain.storeId -cne $guestDb -and
+   [guid]$domain.deploymentId -ne [guid]::Empty -and $domain.deploymentId -cne $prior.deploymentId -and`,
+      `  Need ($domain.kind -ceq 'FRESH_LINUX_ENROLLMENT' -and $domain.storeId -ceq $guestDb -and $domain.deploymentId -ceq $prior.deploymentId -and`, 'adapter fresh domain');
+    return once(t,` $policy=Json $grantFile\n`,` Need ($domainHash -and $domain) 'FRESH_REGISTRATION'\n $policy=Json $grantFile\n`,'no legacy adapter fallback');
+  });
+  change('A1C/Adapter/C1Channel.cs',s=>s.replaceAll('0000c301-facb-11e6-bd58-64006a7986d3','0000c351-facb-11e6-bd58-64006a7986d3'));
+  change('Guest/c1_probe.py',s=>s.replaceAll('0000c301-facb-11e6-bd58-64006a7986d3','0000c351-facb-11e6-bd58-64006a7986d3').replaceAll('0xC301','0xC351'));
+  change('Guest/maint_status.py',s=>s.replaceAll(old.vmId,b.vmId).replaceAll(old.nodeId,b.nodeId)
+    .replaceAll('49922','50002').replaceAll('0000c302-facb-11e6-bd58-64006a7986d3','0000c352-facb-11e6-bd58-64006a7986d3'));
+  return fresh;
+}
+
+export const sourcePaths=Object.freeze(['Controller/src/e-profile.mjs','Controller/src/dev-policy.mjs','Controller/src/d-transport.mjs',
+  'Controller/src/service-config.mjs','Controller/src/node-entry.mjs','Controller/src/dev-demand.mjs','Controller/src/dev-service.mjs',
+  'Adapter/dev-common.ps1','A1C/Adapter/dev-adapter.ps1','A1C/Adapter/C1Channel.cs','Guest/c1_probe.py','Guest/maint_status.py']);
+
+if(import.meta.main){
+  const [mode,stage,bindingFile,...extra]=process.argv.slice(2);
+  assert.ok(mode==='--bind-staged-linux'&&stage&&bindingFile&&!extra.length,'FRESH_STAGE_ARGUMENTS');
+  const root=realpathSync(stage);
+  assert.ok(root.toLowerCase().endsWith(path.sep+'linux-runtime-staging'),'FRESH_STAGE_ROOT');
+  const binding=JSON.parse(readFileSync(bindingFile));
+  const stageFiles=new Map(sourcePaths.map(file=>{
+    const local=path.join(root,file),stat=lstatSync(local);
+    assert.ok(stat.isFile()&&stat.nlink===1&&realpathSync(local)===local,'FRESH_STAGE_FILE');
+    return [file,readFileSync(local,'utf8')];
+  }));
+  const output=renderLinux(stageFiles,binding);
+  for(const [file,text] of output)writeFileSync(path.join(root,file),text);
+  console.log(JSON.stringify(Object.fromEntries([...output].map(([file,text])=>[file,sha(text)]))));
+}

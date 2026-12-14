@@ -1,0 +1,150 @@
+#requires -Version 7.5
+# Read-only inspection. No deployed file, authorization, service, task or VM changes.
+param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Commit,
+      [Parameter(Mandatory)][ValidatePattern('^[A-F0-9]{64}$')][string]$Launcher,
+      [ValidatePattern('^[a-f0-9]{32}$')][string]$RunId)
+$Action='InspectDemand'
+$Expected='@@VH_HEX_1@@'
+$ErrorActionPreference='Stop'
+$repo='@@VH_LOCATION_2@@'
+$inventory="$repo\docs\manifests\dev-demand.sha256"
+$program='@@VH_HOST_ROOT_3@@\VirtualHypoV3-Dev'
+$root='@@VH_HOST_ROOT_4@@\VirtualHypoV3-E1\admin\dev-a1'
+$admins=[Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
+$system=[Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+$utf=[Text.UTF8Encoding]::new($false,$true)
+$user=[Security.Principal.WindowsIdentity]::GetCurrent().User
+$report=$null
+function Note([string]$line){
+ if($report){$report.WriteLine($line)}
+}
+function Private($path){
+ Plain $path
+ $acl=Get-Acl -LiteralPath $path
+ Need ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -in $admins.Value,$system.Value) 'PRIVATE_OWNER'
+ foreach($a in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+  Need ($a.IdentityReference.Value -in $admins.Value,$system.Value) 'PRIVATE_ACL'
+ }
+}
+function Need($condition,[string]$code){if(!$condition){throw $code}}
+function Plain($p){
+ $i=Get-Item -LiteralPath $p -Force
+ Need (!($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) "REDIRECTED $p"
+}
+function Digest($p){(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash}
+function Check($line){
+ Note $line
+}
+Need ($PSCommandPath -ieq "$repo\deploy\dev-inspect.ps1" -and (Digest $PSCommandPath) -ceq $Launcher) 'INSPECTION_HASH'
+if(!$RunId){
+if(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'ordinary caller only'}
+if($PSScriptRoot -ine "$repo\deploy" -or (git -C $repo rev-parse HEAD) -cne $Commit -or (git -C $repo status --porcelain)){throw 'candidate changed'}
+if((Get-Item -LiteralPath "$repo\test-output" -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'redirected'}
+ $adminPath=$PSCommandPath
+ Need ((Digest "$repo\test-output\dev-@@VH_HEX_5@@\events.log") -ceq '@@VH_HEX_6@@' -and
+  (Digest "$repo\test-output\dev-@@VH_HEX_7@@\events.log") -ceq '@@VH_HEX_8@@' -and
+  (Digest "$repo\test-output\vh3-a1-1\submitted.json") -ceq '@@VH_HEX_9@@') 'HANDOFF_EVIDENCE'
+ Need ((Digest "$repo\test-output\dev-@@VH_HEX_10@@\events.log") -ceq '@@VH_HEX_11@@' -and
+  (Digest "$repo\test-output\dev-@@VH_HEX_12@@\events.log") -ceq '@@VH_HEX_13@@') 'PRIOR_LOG'
+$pin=[IO.File]::Open($adminPath,'Open','Read','Read')
+try{
+ $bytes=[IO.File]::ReadAllBytes("$repo\docs\manifests\dev-demand.sha256")
+ if([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -cne $Expected){throw 'unexpected bytes'}
+ $runId=[guid]::NewGuid().ToString('N')
+ $dir="$repo\test-output\dev-$runId"
+ if(Test-Path -LiteralPath $dir){throw 'occupied'}
+ [void][IO.Directory]::CreateDirectory($dir)
+ [IO.File]::WriteAllBytes("$dir\inputs.sha256",$bytes)
+ $sink=[IO.StreamWriter]::new("$dir\events.log",$false,[Text.UTF8Encoding]::new($false))
+ $sink.AutoFlush=$true
+ $pipe=[IO.Pipes.NamedPipeServerStream]::new("VirtualHypo.Dev.Install.$RunId",[IO.Pipes.PipeDirection]::InOut,1,[IO.Pipes.PipeTransmissionMode]::Byte,([IO.Pipes.PipeOptions]::Asynchronous -bor [IO.Pipes.PipeOptions]::CurrentUserOnly))
+ $psi=[Diagnostics.ProcessStartInfo]::new()
+ $psi.FileName='@@VH_HOST_ROOT_14@@\PowerShell\7\pwsh.exe'
+ if((Get-AuthenticodeSignature -LiteralPath $psi.FileName).Status -ne 'Valid' -or (Get-FileHash -LiteralPath $psi.FileName).Hash -cne '@@VH_HEX_15@@'){throw 'PowerShell changed'}
+ $psi.WorkingDirectory=[Environment]::SystemDirectory
+ $psi.UseShellExecute=$true
+ $psi.Verb='runas'
+ $psi.WindowStyle=[Diagnostics.ProcessWindowStyle]::Hidden
+ foreach($arg in '-NoProfile','-NonInteractive','-File',$adminPath,'-RunId',$runId,'-Commit',$Commit,'-Launcher',$Launcher){$psi.ArgumentList.Add($arg)}
+ $sink.WriteLine("$(Get-Date -Format o) action=$Action candidate=$Commit run=$runId manifest=$Expected")
+ "UAC $runId at $(Get-Date -Format o)"
+ $p=[Diagnostics.Process]::Start($psi)
+ $task=$pipe.WaitForConnectionAsync()
+ for($i=0;$i -lt 360 -and !$task.IsCompleted -and !$p.HasExited;$i++){Start-Sleep -Milliseconds 500}
+ if(!$pipe.IsConnected){throw 'admin handshake failed'}
+ $reader=[IO.StreamReader]::new($pipe)
+ $until=[datetime]::UtcNow.AddMinutes(4)
+ while($true){
+  $line=$reader.ReadLineAsync()
+  while(!$line.Wait(500)){if([datetime]::UtcNow -gt $until){throw 'observation timeout, check protected evidence'}}
+  if($null -eq $line.Result){break}
+  $sink.WriteLine("$(Get-Date -Format o) $($line.Result)")
+  $line.Result
+ }
+ if(!$p.WaitForExit(15000)){throw 'exit unconfirmed'}
+ $sink.WriteLine("exit=$($p.ExitCode)")
+ if($p.ExitCode){throw "administrative step stopped $($p.ExitCode)"}
+}finally{
+ if($reader){$reader.Dispose()}
+ if($pipe){$pipe.Dispose()}
+ if($sink){$sink.Dispose()}
+ $pin.Dispose()
+}
+ return
+}
+try{
+ Need (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole($admins) -and
+   $PSScriptRoot -ieq "$repo\deploy" -and !$env:NODE_OPTIONS -and !$env:NODE_PATH -and !$env:VH3_TEST_TRANSPORT -and
+   (Digest $PSCommandPath) -ceq $Launcher -and (Digest $inventory) -ceq $Expected) 'CALLER'
+ $pipe=[IO.Pipes.NamedPipeClientStream]::new('.',"VirtualHypo.Dev.Install.$RunId",'Out','None','Identification')
+ $pipe.Connect(5000)
+ $report=[IO.StreamWriter]::new($pipe,$utf)
+ $report.AutoFlush=$true
+ $bytes=[IO.File]::ReadAllBytes($inventory)
+ Need ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -ceq $Expected) 'INVENTORY'
+ Private $root
+ Private "$program\A1\Adapter"
+ $common="$program\A1\Adapter\dev-common.ps1"
+ Need ((Digest "$root\active.sha256") -ceq $Expected -and
+   $utf.GetString($bytes).Contains((Digest $common)+'  Adapter/dev-common.ps1')) 'COMMON'
+ . $common
+ # Keep InventoryD in the script scope where the fixed VM GUID was loaded.
+ function Record($line){Note $line}
+ Need ($script:vmId -eq [guid]'@@VH_GUID_16@@') 'PIN'
+ Check "BEGIN action=$Action manifest=$Expected"
+ Need ((Hash $utf.GetBytes($user.Value)) -ceq $clientHash -and
+  (Digest $pwshPath) -ceq '@@VH_HEX_17@@' -and
+  (Get-AuthenticodeSignature $pwshPath).Status -eq 'Valid') 'TRUST'
+ Protection
+ VerifyFiles
+ . "$release\Admin\dev-rights.ps1"
+  foreach($role in $roles){ServicePermission $role}
+ TaskPermission
+ foreach($role in $roles){
+  $s=FixedRegistration $role
+  Check "SERVICE name=$($s.Name) state=$($s.State) pid=$($s.ProcessId) mode=$($s.StartMode)"
+ }
+ $job=Get-ScheduledTask -TaskPath '\' -TaskName $taskName
+ $info=Get-ScheduledTaskInfo -InputObject $job
+ Check "ADAPTER state=$($job.State) last=$($info.LastRunTime.ToString('o')) result=$($info.LastTaskResult)"
+ Check "MARKERS pending=$(Test-Path "$root\pending.json") power=$(Test-Path "$root\power.pending") paused=$(Test-Path "$linux\config\dev.pause") revoked=$(Test-Path "$root\revoked")"
+ if(Test-Path "$root\adapter.log"){
+  Private "$root\adapter.log"
+  $lines=@(Get-Content -LiteralPath "$root\adapter.log" -Tail 2400)
+  Check "AUDIT sampled=$($lines.Count) sha256=$(Digest "$root\adapter.log")"
+  foreach($line in $lines){
+   if($line -cmatch '^[0-9T:.Z-]+ (WRITER|START|OFF|INTENT|ACCEPTED|CLEAN|LAUNCH|GRACEFUL|IDLE_EXIT|DENY|ADAPTER_EXIT|ONLINE|DRAIN|SECURITY|BUDGET|DISK_ACL) [a-zA-Z0-9_.: =/-]{1,400}$'){Check $line}
+  }
+ }else{Check 'AUDIT missing'}
+ $v=InventoryD
+ Check "VM id=$($v.Id) state=$($v.State) zeroNic=true diskId=$diskId"
+ if($v.State -eq 'Off' -and !(Test-Path "$root\power.pending")){
+  $h=Digest $disk
+  Need ((InventoryD).State -eq 'Off' -and !(Test-Path "$root\power.pending")) 'TRANSITION'
+  Check "OFF_DISK sha256=$h handoffMatch=$($h -ceq '@@VH_HEX_18@@')"
+ }
+}catch{
+ $why=if($_.Exception.Message -cmatch '^[A-Z_]{2,60}$'){$_.Exception.Message}else{$_.Exception.GetType().Name}
+ Note "STOP action=$Action line=$($_.InvocationInfo.ScriptLineNumber) code=$why hr=$($_.Exception.HResult)"
+ exit 2
+}finally{if($report){$report.Dispose()};if($pipe){$pipe.Dispose()}}

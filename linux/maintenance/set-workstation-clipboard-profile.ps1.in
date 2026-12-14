@@ -1,0 +1,47 @@
+#requires -Version 7.5
+$ErrorActionPreference='Stop'
+$vmName='@@VH_HOSTNAME_1@@'
+$vmId='@@VH_GUID_2@@'
+$folder=Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Microsoft\Windows\Hyper-V\Client\1.0'
+$file=Join-Path $folder "vmconnect.rdp.$vmId.config"
+$work='@@VH_ARCHIVE_3@@'
+$binding=Get-Content -LiteralPath (Join-Path $work 'WORKSTATION-NAME-HANDOVER.json') -Raw|ConvertFrom-Json
+if($binding.name -cne $vmName -or $binding.newVmId -cne $vmId -or $binding.transport -cne 'HvSocket'){
+ throw 'WRONG_VM_IDENTITY'
+}
+for($dir=Get-Item -LiteralPath $folder;$dir;$dir=$dir.Parent){
+ if($dir.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'REDIRECTED_PROFILE'}
+}
+if((Get-Item -LiteralPath $file).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'REDIRECTED_PROFILE'}
+[xml]$profile=[IO.File]::ReadAllText($file)
+function Value([string]$key){
+ $nodes=$profile.SelectNodes("/configuration/Microsoft.Virtualization.Client.RdpOptions/setting[@name='$key']/value")
+ if($nodes.Count -ne 1){throw "PROFILE_FIELD $key"}
+ return $nodes[0]
+}
+if((Value 'VmName').InnerText -cne $vmName -or (Value 'PrinterRedirection').InnerText -cne 'False'){
+ throw 'PROFILE_SCOPE'
+}
+foreach($key in 'RedirectedDrives','RedirectedUsbDevices','RedirectedPnpDevices'){
+ if((Value $key).InnerText){throw "PROFILE_DEVICE_SCOPE $key"}
+}
+$clipboard=Value 'ClipboardRedirection'
+$consent=Value 'ConsentedClipboardRedirection'
+if($clipboard.InnerText -cnotin 'False','True' -or $consent.InnerText -cnotin 'False','True'){throw 'PROFILE_CLIPBOARD_SCOPE'}
+$prior=(Get-FileHash -LiteralPath $file).Hash
+if($clipboard.InnerText -ceq 'False'){
+ $clipboard.InnerText='True'
+ $temp=Join-Path $folder "vmconnect.rdp.$vmId.$PID.tmp"
+ $written=[IO.File]::Open($temp,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+ try{$profile.Save($written);$written.Flush($true)}finally{$written.Dispose()}
+ $backup=Join-Path $folder "vmconnect.rdp.$vmId.$PID.previous"
+ [IO.File]::Replace($temp,$file,$backup,$false)
+ if((Get-FileHash -LiteralPath $backup).Hash -cne $prior){throw 'PROFILE_BACKUP_HASH'}
+}
+[xml]$profile=[IO.File]::ReadAllText($file)
+if((Value 'ClipboardRedirection').InnerText -cne 'True'){throw 'PROFILE_READBACK'}
+$result=[ordered]@{VM=$vmName;VMId=$vmId;hostRequestsClipboard=$true;
+ previousConsent=((Value 'ConsentedClipboardRedirection').InnerText -ceq 'True');sha256=(Get-FileHash -LiteralPath $file).Hash}
+$json=$result|ConvertTo-Json -Compress
+[IO.File]::WriteAllText((Join-Path $work 'WORKSTATION-CLIPBOARD-HOST-PROFILE.json'),$json)
+$json

@@ -1,0 +1,219 @@
+#requires -Version 5.1
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$MediaRoot,
+    [switch]$IncludeCpp,
+    [switch]$ReuseStagedMedia,
+    [System.Management.Automation.Runspaces.PSSession]$GuestSession
+)
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$vmId = [guid]'@@VH_GUID_1@@'
+$vm = Get-VM -Id $vmId
+if ($vm.Name -cne '@@VH_HOSTNAME_2@@' -or $vm.State -ne 'Running' -or
+    @(Get-VMNetworkAdapter -VM $vm).Count -ne 0) {
+    throw 'Expected the running @@VH_HOSTNAME_3@@ Guest with zero ordinary adapters.'
+}
+
+$python = 'python-3.14.9-amd64.exe'
+$node = 'node-v24.23.0-win-x64.zip'
+$sdk = 'dotnet-sdk-10.0.404-win-x64.blob.zip'
+$files = @{}
+$signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $MediaRoot $python)
+if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Python Software Foundation(?:,|$)') {
+    throw 'The Python installer signature did not verify.'
+}
+$nodeDigest = '@@VH_HEX_4@@'
+$sdkDigest = '@@VH_HEX_5@@'
+$files[$python] = (Get-FileHash -LiteralPath (Join-Path $MediaRoot $python) -Algorithm SHA256).Hash
+$files[$node] = (Get-FileHash -LiteralPath (Join-Path $MediaRoot $node) -Algorithm SHA256).Hash
+$files[$sdk] = (Get-FileHash -LiteralPath (Join-Path $MediaRoot $sdk) -Algorithm SHA512).Hash
+if ($files[$node] -ine $nodeDigest -or $files[$sdk] -ine $sdkDigest) {
+    throw 'An offline media digest did not match its official release manifest.'
+}
+$stage = '@@VH_HOST_ROOT_6@@\VirtualHypoV3-Windows\toolchain-stage'
+$cpp = $null
+if ($IncludeCpp) {
+    $cpp = (Get-Content -LiteralPath (Join-Path $MediaRoot 'vs-layout-path.txt') -Raw).Trim()
+    if (-not (Test-Path -LiteralPath (Join-Path $cpp 'Layout.json') -PathType Leaf)) { throw 'C++ layout incomplete.' }
+    $bootstrap = Get-AuthenticodeSignature -LiteralPath (Join-Path $cpp 'vs_BuildTools.exe')
+    if ($bootstrap.Status -ne 'Valid' -or $bootstrap.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation(?:,|$)') {
+        throw 'The Microsoft Build Tools layout bootstrapper signature did not verify.'
+    }
+    $cppHash = (Get-FileHash -LiteralPath (Join-Path $cpp 'vs_BuildTools.exe') -Algorithm SHA256).Hash
+}
+
+$logPath = Join-Path $MediaRoot 'guest-toolchain-status.log'
+$session = $GuestSession
+$credential = $null
+try {
+    if (-not $session) {
+        Add-Content -LiteralPath $logPath -Value ('{0:o} Waiting for owner credentials.' -f [DateTimeOffset]::Now)
+        $credential = Get-Credential -UserName '@@VH_HOSTNAME_7@@\@@VH_SERVICE_ACCOUNT_8@@' -Message 'Enter the Guest password for @@VH_SERVICE_ACCOUNT_9@@ to install verified offline tools.'
+        if (-not $credential -or $credential.UserName -ine '@@VH_HOSTNAME_10@@\@@VH_SERVICE_ACCOUNT_11@@') { throw 'Expected the Guest-local @@VH_SERVICE_ACCOUNT_12@@ credential.' }
+        $session = New-PSSession -VMId $vmId -Credential $credential
+    } elseif ($session.VMId -ne $vmId) { throw 'Unexpected Guest session VM identity.' }
+    Invoke-Command -Session $session -ArgumentList $stage -ScriptBlock {
+        param($stage)
+        $ErrorActionPreference = 'Stop'
+        $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+        if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or
+            $env:COMPUTERNAME -ine '@@VH_HOSTNAME_13@@') { throw 'Expected the Windows Guest administrator.' }
+        $parent = Split-Path -Parent $stage
+        $null = New-Item -Path $parent -ItemType Directory -Force
+        if ((Get-Item -LiteralPath $parent -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'Unexpected staging parent.'
+        }
+        $acl = [Security.AccessControl.DirectorySecurity]::new()
+        $acl.SetAccessRuleProtection($true, $false)
+        foreach ($sid in 'S-1-5-18', 'S-1-5-32-544') {
+            $identity = [Security.Principal.SecurityIdentifier]::new($sid)
+            $rule = [Security.AccessControl.FileSystemAccessRule]::new($identity, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
+            $null = $acl.AddAccessRule($rule)
+        }
+        Set-Acl -LiteralPath $parent -AclObject $acl
+        $null = New-Item -Path $stage -ItemType Directory -Force
+        if ((Get-Item -LiteralPath $stage -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'Unexpected staging directory.'
+        }
+    }
+    if (-not $ReuseStagedMedia) {
+        foreach ($name in $python, $node, $sdk) {
+            Add-Content -LiteralPath $logPath -Value ('{0:o} Copying {1} over PowerShell Direct.' -f [DateTimeOffset]::Now, $name)
+            Copy-Item -LiteralPath (Join-Path $MediaRoot $name) -Destination $stage -ToSession $session
+        }
+    }
+    if ($cpp -and -not $ReuseStagedMedia) {
+        Add-Content -LiteralPath $logPath -Value ('{0:o} Copying C++ layout over PowerShell Direct.' -f [DateTimeOffset]::Now)
+        $cppStage = Join-Path $stage 'cpp'
+        Invoke-Command -Session $session -ArgumentList $cppStage -ScriptBlock {
+            param($path)
+            $null = New-Item -Path $path -ItemType Directory -Force
+            if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw 'Unexpected C++ staging directory.'
+            }
+        }
+        foreach ($entry in Get-ChildItem -LiteralPath $cpp -Force) {
+            Copy-Item -LiteralPath $entry.FullName -Destination $cppStage -Recurse -Force -ToSession $session
+        }
+    }
+
+    Add-Content -LiteralPath $logPath -Value ('{0:o} Checking Guest media and installing.' -f [DateTimeOffset]::Now)
+    $report = Invoke-Command -Session $session -ArgumentList $stage,$files,$python,$node,$sdk,([bool]$cpp),$cppHash -ScriptBlock {
+        param($stage, $files, $python, $node, $sdk, $withCpp, $cppHash)
+        $ErrorActionPreference = 'Stop'
+        $ProgressPreference = 'SilentlyContinue'
+        $root = '@@VH_HOST_ROOT_14@@\VirtualHypoV3-Windows\Tools'
+        foreach ($name in $python, $node, $sdk) {
+            $algorithm = if ($name -eq $sdk) { 'SHA512' } else { 'SHA256' }
+            if ((Get-FileHash -LiteralPath (Join-Path $stage $name) -Algorithm $algorithm).Hash -ine $files[$name]) {
+                throw "Guest media digest mismatch: $name"
+            }
+        }
+
+        $null = New-Item -Path $root -ItemType Directory -Force
+        foreach ($directory in (Split-Path -Parent $root), $root) {
+            if ((Get-Item -LiteralPath $directory -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw 'Unexpected tool directory.'
+            }
+        }
+        $pythonRoot = Join-Path $root 'Python314'
+        $nodeRoot = Join-Path $root 'node-v24.23.0-win-x64'
+        $dotnetRoot = Join-Path $root 'dotnet'
+        $pythonExe = Join-Path $pythonRoot 'python.exe'
+        $nodeExe = Join-Path $nodeRoot 'node.exe'
+        $dotnetExe = Join-Path $dotnetRoot 'dotnet.exe'
+
+        if (-not (Test-Path -LiteralPath $pythonExe -PathType Leaf)) {
+            Write-Output 'Installing Python.'
+            $command = Start-Process -FilePath (Join-Path $stage $python) -ArgumentList @(
+                '/quiet', '/norestart', 'InstallAllUsers=1', ('TargetDir="' + $pythonRoot + '"'), 'Include_launcher=0',
+                'Include_test=0', 'Include_doc=0', 'PrependPath=0'
+            ) -Wait -PassThru
+            if ($command.ExitCode -notin 0,3010) { throw "Python installer exit $($command.ExitCode)" }
+        }
+        if (-not (Test-Path -LiteralPath $nodeExe -PathType Leaf)) {
+            Write-Output 'Extracting Node.js.'
+            Expand-Archive -LiteralPath (Join-Path $stage $node) -DestinationPath $root -Force
+        }
+        if (-not (Test-Path -LiteralPath $dotnetExe -PathType Leaf)) {
+            Write-Output 'Extracting .NET SDK.'
+            Expand-Archive -LiteralPath (Join-Path $stage $sdk) -DestinationPath $dotnetRoot -Force
+        }
+
+        $cppStatus = 'NOT_RUN'
+        $cppCompiler = $null
+        $windowsSdk = $null
+        if ($withCpp) {
+            $cppRoot = Join-Path $stage 'cpp'
+            if ((Get-FileHash -LiteralPath (Join-Path $cppRoot 'vs_BuildTools.exe') -Algorithm SHA256).Hash -cne $cppHash) {
+                throw 'Guest Build Tools bootstrapper digest mismatch.'
+            }
+            $buildRoot = Join-Path (Split-Path -Parent $root) 'BuildTools'
+            $compilerPattern = Join-Path $buildRoot 'VC\Tools\MSVC\*\bin\Hostx64\x64\cl.exe'
+            $sdkPattern = '@@VH_PROGRAM_ROOT_15@@\Windows Kits\10\Include\10.0.26100.*\um\Windows.h'
+            if (-not (Get-Item -Path $compilerPattern -ErrorAction SilentlyContinue) -or
+                -not (Get-Item -Path $sdkPattern -ErrorAction SilentlyContinue)) {
+                Write-Output 'Installing MSVC and Windows SDK from the local layout.'
+                $setup = Start-Process -FilePath (Join-Path $cppRoot 'vs_BuildTools.exe') -ArgumentList @(
+                    '--noWeb', '--wait', '--quiet', '--norestart', '--installPath', ('"' + $buildRoot + '"'),
+                    '--add', 'Microsoft.VisualStudio.Workload.VCTools',
+                    '--add', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+                    '--add', 'Microsoft.VisualStudio.Component.Windows11SDK.26100'
+                ) -Wait -PassThru
+                if ($setup.ExitCode -notin 0,3010) { throw "Build Tools installer exit $($setup.ExitCode)" }
+            }
+            $compiler = Get-Item -Path $compilerPattern | Sort-Object DirectoryName -Descending | Select-Object -First 1
+            $header = Get-Item -Path $sdkPattern | Sort-Object DirectoryName -Descending | Select-Object -First 1
+            if (-not $compiler -or -not $header) { throw 'C++ compiler or Windows SDK header missing.' }
+            $cppCompiler = $compiler.VersionInfo.FileVersion
+            $windowsSdk = $header.Directory.Parent.Name
+            $cppStatus = if ($setup -and $setup.ExitCode -eq 3010) { 'RESTART_REQUIRED' } else { 'INSTALLED' }
+        }
+
+        $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+        $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
+        $pythonVersion = & $pythonExe --version
+        if ($LASTEXITCODE -or $pythonVersion -ne 'Python 3.14.9') { throw 'Python version verification failed.' }
+        $nodeVersion = & $nodeExe --version
+        if ($LASTEXITCODE -or $nodeVersion -ne 'v24.23.0') { throw 'Node.js version verification failed.' }
+        $dotnetVersion = & $dotnetExe --list-sdks
+        if ($LASTEXITCODE -or $dotnetVersion -notmatch '^10\.0\.404 ') { throw '.NET SDK version verification failed.' }
+        $cmd = & "$env:SystemRoot\System32\cmd.exe" /d /c ver
+        if ($LASTEXITCODE) { throw 'CMD verification failed.' }
+        [pscustomobject]@{
+            Computer = $env:COMPUTERNAME
+            Cmd = ($cmd | Where-Object { $_ }).Trim()
+            WindowsPowerShell = $PSVersionTable.PSVersion.ToString()
+            Python = $pythonVersion
+            Node = $nodeVersion
+            Dotnet = $dotnetVersion
+            MSVC = $cppStatus
+            CompilerVersion = $cppCompiler
+            WindowsSdk = $windowsSdk
+        }
+    } | ForEach-Object {
+        if ($_ -is [string]) {
+            Add-Content -LiteralPath $logPath -Value ('{0:o} {1}' -f [DateTimeOffset]::Now, $_)
+        } else {
+            $_
+        }
+    }
+    if (@(Get-VMNetworkAdapter -VM $vm).Count -ne 0) { throw 'The Guest no longer has zero adapters.' }
+    $receipt = [ordered]@{
+        VmId = [string]$vm.Id
+        OrdinaryAdapterCount = 0
+        VerifiedAt = [DateTimeOffset]::Now.ToString('o')
+        Tools = $report
+    }
+    $receipt | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $MediaRoot 'guest-toolchain.json') -Encoding UTF8
+    Add-Content -LiteralPath $logPath -Value ('{0:o} Installed tools recorded.' -f [DateTimeOffset]::Now)
+    $report | Format-List
+} catch {
+    Add-Content -LiteralPath $logPath -Value ('{0:o} {1}' -f [DateTimeOffset]::Now, $_.Exception.Message)
+    throw
+} finally {
+    if ($session -and -not $GuestSession) { Remove-PSSession -Session $session -ErrorAction SilentlyContinue }
+    Remove-Variable credential -ErrorAction SilentlyContinue
+}

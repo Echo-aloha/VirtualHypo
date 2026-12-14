@@ -1,0 +1,206 @@
+# Only the observed post-CommitReset, pre-first-job stop. No VM start or recovery primitive.
+$priorA='@@VH_GUID_1@@'
+$priorPath="$kit\activate-resume-$priorA"
+$oldAdapter='@@VH_HEX_2@@'
+$oldDemand='@@VH_HEX_3@@'
+$oldList=$pins['docs/manifests/dr-02-disk-active.sha256']
+$workerId='@@VH_GUID_4@@'
+function SessionState([ValidateSet('live','held')]$mode){
+ $path="$resume\dr-session-state.mjs"
+ Need ((Digest $path) -ceq $pins['deploy/dr-session-state.mjs'] -and (Digest "$app\build\node.exe") -ceq $nodeHash) 'STATE_PIN'
+ $r=& "$app\build\node.exe" --no-warnings $path $mode
+ Need (!$LASTEXITCODE -and $r -is [string]) 'SESSION_DATABASE'
+ $state=$r|ConvertFrom-Json -AsHashtable
+ Need ($state.held -eq ($mode -ceq 'held') -and $state.seq -eq 417 -and $state.jobs -eq 38 -and !$state.retired) 'CHECKPOINT'
+ if($mode -ceq 'held'){$null=StableDb}
+ Record "CHECKPOINT $mode $r"
+ return $state
+}
+function RequireReceipt($name,$expected){
+ $p="$kit\$name"
+ Private $p
+ Need ((Digest $p) -ceq $expected) 'COMMIT_DRIFT'
+}
+function Committed {
+ RequireReceipt reset.open '@@VH_HEX_5@@'
+ RequireReceipt reset.bound '@@VH_HEX_6@@'
+ RequireReceipt reset.json '@@VH_HEX_7@@'
+ RequireReceipt reset.completed '@@VH_HEX_8@@'
+ RequireReceipt reset.started '@@VH_HEX_9@@'
+ RequireReceipt "CommitReset-$migrationId.once" (Digest "$kit\reset.started")
+ RequireReceipt running.json '@@VH_HEX_10@@'
+ RequireReceipt "activate-resume-$priorA\Activate.ticket" '@@VH_HEX_11@@'
+ RequireReceipt "activate-resume-$priorA\CommitReset.ticket" '@@VH_HEX_12@@'
+ RequireReceipt prior.json '@@VH_HEX_13@@'
+ RequireReceipt "bind-resume-$oldAttempt\bind\bind_ok.proof" '@@VH_HEX_14@@'
+ $t=Json "$priorPath\Activate.ticket"
+ $done=Json "$kit\reset.completed"
+ Need ($done.operationId -ceq $migrationId -and $t.operationId -ceq $migrationId -and $t.attemptId -ceq $priorA -and
+  $t.bound -and $done.image -ieq $t.image -and $done.resetFile -ieq (Digest "$kit\reset.json") -and
+  $done.approval -ceq (Digest "$priorPath\CommitReset.ticket") -and $t.policy -ceq $scope.policy) 'COMMITTED'
+ foreach($k in 'baseline','original','pair','binding','image','floorEpoch','trial'){$scope[$k]=$t[$k]}
+ $scope.resetFile=Lower "$kit\reset.json"
+ $scope.source=$t.image.ToUpperInvariant()
+ $scope.clean=$scope.booted=$true
+ foreach($p in $workDisk,"$kit\reset.child","$kit\reset.prior","$kit\reset-$migrationId","$kit\Finish-$migrationId.once",
+   "$kit\stop-2","$kit\session-1.json","$kit\session-2.json","$kit\adapter-1.log","$kit\adapter-2.log","$dest\disks\Finish-$migrationId.vhdx"){
+  Need (!(Test-Path -LiteralPath $p)) 'ADVANCED'
+ }
+ $orig="$dest\disks\original.vhdx"
+ Plain $orig
+ Need ([DrFile]::Id($orig) -ceq '@@VH_TRACE_15@@' -and !(Get-VHD $orig).Attached -and
+  (Digest $orig) -ceq $scope.original -and [DrFile]::Id($disk) -ceq '@@VH_TRACE_16@@' -and (Digest $disk) -ceq $scope.source) 'DISK_DRIFT'
+}
+function FreshStop {
+ Need ($resumeOp -cne $priorA -and !(Test-Path $resumeOnce) -and !(Test-Path $stop) -and !(Test-Path $proofReg)) 'SESSION_USED'
+ foreach($p in "$root\pending.json","$root\power.pending","$root\revoked","$linux\config\dev.pause","$linux\config\dev.revoked","$linux\config\armed.json"){Need (!(Test-Path $p)) 'PENDING'}
+ Need ((Lower $grantFile) -ceq $scope.policy) 'GRANT'
+ $w=Json "$root\writer-34.json"
+ Need ($w.pin.controllerInstanceId -ceq $workerId -and $w.pin.controllerEpoch -eq 34 -and !(Test-Path "$root\writer-35.json")) 'WRITER'
+ $s=FixedRegistration Linux
+ $win=FixedRegistration Windows
+ $workers=@(Get-CimInstance Win32_Process -Filter "ParentProcessId=39076 AND Name='node.exe'")
+ Need ($workers.Count -eq 1 -and $workers[0].ExecutablePath -ieq "$app\build\node.exe" -and
+  (Invoke-CimMethod -InputObject $workers[0] -MethodName GetOwnerSid).Sid -ceq $linuxSid -and
+  $w.identity.StartsWith("46652/$($workers[0].CreationDate.ToFileTimeUtc())/39076/")) 'WORKER_IDENTITY'
+ $task=Get-ScheduledTask -TaskName $taskName -TaskPath '\'
+ $api=New-Object -ComObject 'Schedule.Service';$api.Connect()
+ Need ($s.State -eq 'Running' -and $s.StartMode -eq 'Manual' -and $s.ProcessId -eq 39076 -and
+  $workers.Count -eq 1 -and $workers[0].ProcessId -eq 46652 -and $win.State -eq 'Stopped' -and $win.StartMode -eq 'Manual' -and
+  $task.State -eq 'Running' -and $api.GetFolder('\').GetTask($taskName).GetInstances(0).Count -eq 1) 'PROCESS_DRIFT'
+ $null=OffDrive $disk
+}
+function Quiesce {
+ FreshStop
+ $null=SessionState live
+ FreshStop
+ SaveText $resumeOnce $resumeOp
+ SaveText $stop $scope.op
+ Mode Linux disabled
+ $s=FixedRegistration Linux
+ Need ($s.State -eq 'Running' -and $s.ProcessId -eq 39076) 'SCM_CHANGED'
+ $null=& $sc stop $s.Name
+ Need (!$LASTEXITCODE) 'SCM_STOP'
+ $end=(NowMs)+60000
+ do{
+  Start-Sleep -Milliseconds 500
+  Need ((NowMs) -lt $end) 'DRAIN_TIMEOUT'
+ }while((FixedRegistration Linux).State -ne 'Stopped' -or (Get-ScheduledTask -TaskName $taskName -TaskPath '\').State -ne 'Ready')
+ $null=Disable-ScheduledTask -TaskName $taskName -TaskPath '\'
+ Idle $true
+ $null=OffDrive $disk
+ # File timestamps may not advance while the worker keeps its log open.
+ $log="$linux\logs\$workerId.jsonl"
+ if(Test-Path -LiteralPath $log){
+  Plain $log
+  $events=@(Get-Content -LiteralPath $log | ForEach-Object {$_|ConvertFrom-Json -AsHashtable -DateKind String})
+  $blocked=@($events|Where-Object event -eq DEV_BLOCKED)
+  Record "PRIOR_WORKER id=$workerId log=$(Digest $log) blocked=$($blocked.Count)"
+  foreach($e in $blocked){if($e.code -cmatch '^[A-Z_]{2,48}$'){Record "PRIOR_BLOCK at=$([long]$e.at) code=$($e.code)"}}
+  Need (!($events.event -cmatch '^(DEV_READY|SESSION_OPEN|WITNESS|CLEAN|LOCAL)$')) 'UNEXPECTED_SESSION'
+ }else{Record "PRIOR_WORKER id=$workerId log=MISSING"}
+ $script:dbPins=DbPins
+ $state=SessionState held
+ foreach($k in 'epoch','history','high','retired'){$scope[$k]=$state[$k]}
+ Record 'QUIET writer=34 checkpoint=33 queue=0 slot=0'
+}
+function InstallSession {
+ Idle $true
+ $null=OffDrive $disk
+ $null=StableDb
+ $active="$root\active.sha256"
+ $marker="$root\tools.adapter.sha256"
+ $next=$utf.GetString((Frozen 'docs/manifests/dr-session-active.sha256'))
+ $map=[IO.File]::ReadAllText($active)
+ Need ($map.Replace("$oldDemand  Controller/src/dev-demand.mjs","$($pins['src/dev-demand.mjs'])  Controller/src/dev-demand.mjs") -ceq $next) 'MAP_SCOPE'
+ $items=@(
+  ,@("$app\src\dev-demand.mjs",$oldDemand,'src/dev-demand.mjs')
+  ,@("$tools\dev-adapter.ps1",$oldAdapter,'deploy/dev-adapter.ps1')
+  ,@($marker,(Hash $utf.GetBytes($oldAdapter)),'marker')
+  ,@($active,$oldList,'docs/manifests/dr-session-active.sha256')
+ )
+ for($i=0;$i -lt $items.Count;$i++){
+  $p,$old,$n=$items[$i]
+  Plain $p
+  Need ((Digest $p) -ceq $old) 'INSTALL_DRIFT'
+  SaveBytes "$resume\before-$i" ([IO.File]::ReadAllBytes($p))
+  if($n -eq 'marker'){SaveBytes "$resume\next-$i" $utf.GetBytes($scope.adapter)}else{SaveBytes "$resume\next-$i" (Frozen $n)}
+  Need ((Digest "$resume\before-$i") -ceq $old) 'BACKUP'
+ }
+ for($i=0;$i -lt $items.Count;$i++){
+  $p,$old,$n=$items[$i]
+  $expected=if($n -eq 'marker'){Hash $utf.GetBytes($scope.adapter)}else{$pins[$n]}
+  $acl=(Get-Acl $p).Sddl
+  Need ((Digest $p) -ceq $old -and (Digest "$resume\next-$i") -ceq $expected) 'SWAP'
+  [IO.File]::WriteAllBytes($p,[IO.File]::ReadAllBytes("$resume\next-$i"))
+  Need ((Digest $p) -ceq $expected -and (Get-Acl $p).Sddl -ceq $acl) 'READBACK'
+ }
+ MapCheck $true
+ $null=StableDb
+ Record 'INSTALLED demand adapter marker active'
+}
+function SharedTail($p){
+ Plain $p
+ $s=[IO.File]::Open($p,'Open','Read','ReadWrite,Delete')
+ try{
+  $null=$s.Seek([math]::Max(0L,$s.Length-262144),'Begin')
+  $r=[IO.StreamReader]::new($s)
+  try{($r.ReadToEnd() -split '\r?\n')|Select-Object -Last 75}finally{$r.Dispose()}
+ }finally{$s.Dispose()}
+}
+function SessionDiagnostics {
+ Record "OBS vm=$((Specific).State) scm=$((FixedRegistration Linux).State) adapter=$((Get-ScheduledTask -TaskName $taskName -TaskPath '\').State) held=$(Test-Path $stop)"
+ foreach($line in (SharedTail "$root\adapter.log")){
+  if($line -cmatch '^\S+ (DISK_READY_BEGIN|DISK_READY|DENY|ADAPTER_EXIT|ONLINE|WRITER|START|DRAIN|INTENT|ACCEPTED|LAUNCH|CLEAN|IDLE_EXIT) [a-zA-Z0-9_./:= -]{1,400}$'){
+   Record "ADAPTER $line"
+  }
+ }
+ foreach($n in 34,35,36){
+  if(!(Test-Path "$root\writer-$n.json")){continue}
+  $id=(Json "$root\writer-$n.json").pin.controllerInstanceId
+  Need ($id -cmatch '^[a-f0-9-]{36}$') 'WRITER_ID'
+  foreach($line in (SharedTail "$linux\logs\$id.jsonl")){
+   if(!$line){continue}
+   try{$e=$line|ConvertFrom-Json -AsHashtable -DateKind String}catch{continue}
+   $safe=[ordered]@{}
+   foreach($k in 'at','event','epoch','phase','power','reason','code','op','jobId','attemptId','requestId','stage','action'){
+    if([string]$e[$k] -cmatch '^[a-zA-Z0-9_.:-]{1,64}$'){$safe[$k]=$e[$k]}
+   }
+   Record "CONTROLLER $n $($safe|ConvertTo-Json -Compress)"
+  }
+ }
+}
+function ContinueSession {
+ Quiesce
+ OwnVm
+ try{
+  CheckRunningDisk $drPin
+  Committed
+  InstallSession
+ }finally{
+  if($script:parentRead){$script:parentRead.Dispose();$script:parentRead=$null}
+  $lease.Dispose()
+ }
+ $scope.proof=$scope.resetFile
+ ReleaseDemand
+ Normal 1
+ Normal 2
+ Hold
+ OwnVm
+ try{CloseTraversal Finish $disk}finally{$lease.Dispose()}
+ Step Finish
+ ReleaseDemand
+ FinalCheck
+}
+Record "BEGIN Resume op=$migrationId attempt=$resumeOp manifest=$Manifest"
+Protection
+Private $root
+Private $priorPath
+foreach($p in $top,$dest,"$dest\disks","$dest\recovery",$vault,$disk){Plain $p}
+foreach($role in $roles){ServicePermission $role}
+TaskPermission
+Budget
+FreshStop
+MapCheck $false
+Committed
+ContinueSession

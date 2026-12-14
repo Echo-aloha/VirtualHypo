@@ -1,0 +1,176 @@
+"""Initialize one approved child from the sealed parent, without an old Guest source."""
+import os
+import json
+import re
+import sqlite3
+import stat
+import sys
+import time
+import uuid
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from dr_offline import CONF, DB, DST, SID, STATE, UNITS, VM, image, need, raw, read, run, session_units, sha, volume
+
+OLD_DEPLOYMENT = '@@VH_GUID_1@@'
+NODE = '@@VH_GUID_2@@'
+TASK = '0000c301-facb-11e6-bd58-64006a7986d3'
+MAINT = '0000c302-facb-11e6-bd58-64006a7986d3'
+AUDIT = '@@VH_HEX_3@@'
+
+
+def fresh(t):
+    now = time.time_ns() // 1000000
+    need(type(t['expires']) is int and 0 < t['expires'] - now <= 3600000, 'DOMAIN_EXPIRED')
+
+
+def idof(value):
+    return str(uuid.UUID(value)) == value
+
+
+def initialize(root, kit, t):
+    fresh(t)
+    d, w = t['next'], t['writer']
+    need(t['action']=='RegisterDomain' and t['vmId']==VM and t['dbId']==DB and
+         all(idof(v) for v in (t['operationId'],d['storeId'],d['deploymentId'],d['policyId'],d['permitId'],w['controllerInstanceId'])) and
+         d['storeId']!=SID and d['deploymentId']!=OLD_DEPLOYMENT and d['revision']>2 and
+         type(d['high']) is int and 0<d['high']<2**53 and type(w['controllerEpoch']) is int and
+         18<w['controllerEpoch']<2**53 and t['intentDigest'].isalnum() and len(t['intentDigest'])==64, 'DOMAIN_TICKET')
+    keys = {n:read(kit/'new-keys'/n) for n in ('task','maintenance')}
+    need(len(set(keys.values()))==2 and all(len(b)==32 and any(b) and sha(b)==d[n+'Key'] and
+         sha(b) not in t['retiredKeys'] for n,b in keys.items()),'DOMAIN_KEYS')
+    tools=read(kit/'dev-tools.json')
+    admin=read(kit/'@@VH_SERVICE_ACCOUNT_4@@-password.hash')
+    need(sha(admin)==d['adminHash'] and len(admin)<=256 and
+         re.fullmatch(rb'\$y\$[./A-Za-z0-9]+\$[./A-Za-z0-9]+\$[./A-Za-z0-9]+',admin),'DOMAIN_ADMIN_CREDENTIAL')
+    policy=json.loads(tools)
+    need(sha(tools)==d['tools'] and policy['vmId']==VM and policy['deploymentId']==d['deploymentId'] and
+         policy['permit']==d['permitId'] and policy['revision']==d['revision'],'DOMAIN_TOOLS')
+    image(root,t['pins'])
+    session_units(root,t['pins'])
+    unit_root=root/'etc/systemd/system'
+    for name in UNITS:
+        f=unit_root/(name+'.service')
+        source=f.with_suffix('.service.dr-disabled')
+        if f.is_symlink():
+            need(os.readlink(f)=='/dev/null','DOMAIN_UNIT')
+        else:
+            need(not source.exists(),'DOMAIN_UNIT')
+            source=f
+        need(sha(read(source))==t['pins'][name+'.service'],'DOMAIN_UNIT')
+    state=root/STATE
+    need(state.resolve()==state and state.is_dir() and not any(p.name not in {'session.head','writer.json'} for p in state.iterdir()),'DOMAIN_STATE')
+
+    def directory(relative, mode, gid=0):
+        p=root/relative
+        fresh(t)
+        if not p.exists():
+            p.mkdir(mode=mode)
+            os.chown(p,0,gid)
+            p.chmod(mode)
+        s=p.lstat()
+        need(p.resolve()==p and stat.S_ISDIR(s.st_mode) and (s.st_uid,s.st_gid,stat.S_IMODE(s.st_mode))==(0,gid,mode),'DOMAIN_DIRECTORY')
+        return p
+
+    def put(relative,data,mode=0o600,gid=0,replace=None):
+        p=root/relative
+        need(p.parent.resolve()==p.parent,'DOMAIN_PATH')
+        if os.path.lexists(p):
+            b=read(p)
+            if b==data:
+                s=p.stat()
+                need((s.st_gid,stat.S_IMODE(s.st_mode))==(gid,mode),'DOMAIN_MODE')
+                return
+            need(replace is not None and sha(b)==replace,'DOMAIN_CONFLICT')
+        fresh(t)
+        tmp=p.with_name('.'+p.name+'-'+t['operationId'])
+        if not os.path.lexists(tmp):
+            with os.fdopen(os.open(tmp,os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW|os.O_WRONLY,mode),'wb') as out:
+                os.fchown(out.fileno(),0,gid)
+                os.fchmod(out.fileno(),mode)
+                out.write(data)
+                out.flush()
+                os.fsync(out.fileno())
+        need(read(tmp)==data and tmp.stat().st_gid==gid and stat.S_IMODE(tmp.stat().st_mode)==mode,'DOMAIN_PARTIAL')
+        fresh(t)
+        tmp.replace(p)
+        fd=os.open(p.parent,os.O_DIRECTORY|os.O_RDONLY)
+        try: os.fsync(fd)
+        finally: os.close(fd)
+
+    def lock_accounts(name):
+        rows=read(root/'etc'/name).decode().splitlines()
+        need(all(len(row.split(':'))==(7 if name=='passwd' else 4) for row in rows),'DOMAIN_ACCOUNTS')
+        need(rows,'DOMAIN_ACCOUNTS')
+        return ''.join(
+            (row.split(':')[0]+':'+(admin.decode('ascii') if row.startswith('@@VH_SERVICE_ACCOUNT_5@@:') else '!')+':0:0:99999:7:::\n'
+             if name=='passwd' else row.split(':')[0]+':!::'+row.split(':')[3]+'\n')
+            for row in rows).encode()
+
+    directory(CONF,0o750,38101)
+    directory('etc/vh3-maint',0o700)
+    directory('etc/vh3-maint-policy',0o755)
+    pin=dict(vmId=VM,nodeId=NODE,deploymentId=d['deploymentId'],serviceId=TASK,configGeneration=2,**w)
+    # The commissioning pin is strictly older than the reserved writer and the first SCM writer.
+    commissioning=dict(pin,controllerInstanceId=t['operationId'],controllerEpoch=w['controllerEpoch']-1)
+    chain=sha(raw(dict(version=1,kind='NEW_GUEST_DOMAIN',operationId=t['operationId'],registration=t['intentDigest'],
+                       storeId=d['storeId'],deploymentId=d['deploymentId'],floor=d['high'])))
+    put('etc/shadow',lock_accounts('passwd'))
+    put('etc/gshadow',lock_accounts('group'))
+    put(CONF+'/binding.json',raw(commissioning),0o640,38101)
+    put(CONF+'/store.id',d['storeId'].encode())
+    put(CONF+'/channel.key',keys['task'])
+    put(CONF+'/dev-permit.json',raw(dict(type='PERMANENT',scope='linux-dev',id=d['permitId'],revision=d['revision'],sha256=d['permitHash'])))
+    put(CONF+'/task-admission.json',raw(dict(version=2,policyId=d['policyId'],deploymentId=d['deploymentId'],storeId=d['storeId'],scopes={})))
+    put(CONF+'/tools.json',tools)
+    put(STATE+'/session.head',raw([d['storeId'],d['high'],chain,None]))
+    put(STATE+'/writer.json',raw(pin))
+    put('etc/vh3-maint/channel.key',keys['maintenance'])
+    put('etc/vh3-maint-policy/domain.json',raw(dict(vmId=VM,nodeId=NODE,deploymentId=d['deploymentId'],serviceId=MAINT)),0o644)
+    maint=read(kit/'maint_status.py')
+    need(sha(maint)==t['pins']['next-maint_status.py'],'DOMAIN_MAINTENANCE')
+    put('usr/local/lib/vh3-maint/maint_status.py',maint,0o644,replace=t['pins']['old-maint_status.py'])
+    admin_tool=read(kit/'permit_admin.py')
+    need(sha(admin_tool)==t['pins']['next-permit_admin.py'],'DOMAIN_MAINT_ADMIN')
+    put('usr/local/lib/vh3-maint/domain-permit-admin.py',admin_tool,0o644)
+    schema=read(root/'usr/local/lib/vh3-maint/maint-audit.sql')
+    need(sha(schema)==AUDIT,'DOMAIN_AUDIT')
+    directory('var/lib/private',0o700)
+    audit=directory('var/lib/private/vh3-maint-audit',0o700)/'decisions.sqlite'
+    # Serialize an empty verified database; systemd StateDirectory transfers ownership to its DynamicUser.
+    with sqlite3.connect(':memory:') as conn:
+        conn.executescript(schema.decode('ascii'))
+        need(conn.execute('PRAGMA integrity_check').fetchall()==[('ok',)],'DOMAIN_AUDIT')
+        audit_bytes=conn.serialize()
+    conn.close()
+    put(audit.relative_to(root).as_posix(),audit_bytes)
+    account=[row.split(':') for row in read(root/'etc/passwd').decode().splitlines() if row.startswith('@@VH_SERVICE_ACCOUNT_6@@:')]
+    need(len(account)==1 and account[0][5]=='@@VH_PROFILE_7@@','DOMAIN_ACCOUNT')
+    home=root/'home/@@VH_SERVICE_ACCOUNT_8@@'
+    if not home.exists():
+        fresh(t)
+        home.mkdir(mode=0o700)
+        os.chown(home,int(account[0][2]),int(account[0][3]))
+    need(home.resolve()==home and home.is_dir() and not any(home.iterdir()) and home.stat().st_uid==int(account[0][2]),'DOMAIN_HOME')
+    for name in UNITS:
+        f=unit_root/(name+'.service')
+        if f.is_symlink():
+            fresh(t)
+            f.with_suffix('.service.dr-disabled').replace(f)
+    os.sync()
+    return dict(operationId=t['operationId'],planDigest=t['intentDigest'],storeId=d['storeId'],chain=chain,high=d['high'])
+
+
+if __name__=='__main__':
+    os.umask(0o077)
+    approved,=sys.argv[1:]
+    kit=Path('/mnt/dr-kit')
+    need(os.geteuid()==0 and run('systemd-detect-virt')=='microsoft' and sorted(os.listdir('/sys/class/net'))==['lo'] and
+         kit.is_mount() and 'ro' in run('findmnt','-no','OPTIONS','-M',kit).split(','),'DOMAIN_MEDIA')
+    raw_ticket=read(kit/'registration.json')
+    t=json.loads(raw_ticket)
+    need(sha(raw_ticket)==approved and sha(read(Path(__file__).resolve()))==t['program'] and
+         sha(read(kit/'dr_offline.py'))==t['helper'] and t['destination'] in ('/dev/sdb1','/dev/sdc1'),'DOMAIN_APPROVAL')
+    volume(DST,True)
+    need(run('findmnt','-no','SOURCE','-M',DST)==t['destination'],'DOMAIN_DESTINATION')
+    print(raw(initialize(DST,kit,t)).decode(),flush=True)

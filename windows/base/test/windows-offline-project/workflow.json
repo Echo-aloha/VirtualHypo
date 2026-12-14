@@ -1,0 +1,29 @@
+{
+  "timeoutSeconds": 90,
+  "steps": [
+    {
+      "name": "build-one",
+      "tool": "cl",
+      "args": ["/nologo", "/EHsc", "/MT", "/W4", "/WX", "/Fe:first.exe", "/Fo:first.obj", "native/sum.cpp"]
+    },
+    {
+      "name": "test-one",
+      "tool": "workspace",
+      "executable": "first.exe",
+      "args": ["data/sample.bin"],
+      "stdoutEquals": "601"
+    },
+    {
+      "name": "build-two",
+      "tool": "cl",
+      "args": ["/nologo", "/EHsc", "/MT", "/W4", "/WX", "/Fe:second.exe", "/Fo:second.obj", "native/sum.cpp"]
+    },
+    {
+      "name": "test-two",
+      "tool": "workspace",
+      "executable": "second.exe",
+      "args": ["data/sample.bin"],
+      "stdoutEquals": "601"
+    }
+  ]
+}

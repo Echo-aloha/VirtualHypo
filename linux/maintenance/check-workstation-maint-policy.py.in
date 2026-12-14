@@ -1,0 +1,33 @@
+"""Exercises the exact signed maintenance policy using isolated sample inputs."""
+import importlib.util
+import json
+from pathlib import Path
+from uuid import uuid4
+
+source = Path(__file__).with_name("maint_permit.py")
+spec = importlib.util.spec_from_file_location("vh_maint_fixture", source)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+
+boot, permit, request = (str(uuid4()) for _ in range(3))
+target = {"vmId": str(uuid4()), "nodeId": str(uuid4()),
+          "deploymentId": str(uuid4()), "serviceId": "0000c352-facb-11e6-bd58-64006a7986d3"}
+now = 1_000_000
+policy = {"protocol": module.PROTOCOL, "target": target, "expectedBoot": boot,
+          "permitId": permit, "requestId": request, "op": "verifyInstallation",
+          "principal": module.PRINCIPAL, "issued": now - 1000, "expires": now + 10_000}
+query = {name: policy[name] for name in module.FIELDS} | {"deadlineUtc": now + 6000}
+conditions = {
+    "authorized": (query, policy, False, False, "ALLOW"),
+    "consumed": (query, policy, False, True, "CONSUMED"),
+    "revoked": (query, policy, True, False, "REVOKED"),
+    "expired": (query, policy | {"expires": now - 1}, False, False, "WINDOW"),
+    "otherDomain": (query | {"target": target | {"deploymentId": str(uuid4())}}, policy, False, False, "TARGET"),
+    "oldBoot": (query | {"expectedBoot": str(uuid4())}, policy, False, False, "TARGET"),
+    "expiredRequest": (query | {"deadlineUtc": now - 1}, policy, False, False, "DEADLINE"),
+}
+for case, (attempt, grant, revoked, consumed, expected) in conditions.items():
+    verdict = module.decision(attempt, grant, target, boot, now, revoked, consumed)
+    if verdict != expected:
+        raise RuntimeError(f"{case}: {verdict} != {expected}")
+print(json.dumps({"mode": "WSL_TEST", "cases": list(conditions), "decision": "PASS"}))

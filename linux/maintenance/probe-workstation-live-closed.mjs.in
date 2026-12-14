@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import {readFileSync,writeFileSync,renameSync} from 'node:fs';
+import {setTimeout as wait} from 'node:timers/promises';
+import path from 'node:path';
+
+const home=import.meta.dirname;
+const vmId='@@VH_GUID_1@@';
+const permit='@@VH_GUID_2@@';
+const domain='@@VH_GUID_3@@';
+process.env.VH3_SCOPE='linux-dev';
+const {runningLinuxStatus}=await import('file:///@@VH_PROGRAM_ROOT_4@@/VirtualHypoV3-Dev/A1/Controller/src/access.mjs');
+const record=leaf=>JSON.parse(readFileSync(path.join(home,leaf),'utf8'));
+let changed=record('WORKSTATION-C1-REBIND.json');
+try {
+  const machine=record('WORKSTATION-GUEST-BINDING-REBIND.json');
+  if(machine.status==='GUEST_BINDING_INSTALLED_CLOSED')changed=machine;
+}catch(error){if(error.code!=='ENOENT')throw error;}
+assert(changed.vmId===vmId && !changed.dispatchable && changed.detail?.businessLaunched===false &&
+  ['C1_BINDING_INSTALLED_CLOSED','C1_CLOSED_OBSERVED','GUEST_BINDING_INSTALLED_CLOSED'].includes(changed.status),'CLOSED_PATCH_REQUIRED');
+const expectedRelease=changed.detail.release.toLowerCase();
+const stop=Date.now()+180000;
+const uuid=s=>typeof s==='string'&&/^[0-9a-f-]{36}$/.test(s)&&!/^[0-]+$/.test(s);
+let last;
+while(Date.now()<stop) {
+  try {
+    last=await runningLinuxStatus();
+    if(last.identity==='OS_PIPE' && last.scope==='linux-dev' && last.platform==='linux' &&
+      last.dispatchable===false && last.acceptsDevelopmentJobs===false && last.grantState==='PAUSED' &&
+      last.grantType==='PERMANENT' && last.grantRevision===2 && last.currentBlock==='ADMIN_PAUSED' &&
+      last.controllerPhase==='CONTROL_READY' && last.observedPower==='RUNNING' && last.queue===0 &&
+      last.occupied===false && last.domain?.release===expectedRelease && last.domain.storeId===domain &&
+      last.domain.permitId===permit && Number.isSafeInteger(last.epoch)&&last.epoch>@@VH_HISTORIC_5@@ && uuid(last.instanceId) &&
+      uuid(last.transport?.guestBoot) && uuid(last.transport?.guestAgent) && !last.transport?.blocked){
+      const tmp=path.join(home,'r1-closed-'+process.pid+'.tmp');
+      writeFileSync(tmp,JSON.stringify(last,null,2),{flag:'wx',flush:true});
+      renameSync(tmp,path.join(home,'WORKSTATION-R1-CLOSED-PROOF.json'));
+      console.log(JSON.stringify({result:'CLOSED_AUTHENTICATED',state:last.state,epoch:last.epoch,
+        boot:last.transport.guestBoot,dispatchable:false}));
+      process.exit(0);
+    }
+    if(last.transport?.blocked && last.transport.blocked!=='ADMIN_PAUSED')break;
+  }catch(error){last={code:error.code??error.name};}
+  await wait(2500);
+}
+const failure={result:'CLOSED_AUTHENTICATION_UNCONFIRMED',last,dispatchable:false};
+const temp=path.join(home,'r1-blocked-'+process.pid+'.tmp');
+writeFileSync(temp,JSON.stringify(failure,null,2),{flag:'wx',flush:true});
+renameSync(temp,path.join(home,'WORKSTATION-R1-CLOSED-BLOCKED.json'));
+console.error(JSON.stringify(failure));
+process.exitCode=1;

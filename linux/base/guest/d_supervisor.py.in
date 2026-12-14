@@ -1,0 +1,339 @@
+"""Single-node ledger and fixed-operation service. No VM endpoint or command API."""
+import os
+import hashlib
+import sys
+sys.path.insert(0,'/usr/local/lib/vh3d')
+import re
+import grp
+import pwd
+import shutil
+import socket
+import struct
+import threading
+import traceback
+from d_model import (AGENT,TASK,ROOT,CONF,SOCK,WORK,OPS,KEYS,POLICY,open_session,SESSION,Refusal,
+                     Path,json,time,uid,valid,need,shape,encode,digest,now,snapshot,durable,protected)
+import c1_probe as wire
+import d_runner as runner
+
+PIN = wire.decode((CONF/'binding.json').read_bytes())
+BOOT = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+LOCK = threading.RLock()
+STOP = threading.Event()
+INSTANCE = (CONF/'store.id').read_text()
+WRITER = ROOT/'writer.json'
+OWNER = ('controllerEpoch','controllerInstanceId')
+FIXED = {k:v for k,v in PIN.items() if k not in OWNER}
+
+def writer(current, op):
+    # Only the authenticated, rotated E1 channel can reach this path. LOCK spans grant and effects.
+    protected(WRITER)
+    latest = wire.decode(WRITER.read_bytes())
+    wire.validate_binding(latest)
+    grant = {k:current[k] for k in PIN}
+    wire.validate_binding(grant)
+    need(all(encode(grant[k]) == encode(latest[k]) == encode(v) for k,v in FIXED.items()) and
+         grant['controllerEpoch'] > PIN['controllerEpoch'] and
+         grant['controllerInstanceId'] != PIN['controllerInstanceId'],'STALE_GRANT')
+    if grant != latest:
+        need(op == 'hello' and grant['controllerEpoch'] > latest['controllerEpoch'] and
+             grant['controllerInstanceId'] != latest['controllerInstanceId'],'STALE_GRANT')
+        durable(WRITER,encode(grant))
+        need(WRITER.read_bytes() == encode(grant),'GRANT_IO')
+    return grant
+
+def task_account():
+    u = pwd.getpwnam('vh3task')
+    g = grp.getgrnam('vh3task')
+    need(u.pw_uid == u.pw_gid == g.gr_gid == TASK and u.pw_shell == '/usr/sbin/nologin' and
+         set(os.getgrouplist('vh3task',TASK)) == {TASK}, 'ACCOUNT')
+
+class Service:
+    def __init__(self):
+        from task_authorization import startup_policy
+        self.store = open_session(PIN,INSTANCE,BOOT)
+        self.policy_digest = startup_policy()
+        self.running = None
+        self.residue_cursor = ''
+        self.fenced = bool(self.store.unresolved() or not runner.zero() or any(WORK.iterdir()))
+
+    def work(self,b,spec,raw):
+        a = b['attemptId']
+        def log(kind,body):
+            with LOCK:
+                self.store.add(a,kind,body)
+        try:
+            runner.run(b,spec,raw,log,STOP)
+        except BaseException as exc:
+            with LOCK:
+                self.fenced = True
+                frames = traceback.extract_tb(exc.__traceback__)
+                log('fault',dict(code=str(exc) if isinstance(exc,Refusal) else type(exc).__name__,
+                                 line=frames[-1].lineno,at=now()))
+        finally:
+            with LOCK:
+                self.running = None
+
+    def respond(self, q):
+        # Called under LOCK. Error metadata is diagnostic, never proof of non-execution.
+        self.stage = 'LEDGER'
+        try:
+            return self.call(q)
+        except Refusal as exc:
+            kind,code = 'REFUSED',str(exc)
+            if code in ('STORE','STORE_CHANGED','HIGH_WATER','CHAIN','ACL'):
+                self.fenced = True
+                kind = 'LEDGER_ERROR'
+        except (KeyError,TypeError,ValueError,UnicodeError):
+            kind,code = 'REFUSED','INVALID'
+            if self.stage not in ('BINDING','ADMISSION'):
+                self.fenced = True
+                kind = 'INTERNAL'
+        except Exception:
+            self.fenced = True
+            kind,code = 'INTERNAL','GUEST_EXCEPTION'
+        if not re.fullmatch('[A-Z][A-Z0-9_]{0,47}',code):
+            kind,code = 'INTERNAL','GUEST_EXCEPTION'
+        error = dict(status='ERROR',kind=kind,code=code,stage=self.stage,
+                     effects='UNKNOWN',requestDigest=digest(q['payload']),ledger='UNAVAILABLE')
+        try:
+            self.store.verify()
+        except Exception:
+            self.fenced = True
+        else:
+            error.update(ledger='AVAILABLE',storeId=INSTANCE,highWater=self.store.seq)
+        return error
+
+    def reclaim(self, attempt=None):
+        # Under the same lock as run/finalize. Never alter the receipt or retry cleanup.
+        try:
+            if (self.running or self.fenced or self.store.unresolved() or
+                os.path.lexists(CONF/'er-maintenance.json') or os.path.lexists(CONF/'er2.json') or
+                not runner.root_ok() or not runner.zero() or any(WORK.iterdir())):
+                return
+            from project_store import opened, next_residue, reclaim_attempt
+            with opened() as db:
+                if attempt is None:
+                    self.residue_cursor, attempt = next_residue(db,self.store,self.residue_cursor)
+                reclaim_attempt(db,self.store,attempt)
+        except Exception as exc:
+            print('PROJECT_RETAIN',type(exc).__name__,file=sys.stderr,flush=True)
+
+    def call(self, q):
+        op,p,current = q['op'],q['payload'],q['binding']
+        s = self.store
+        s.verify()
+        self.stage = 'BINDING'
+        need(q['deadlineUtc'] > now(),'DEADLINE')
+        need(current['bootId'] == BOOT,'SESSION')
+        maintenance = os.path.lexists(CONF/'er-maintenance.json')
+        retired = os.path.lexists(CONF/'er2.json')
+        if maintenance:
+            need(op not in ('run','cancel','ackArtifacts','finalize'), 'MAINTENANCE_ACTIVE')
+        if retired:
+            need(op not in ('run','cancel','ackArtifacts','finalize','maintenanceAck','maintenanceFinalize'),
+                 'ER2_CLOSED')
+        self.stage = 'AUTHORITY'
+        grant = writer(current,op)
+        self.stage = 'BINDING'
+        base = dict(storeId=INSTANCE,highWater=s.seq)
+        if op in wire.OPS:
+            shape(p,())
+            from project_store import storage, opened, reap_inputs
+            idle=not (maintenance or retired or self.running or self.fenced or s.unresolved()) and runner.root_ok() and runner.zero() and not any(WORK.iterdir())
+            if op=='hello' and idle:
+                from d_checks import check_launch
+                try:
+                    check_launch()
+                except Exception as exc:
+                    print('LAUNCH_PREFLIGHT',type(exc).__name__,str(exc)[:96],flush=True)
+                    raise Refusal('LAUNCH_PREFLIGHT') from exc
+            if op=='health' and idle:
+                with opened() as db:
+                    reap_inputs(db,s,now())
+                self.reclaim()
+            return dict(**base,status='ONLINE',writerConfirmed=True,active=s.unresolved(),
+                        fenced=self.fenced or maintenance or retired,
+                        zero=runner.zero(),workEmpty=not any(WORK.iterdir()),
+                        cgroupV2=(runner.CG/'cgroup.events').exists(),runner=TASK,
+                        freeBytes=shutil.disk_usage(ROOT).free,
+                        selftest=dict(json.loads((ROOT/'checks.json').read_bytes()),storage=dict(storage(),sessionRows=s.seq-s._floor,sessionBoot=BOOT)))
+        need(op in OPS, 'UNSUPPORTED')
+        if op in ('projectV2','run'):
+            self.stage = 'ADMISSION'
+            anchor = CONF/'dev-permit.json'
+            protected(anchor)
+            ref = p['development']
+            shape(ref,['type','scope','id','revision','sha256'])
+            need(encode(ref) == encode(wire.decode(anchor.read_bytes())) and ref['type'] == 'PERMANENT'
+                 and ref['scope'] == 'linux-dev' and valid(ref['id']) and type(ref['revision']) is int
+                 and 2 <= ref['revision'] <= 9007199254740991 and re.fullmatch('[0-9a-f]{64}',ref['sha256'])
+                 and grant['controllerEpoch'] > 18 and not os.path.lexists(CONF/'dev.revoked')
+                 and not os.path.lexists(CONF/'dev.pause'), 'DEV_SCOPE')
+        if op == 'projectV2':
+            begin=time.monotonic_ns()
+            from project_store import receive,download
+            need(not maintenance and not retired and not self.fenced and not self.running and
+                 runner.root_ok() and runner.zero() and wire.network()['offline'],'TRANSFER_FENCED')
+            if p['action']=='get':
+                meta = download(p,s,current)
+            else:
+                need(not s.unresolved() and not any(WORK.iterdir()),'BUSY')
+                need(not s.seen(p['binding']['jobId']),'JOB_REUSE')
+                from task_authorization import project_policy
+                project_policy(self.policy_digest,p['binding']['requestDigest'])
+                meta = receive(p,current,s)
+            meta['storeUs']=(time.monotonic_ns()-begin)//1000
+            return dict(**base,status='TRANSFER',targetBinding=p['binding'],meta=meta)
+        fields = {'run':['input','development'],'cancel':['cancelOpId'],'queryCleanupReceipt':['cleanupOpId'],
+                  'ackArtifacts':['cleanupOpId','manifestDigest','resultDigest'],
+                  'finalize':['cleanupOpId','manifestDigest','resultDigest']}
+        if op in ('maintenanceInspect','maintenanceAck','maintenanceFinalize'):
+            fields[op] = ['maintenanceId'] + ([] if op == 'maintenanceInspect' else fields['finalize'])
+        if op in ('er2Inspect','er2Retire','er2Read'):
+            fields[op] = ['maintenanceId','captureDigest']
+        shape(p,['binding',*fields.get(op,[])])
+        b = p['binding']
+        shape(b,KEYS)
+        a = b['attemptId']
+        need(all(valid(b[k]) for k in ('attemptId','jobId','leaseId','agentInstanceId','bootId'))
+             and all(encode(b[k]) == encode(v) for k,v in {**POLICY,**FIXED}.items() if k in KEYS),
+             'BINDING_MISMATCH')
+        self.stage = 'LOOKUP'
+        row = s.record(a)
+        def reply(status,**kw):
+            return dict(storeId=INSTANCE,highWater=s.seq,status=status,targetBinding=b,**kw)
+        if row:
+            need(encode(row['intent']['binding']) == encode(b),'ATTEMPT_CONFLICT')
+        if op in ('maintenanceInspect','maintenanceAck','maintenanceFinalize'):
+            need(os.path.lexists(CONF/'er-maintenance.json'),'NO_MAINTENANCE_PERMIT')
+            from er_maintenance import handle
+            return handle(self,q,grant,row,INSTANCE)
+        if op in ('er2Inspect','er2Retire','er2Read'):
+            from er2_recovery import reconcile
+            return reconcile(self,q,grant,row,writer)
+        if op == 'run':
+            need(all(encode(b[k]) == encode(grant[k]) for k in OWNER),'STALE_GRANT')
+            self.stage = 'ADMISSION'
+            if p['input']['request'].get('version') == 2:
+                if p['input']['request'].get('language'):
+                    cap = CONF/'tools.json'
+                    protected(cap)
+                    need(hashlib.sha256(cap.read_bytes()).hexdigest()=='@@VH_HEX_1@@','TOOL_POLICY')
+                from project_store import Sealed
+                spec,raw = p['input']['request'],Sealed(p['input'],b,current,ref)
+            else:
+                spec,raw = snapshot(p['input'],b)
+            if row:
+                return reply('ACCEPTED',duplicate=True)
+            need(not self.fenced and not self.running and not s.unresolved() and
+                 runner.root_ok() and runner.zero() and not any(WORK.iterdir()), 'BUSY')
+            need(b['agentInstanceId'] == current['agentInstanceId'] and b['bootId'] == BOOT and
+                 wire.network()['offline'], 'FRESH_SESSION_REQUIRED')
+            need(s.path.stat().st_size < 16*1024**2 and shutil.disk_usage(SESSION).free > 12*1024**2
+                 and shutil.disk_usage(ROOT).free > 128*1024**2,'CAPACITY')
+            task_account()
+            need(not s.seen(b['jobId'], b['leaseId']), 'JOB_OR_LEASE_REUSE')
+            need(q['deadlineUtc'] > now(), 'DEADLINE')
+            from task_authorization import authorize_intent
+            intent = dict(binding=b,at=now(),requestId=q['requestId'],leaseUntil=now()+600000)
+            with authorize_intent(s, a, intent, PIN, BOOT, ref, q['deadlineUtc'],
+                                  self.policy_digest) as (checked, check_time):
+                self.stage = 'INTENT'
+                s.add(a,'intent',checked, before_insert=check_time)
+            self.stage = 'LAUNCH'
+            STOP.clear()
+            self.running = a
+            threading.Thread(target=self.work,args=(b,spec,raw),daemon=False).start()
+            return reply('ACCEPTED',duplicate=False)
+        if not row:
+            return reply('ABSENT')
+        if op == 'queryExecution':
+            status = 'FINISHED' if 'result' in row else 'IN_PROGRESS' if self.running == a and not self.fenced else 'UNKNOWN'
+            return reply(status,decision=row.get('decision'),start=row.get('start'),stop=row.get('stop'),
+                         launchDigest=runner.launch_record(a,row['start']) if 'start' in row else None,
+                         starts=int('start' in row),decisions=int('decision' in row),fault=row.get('fault'),
+                         cancel=row.get('cancel'),fenced=self.fenced,originalRequest=row['intent']['requestId'],fixture=row.get('fixture'))
+        if op == 'queryResult':
+            if 'result' in row:
+                return reply('PRESENT',**row['result'])
+            return reply('IN_PROGRESS' if self.running == a else 'HISTORY_UNAVAILABLE')
+        if op == 'queryCleanupReceipt':
+            if 'ack' in row:
+                need(row['ack']['cleanupOpId'] == p['cleanupOpId'],'CLEANUP_ID')
+            if 'receipt' in row:
+                self.reclaim(a)
+                return reply('PRESENT',body=row['receipt'],receiptDigest=digest(row['receipt']))
+            return reply('IN_PROGRESS' if 'cleanup' in row else 'ABSENT')
+        self.stage = 'MUTATION'
+        # D1 records remain read-only. A fenced successor can only finish the original
+        # result on the same boot within its lease. ACK binds the single cleanup id.
+        need(type(b['controllerEpoch']) is int and b['controllerEpoch'] > PIN['controllerEpoch'],'HISTORY_ONLY')
+        if not all(b[k] == grant[k] for k in OWNER):
+            need(grant['controllerEpoch'] > b['controllerEpoch'] and op in ('ackArtifacts','finalize') and
+                 'result' in row and 'cleanup' not in row and 'receipt' not in row and
+                 s.unresolved() == a and not self.running and runner.zero(),'RECOVERY_DENIED')
+        need(not self.fenced and b['bootId'] == BOOT and row['intent']['leaseUntil'] > now(),'STALE_LEASE')
+        if op == 'cancel':
+            need(valid(p['cancelOpId']),'CANCEL_ID')
+            if 'cancel' in row:
+                need(row['cancel']['op'] == p['cancelOpId'],'CANCEL_CONFLICT')
+                return reply(row['cancel']['status'])
+            status = 'ALREADY_TERMINAL' if 'result' in row else 'ACCEPTED'
+            s.add(a,'cancel',dict(op=p['cancelOpId'],status=status,at=now()))
+            if status == 'ACCEPTED':
+                STOP.set()
+            return reply(status)
+        need('result' in row and valid(p['cleanupOpId']) and all(
+             p[k] == row['result'][k] for k in ('manifestDigest','resultDigest')),'ACK_INTEGRITY')
+        if 'ack' in row:
+            need(encode(p) == encode(row['ack']),'ACK_CONFLICT')
+        if op == 'ackArtifacts':
+            if 'ack' not in row:
+                need(not s.db.execute("SELECT 1 FROM audit WHERE kind='ack' AND json_extract(CAST(body AS TEXT),'$.cleanupOpId')=?",
+                                      (p['cleanupOpId'],)).fetchone(),'CLEANUP_REUSE')
+                s.add(a,'ack',p)
+            return reply('STORED')
+        need(op == 'finalize' and 'ack' in row,'ACK_REQUIRED')
+        if 'receipt' in row:
+            self.reclaim(a)
+            return reply('PRESENT',body=row['receipt'],receiptDigest=digest(row['receipt']))
+        need('cleanup' not in row and not self.running,'RECONCILE')
+        s.add(a,'cleanup',dict(**p,at=now(),session=current))
+        r = runner.cleanup(b,row['decision']['workspace'],p,row['result'])
+        s.add(a,'receipt',r)
+        self.fenced = not r['success']
+        if r['success']:
+            self.reclaim(a)
+        return reply('PRESENT',body=r,receiptDigest=digest(r))
+
+def main():
+    wire.validate_binding(PIN)
+    task_account()
+    service = Service()
+    with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as server:
+        server.bind(SOCK)
+        os.chown(SOCK,0,AGENT)
+        os.chmod(SOCK,0o660)
+        server.listen(3)
+        while True:
+            conn,_ = server.accept()
+            with conn:
+                conn.settimeout(3)
+                try:
+                    _,user,group = struct.unpack('3i',conn.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12))
+                    need(user == group == AGENT,'PEER')
+                    end = time.monotonic()+3
+                    size = int.from_bytes(wire.read_exact(conn,4,end),'big')
+                    q = wire.decode(wire.read_exact(conn,size,end,524288),524288)
+                    need(size <= wire.LIMIT or q['op']=='projectV2','LIMIT')
+                    with LOCK:
+                        response = service.respond(q)
+                    raw = encode(response)
+                    need(len(raw) <= (270336 if q['op']=='projectV2' else 8200),'REPLY_SIZE')
+                    conn.sendall(len(raw).to_bytes(4,'big')+raw)
+                except (OSError,Refusal,ValueError,RecursionError):
+                    continue
+
+if __name__ == '__main__':
+    main()

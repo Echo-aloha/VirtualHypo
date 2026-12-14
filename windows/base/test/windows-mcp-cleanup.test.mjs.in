@@ -1,0 +1,63 @@
+// Exercise the registered handler offline. Only the SDK boundary and controller are doubles.
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+
+const modules = new Map([
+  ['@modelcontextprotocol/sdk/server/mcp.js', `
+    export const tools = new Map();
+    export class McpServer {
+      registerTool(name, schema, handler) { tools.set(name, handler); }
+      async connect() {}
+    }`],
+  ['@modelcontextprotocol/sdk/server/stdio.js', 'export class StdioServerTransport {}'],
+  ['zod', 'export const z = new Proxy(() => z, {get: () => z});'],
+  ['./src/access.mjs', `
+    export let result;
+    export const setResult = value => { result = value; };
+    export const lookup = async () => result;
+    export const call = null, nodes = null, projectCall = null, submit = null, windowsSessionControl = null;`],
+  ['./src/service-config.mjs', "export const scopeFromEnv = () => 'windows-dev';"]
+]);
+const hooks = registerHooks({
+  resolve(name, context, next) {
+    if (!modules.has(name)) return next(name, context);
+    return {shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(modules.get(name))};
+  }
+});
+const {tools} = await import('@modelcontextprotocol/sdk/server/mcp.js');
+const {setResult} = await import('./src/access.mjs');
+try { await import('../mcp.mjs'); } finally { hooks.deregister(); }
+
+const jobId = '@@VH_GUID_1@@';
+const cleanupOpId = '@@VH_GUID_2@@';
+const facts = {receiptId: cleanupOpId, cleanupOpId, source: 'WINDOWS_JOB_OBJECT',
+  success: true, error: null, processesZero: true, protectedRootVerified: true};
+const persistent = {...facts, receiptVersion: 2, workspaceRemoved: false,
+  taskContentsCleared: true, workVolumeRetained: true};
+const failed = {...persistent, success: false, error: 'NOT_CLEARED', taskContentsCleared: false};
+const removed = {...facts, receiptVersion: 1, workspaceRemoved: true};
+const cases = [
+  ['passed-retained', 'PASSED', 0, persistent],
+  ['exit-17', 'FAILED', 17, persistent],
+  ['timeout', 'TIMED_OUT', null, persistent],
+  ['pending', null, null, null],
+  ['unconfirmed', 'INDETERMINATE', null, null],
+  ['cleanup-failure', 'FAILED', 0, failed],
+  ['removed-v1', 'PASSED', 0, removed]
+];
+for (const [label, verdict, exitCode, summary] of cases) {
+  const receipt = summary && Object.freeze({...summary, targetBinding: {jobId, platform: 'windows'},
+    startedAt: 10, endedAt: 20, supervisorId: 'attempt', manifestDigest: 'a'.repeat(64), resultDigest: 'b'.repeat(64)});
+  const job = {jobId, phase: verdict ? 'CLOSED' : 'RUNNING', verdict, exitCode, dispatchable: false,
+    receipt, receiptDigest: receipt && 'c'.repeat(64), cleanupReceipt: receipt, cleanupSucceeded: receipt?.success ?? null,
+    stdout: 'x'.repeat(4097), stderr: ''};
+  const before = structuredClone(job);
+  setResult(job);
+  const reply = await tools.get('get_review_result')({platform: 'windows', id: jobId});
+  assert.equal(reply.isError, undefined, label);
+  assert.equal(reply.content[0].type, 'text');
+  assert.deepEqual(JSON.parse(reply.content[0].text), {...before, stdout: 'x'.repeat(4096), stdoutPreviewTruncated: true,
+    cleanupReceipt: summary && {jobId, ...summary}}, label);
+  assert.deepEqual(job, before, label + ' mutated controller result');
+  console.log('PASS', label);
+}

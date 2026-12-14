@@ -1,0 +1,5018 @@
+[
+  {
+    "path": "base/deploy/initialize.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 63
+  },
+  {
+    "path": "base/deploy/windows-archive-incident.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "base/deploy/windows-archive-incident.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 13
+  },
+  {
+    "path": "base/deploy/windows-archive-incident.ps1",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 14
+  },
+  {
+    "path": "base/deploy/windows-business-session.ps1",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 11
+  },
+  {
+    "path": "base/deploy/windows-business-session.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "base/deploy/windows-business-session.ps1",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 13
+  },
+  {
+    "path": "base/deploy/windows-business-session.ps1",
+    "token": "@@VH_HOST_ROOT_4@@",
+    "category": "HOST_ROOT",
+    "line": 16
+  },
+  {
+    "path": "base/deploy/windows-business-session.ps1",
+    "token": "@@VH_HOST_ROOT_5@@",
+    "category": "HOST_ROOT",
+    "line": 17
+  },
+  {
+    "path": "base/deploy/windows-business-session.ps1",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 19
+  },
+  {
+    "path": "base/deploy/windows-business-session.ps1",
+    "token": "@@VH_HOSTNAME_7@@",
+    "category": "HOSTNAME",
+    "line": 69
+  },
+  {
+    "path": "base/deploy/windows-business-session.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_8@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 69
+  },
+  {
+    "path": "base/deploy/windows-business-session.ps1",
+    "token": "@@VH_DRIVE_9@@",
+    "category": "DRIVE",
+    "line": 71
+  },
+  {
+    "path": "base/deploy/windows-business-session.ps1",
+    "token": "@@VH_DRIVE_10@@",
+    "category": "DRIVE",
+    "line": 115
+  },
+  {
+    "path": "base/deploy/windows-business-session.ps1",
+    "token": "@@VH_DRIVE_11@@",
+    "category": "DRIVE",
+    "line": 116
+  },
+  {
+    "path": "base/deploy/windows-business-session.ps1",
+    "token": "@@VH_DRIVE_12@@",
+    "category": "DRIVE",
+    "line": 117
+  },
+  {
+    "path": "base/deploy/windows-business-session.ps1",
+    "token": "@@VH_WORKDIR_13@@",
+    "category": "WORKDIR",
+    "line": 119
+  },
+  {
+    "path": "base/deploy/windows-business-session.ps1",
+    "token": "@@VH_WORKDIR_14@@",
+    "category": "WORKDIR",
+    "line": 121
+  },
+  {
+    "path": "base/deploy/windows-business-session.ps1",
+    "token": "@@VH_WORKDIR_15@@",
+    "category": "WORKDIR",
+    "line": 122
+  },
+  {
+    "path": "base/deploy/windows-business-session.ps1",
+    "token": "@@VH_WORKDIR_16@@",
+    "category": "WORKDIR",
+    "line": 124
+  },
+  {
+    "path": "base/deploy/windows-business-session.ps1",
+    "token": "@@VH_WORKDIR_17@@",
+    "category": "WORKDIR",
+    "line": 124
+  },
+  {
+    "path": "base/deploy/windows-business-session.ps1",
+    "token": "@@VH_WORKDIR_18@@",
+    "category": "WORKDIR",
+    "line": 124
+  },
+  {
+    "path": "base/deploy/windows-business-session.ps1",
+    "token": "@@VH_WORKDIR_19@@",
+    "category": "WORKDIR",
+    "line": 125
+  },
+  {
+    "path": "base/deploy/windows-business-session.ps1",
+    "token": "@@VH_WORKDIR_20@@",
+    "category": "WORKDIR",
+    "line": 128
+  },
+  {
+    "path": "base/deploy/windows-business-session.ps1",
+    "token": "@@VH_HOST_ROOT_21@@",
+    "category": "HOST_ROOT",
+    "line": 129
+  },
+  {
+    "path": "base/deploy/windows-channel.ps1",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 9
+  },
+  {
+    "path": "base/deploy/windows-channel.ps1",
+    "token": "@@VH_HOSTNAME_2@@",
+    "category": "HOSTNAME",
+    "line": 13
+  },
+  {
+    "path": "base/deploy/windows-channel.ps1",
+    "token": "@@VH_LOCATION_3@@",
+    "category": "LOCATION",
+    "line": 15
+  },
+  {
+    "path": "base/deploy/windows-channel.ps1",
+    "token": "@@VH_HOSTNAME_4@@",
+    "category": "HOSTNAME",
+    "line": 15
+  },
+  {
+    "path": "base/deploy/windows-channel.ps1",
+    "token": "@@VH_HOST_ROOT_5@@",
+    "category": "HOST_ROOT",
+    "line": 34
+  },
+  {
+    "path": "base/deploy/windows-channel.ps1",
+    "token": "@@VH_HOST_ROOT_6@@",
+    "category": "HOST_ROOT",
+    "line": 36
+  },
+  {
+    "path": "base/deploy/windows-channel.ps1",
+    "token": "@@VH_HOSTNAME_7@@",
+    "category": "HOSTNAME",
+    "line": 106
+  },
+  {
+    "path": "base/deploy/windows-channel.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_8@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 106
+  },
+  {
+    "path": "base/deploy/windows-channel.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_9@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 106
+  },
+  {
+    "path": "base/deploy/windows-channel.ps1",
+    "token": "@@VH_HOSTNAME_10@@",
+    "category": "HOSTNAME",
+    "line": 107
+  },
+  {
+    "path": "base/deploy/windows-channel.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_11@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 107
+  },
+  {
+    "path": "base/deploy/windows-channel.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_12@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 107
+  },
+  {
+    "path": "base/deploy/windows-channel.ps1",
+    "token": "@@VH_HOST_ROOT_13@@",
+    "category": "HOST_ROOT",
+    "line": 113
+  },
+  {
+    "path": "base/deploy/windows-channel.ps1",
+    "token": "@@VH_HOST_ROOT_14@@",
+    "category": "HOST_ROOT",
+    "line": 116
+  },
+  {
+    "path": "base/deploy/windows-channel.ps1",
+    "token": "@@VH_HOST_ROOT_15@@",
+    "category": "HOST_ROOT",
+    "line": 125
+  },
+  {
+    "path": "base/deploy/windows-channel.ps1",
+    "token": "@@VH_HOSTNAME_16@@",
+    "category": "HOSTNAME",
+    "line": 131
+  },
+  {
+    "path": "base/deploy/windows-channel.ps1",
+    "token": "@@VH_HOST_ROOT_17@@",
+    "category": "HOST_ROOT",
+    "line": 132
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 18
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_LOCATION_2@@",
+    "category": "LOCATION",
+    "line": 19
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_HOSTNAME_3@@",
+    "category": "HOSTNAME",
+    "line": 19
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 22
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 23
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 24
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_HOST_ROOT_7@@",
+    "category": "HOST_ROOT",
+    "line": 31
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_HOSTNAME_8@@",
+    "category": "HOSTNAME",
+    "line": 224
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_HOSTNAME_9@@",
+    "category": "HOSTNAME",
+    "line": 225
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_CAPABILITY_9001@@",
+    "category": "CAPABILITY",
+    "line": 238
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 259
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_DRIVE_11@@",
+    "category": "DRIVE",
+    "line": 317
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_GUID_12@@",
+    "category": "GUID",
+    "line": 322
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_HOST_DRIVE_9002@@",
+    "category": "HOST_DRIVE",
+    "line": 326
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_HOST_ROOT_13@@",
+    "category": "HOST_ROOT",
+    "line": 453
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_HOST_ROOT_14@@",
+    "category": "HOST_ROOT",
+    "line": 456
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_HOST_ROOT_15@@",
+    "category": "HOST_ROOT",
+    "line": 485
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_HOST_ROOT_16@@",
+    "category": "HOST_ROOT",
+    "line": 486
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_17@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 516
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_HOSTNAME_18@@",
+    "category": "HOSTNAME",
+    "line": 518
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_19@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 518
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_HOSTNAME_20@@",
+    "category": "HOSTNAME",
+    "line": 520
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_21@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 520
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_HOSTNAME_22@@",
+    "category": "HOSTNAME",
+    "line": 530
+  },
+  {
+    "path": "base/deploy/windows-g1.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_23@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 530
+  },
+  {
+    "path": "base/deploy/windows-g3.ps1",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 9
+  },
+  {
+    "path": "base/deploy/windows-g3.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 10
+  },
+  {
+    "path": "base/deploy/windows-g3.ps1",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 11
+  },
+  {
+    "path": "base/deploy/windows-g3.ps1",
+    "token": "@@VH_LOCATION_4@@",
+    "category": "LOCATION",
+    "line": 12
+  },
+  {
+    "path": "base/deploy/windows-g3.ps1",
+    "token": "@@VH_HOSTNAME_5@@",
+    "category": "HOSTNAME",
+    "line": 12
+  },
+  {
+    "path": "base/deploy/windows-g3.ps1",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 15
+  },
+  {
+    "path": "base/deploy/windows-g3.ps1",
+    "token": "@@VH_HOSTNAME_7@@",
+    "category": "HOSTNAME",
+    "line": 50
+  },
+  {
+    "path": "base/deploy/windows-g3.ps1",
+    "token": "@@VH_CAPABILITY_9001@@",
+    "category": "CAPABILITY",
+    "line": 195
+  },
+  {
+    "path": "base/deploy/windows-harness.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 68
+  },
+  {
+    "path": "base/deploy/windows-harness.ps1",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 72
+  },
+  {
+    "path": "base/deploy/windows-install-automatic.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 7
+  },
+  {
+    "path": "base/deploy/windows-install-automatic.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 8
+  },
+  {
+    "path": "base/deploy/windows-install-automatic.ps1",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 12
+  },
+  {
+    "path": "base/deploy/windows-install-automatic.ps1",
+    "token": "@@VH_HOSTNAME_4@@",
+    "category": "HOSTNAME",
+    "line": 13
+  },
+  {
+    "path": "base/deploy/windows-install-automatic.ps1",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 47
+  },
+  {
+    "path": "base/deploy/windows-install-automatic.ps1",
+    "token": "@@VH_HOSTNAME_6@@",
+    "category": "HOSTNAME",
+    "line": 52
+  },
+  {
+    "path": "base/deploy/windows-install-automatic.ps1",
+    "token": "@@VH_HOST_ROOT_7@@",
+    "category": "HOST_ROOT",
+    "line": 58
+  },
+  {
+    "path": "base/deploy/windows-install-automatic.ps1",
+    "token": "@@VH_HOST_ROOT_8@@",
+    "category": "HOST_ROOT",
+    "line": 100
+  },
+  {
+    "path": "base/deploy/windows-job-state.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 13
+  },
+  {
+    "path": "base/deploy/windows-job-state.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 14
+  },
+  {
+    "path": "base/deploy/windows-job-state.mjs",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 330
+  },
+  {
+    "path": "base/deploy/windows-migrate-runtime-storage.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "base/deploy/windows-migrate-runtime-storage.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 13
+  },
+  {
+    "path": "base/deploy/windows-migrate-runtime-storage.ps1",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 18
+  },
+  {
+    "path": "base/deploy/windows-migrate-runtime-storage.ps1",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 19
+  },
+  {
+    "path": "base/deploy/windows-migrate-runtime-storage.ps1",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 20
+  },
+  {
+    "path": "base/deploy/windows-migrate-runtime-storage.ps1",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 21
+  },
+  {
+    "path": "base/deploy/windows-migrate-runtime-storage.ps1",
+    "token": "@@VH_LOCATION_7@@",
+    "category": "LOCATION",
+    "line": 22
+  },
+  {
+    "path": "base/deploy/windows-migrate-runtime-storage.ps1",
+    "token": "@@VH_HOSTNAME_8@@",
+    "category": "HOSTNAME",
+    "line": 22
+  },
+  {
+    "path": "base/deploy/windows-migrate-runtime-storage.ps1",
+    "token": "@@VH_HOSTNAME_9@@",
+    "category": "HOSTNAME",
+    "line": 50
+  },
+  {
+    "path": "base/deploy/windows-migrate-runtime-storage.ps1",
+    "token": "@@VH_HOSTNAME_10@@",
+    "category": "HOSTNAME",
+    "line": 51
+  },
+  {
+    "path": "base/deploy/windows-migrate-runtime-storage.ps1",
+    "token": "@@VH_HOST_ROOT_11@@",
+    "category": "HOST_ROOT",
+    "line": 55
+  },
+  {
+    "path": "base/deploy/windows-migrate-runtime-storage.ps1",
+    "token": "@@VH_HOST_ROOT_12@@",
+    "category": "HOST_ROOT",
+    "line": 56
+  },
+  {
+    "path": "base/deploy/windows-open-session.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 7
+  },
+  {
+    "path": "base/deploy/windows-open-session.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 8
+  },
+  {
+    "path": "base/deploy/windows-open-session.ps1",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 9
+  },
+  {
+    "path": "base/deploy/windows-open-session.ps1",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 59
+  },
+  {
+    "path": "base/deploy/windows-open-session.ps1",
+    "token": "@@VH_HOSTNAME_5@@",
+    "category": "HOSTNAME",
+    "line": 71
+  },
+  {
+    "path": "base/deploy/windows-open-session.ps1",
+    "token": "@@VH_HOSTNAME_6@@",
+    "category": "HOSTNAME",
+    "line": 76
+  },
+  {
+    "path": "base/deploy/windows-open-session.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_7@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 76
+  },
+  {
+    "path": "base/deploy/windows-open-session.ps1",
+    "token": "@@VH_HOSTNAME_8@@",
+    "category": "HOSTNAME",
+    "line": 77
+  },
+  {
+    "path": "base/deploy/windows-open-session.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_9@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 77
+  },
+  {
+    "path": "base/deploy/windows-package-maintenance.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "base/deploy/windows-package-maintenance.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 13
+  },
+  {
+    "path": "base/deploy/windows-package-maintenance.ps1",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 19
+  },
+  {
+    "path": "base/deploy/windows-package-maintenance.ps1",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 20
+  },
+  {
+    "path": "base/deploy/windows-package-maintenance.ps1",
+    "token": "@@VH_HOST_ROOT_5@@",
+    "category": "HOST_ROOT",
+    "line": 50
+  },
+  {
+    "path": "base/deploy/windows-package-maintenance.ps1",
+    "token": "@@VH_LOCATION_6@@",
+    "category": "LOCATION",
+    "line": 80
+  },
+  {
+    "path": "base/deploy/windows-package-maintenance.ps1",
+    "token": "@@VH_HOSTNAME_7@@",
+    "category": "HOSTNAME",
+    "line": 80
+  },
+  {
+    "path": "base/deploy/windows-package-maintenance.ps1",
+    "token": "@@VH_HOSTNAME_8@@",
+    "category": "HOSTNAME",
+    "line": 87
+  },
+  {
+    "path": "base/deploy/windows-package-maintenance.ps1",
+    "token": "@@VH_HOSTNAME_9@@",
+    "category": "HOSTNAME",
+    "line": 119
+  },
+  {
+    "path": "base/deploy/windows-package-maintenance.ps1",
+    "token": "@@VH_HOSTNAME_10@@",
+    "category": "HOSTNAME",
+    "line": 121
+  },
+  {
+    "path": "base/deploy/windows-preserve-incident.ps1",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 15
+  },
+  {
+    "path": "base/deploy/windows-preserve-incident.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 16
+  },
+  {
+    "path": "base/deploy/windows-preserve-incident.ps1",
+    "token": "@@VH_LOCATION_3@@",
+    "category": "LOCATION",
+    "line": 17
+  },
+  {
+    "path": "base/deploy/windows-preserve-incident.ps1",
+    "token": "@@VH_HOSTNAME_4@@",
+    "category": "HOSTNAME",
+    "line": 17
+  },
+  {
+    "path": "base/deploy/windows-preserve-incident.ps1",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 43
+  },
+  {
+    "path": "base/deploy/windows-preserve-incident.ps1",
+    "token": "@@VH_HOSTNAME_6@@",
+    "category": "HOSTNAME",
+    "line": 55
+  },
+  {
+    "path": "base/deploy/windows-preserving-maintenance.ps1",
+    "token": "@@VH_LOCATION_1@@",
+    "category": "LOCATION",
+    "line": 72
+  },
+  {
+    "path": "base/deploy/windows-preserving-maintenance.ps1",
+    "token": "@@VH_HOSTNAME_2@@",
+    "category": "HOSTNAME",
+    "line": 72
+  },
+  {
+    "path": "base/deploy/windows-preserving-maintenance.ps1",
+    "token": "@@VH_DRIVE_3@@",
+    "category": "DRIVE",
+    "line": 78
+  },
+  {
+    "path": "base/deploy/windows-resume.ps1",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 5
+  },
+  {
+    "path": "base/deploy/windows-resume.ps1",
+    "token": "@@VH_HOSTNAME_2@@",
+    "category": "HOSTNAME",
+    "line": 7
+  },
+  {
+    "path": "base/deploy/windows-resume.ps1",
+    "token": "@@VH_HOSTNAME_3@@",
+    "category": "HOSTNAME",
+    "line": 17
+  },
+  {
+    "path": "base/deploy/windows-resume.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_4@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 17
+  },
+  {
+    "path": "base/deploy/windows-resume.ps1",
+    "token": "@@VH_HOSTNAME_5@@",
+    "category": "HOSTNAME",
+    "line": 18
+  },
+  {
+    "path": "base/deploy/windows-resume.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_6@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 18
+  },
+  {
+    "path": "base/deploy/windows-resume.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_7@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 18
+  },
+  {
+    "path": "base/deploy/windows-resume.ps1",
+    "token": "@@VH_HOST_ROOT_8@@",
+    "category": "HOST_ROOT",
+    "line": 30
+  },
+  {
+    "path": "base/deploy/windows-resume.ps1",
+    "token": "@@VH_HOST_ROOT_9@@",
+    "category": "HOST_ROOT",
+    "line": 31
+  },
+  {
+    "path": "base/deploy/windows-resume.ps1",
+    "token": "@@VH_HOST_ROOT_10@@",
+    "category": "HOST_ROOT",
+    "line": 32
+  },
+  {
+    "path": "base/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 7
+  },
+  {
+    "path": "base/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 8
+  },
+  {
+    "path": "base/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 24
+  },
+  {
+    "path": "base/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_LOCATION_4@@",
+    "category": "LOCATION",
+    "line": 40
+  },
+  {
+    "path": "base/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_HOSTNAME_5@@",
+    "category": "HOSTNAME",
+    "line": 40
+  },
+  {
+    "path": "base/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_HOSTNAME_6@@",
+    "category": "HOSTNAME",
+    "line": 120
+  },
+  {
+    "path": "base/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_LOCATION_7@@",
+    "category": "LOCATION",
+    "line": 240
+  },
+  {
+    "path": "base/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_HOSTNAME_8@@",
+    "category": "HOSTNAME",
+    "line": 240
+  },
+  {
+    "path": "base/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_DRIVE_9@@",
+    "category": "DRIVE",
+    "line": 307
+  },
+  {
+    "path": "base/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_HOSTNAME_10@@",
+    "category": "HOSTNAME",
+    "line": 385
+  },
+  {
+    "path": "base/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_HOSTNAME_11@@",
+    "category": "HOSTNAME",
+    "line": 421
+  },
+  {
+    "path": "base/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_DRIVE_12@@",
+    "category": "DRIVE",
+    "line": 620
+  },
+  {
+    "path": "base/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_HOSTNAME_13@@",
+    "category": "HOSTNAME",
+    "line": 698
+  },
+  {
+    "path": "base/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 11
+  },
+  {
+    "path": "base/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "base/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_LOCATION_3@@",
+    "category": "LOCATION",
+    "line": 14
+  },
+  {
+    "path": "base/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_HOSTNAME_4@@",
+    "category": "HOSTNAME",
+    "line": 14
+  },
+  {
+    "path": "base/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_GUID_5@@",
+    "category": "GUID",
+    "line": 15
+  },
+  {
+    "path": "base/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 17
+  },
+  {
+    "path": "base/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_HOSTNAME_7@@",
+    "category": "HOSTNAME",
+    "line": 183
+  },
+  {
+    "path": "base/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 193
+  },
+  {
+    "path": "base/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_HEX_9@@",
+    "category": "HEX",
+    "line": 195
+  },
+  {
+    "path": "base/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 196
+  },
+  {
+    "path": "base/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_HEX_11@@",
+    "category": "HEX",
+    "line": 197
+  },
+  {
+    "path": "base/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_PARTITION_12@@",
+    "category": "PARTITION",
+    "line": 198
+  },
+  {
+    "path": "base/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_GUID_13@@",
+    "category": "GUID",
+    "line": 199
+  },
+  {
+    "path": "base/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_HOSTNAME_14@@",
+    "category": "HOSTNAME",
+    "line": 206
+  },
+  {
+    "path": "base/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_HOSTNAME_15@@",
+    "category": "HOSTNAME",
+    "line": 215
+  },
+  {
+    "path": "base/deploy/windows-runtime-state.ps1",
+    "token": "@@VH_HOST_DRIVE_9001@@",
+    "category": "HOST_DRIVE",
+    "line": 211
+  },
+  {
+    "path": "base/deploy/windows-runtime-state.ps1",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 287
+  },
+  {
+    "path": "base/deploy/windows-runtime-state.ps1",
+    "token": "@@VH_HOSTNAME_2@@",
+    "category": "HOSTNAME",
+    "line": 288
+  },
+  {
+    "path": "base/deploy/windows-runtime-state.ps1",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 497
+  },
+  {
+    "path": "base/deploy/windows-runtime-state.ps1",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 498
+  },
+  {
+    "path": "base/deploy/windows-runtime-state.ps1",
+    "token": "@@VH_CAPABILITY_9002@@",
+    "category": "CAPABILITY",
+    "line": 551
+  },
+  {
+    "path": "base/deploy/windows-runtime-state.ps1",
+    "token": "@@VH_GUID_5@@",
+    "category": "GUID",
+    "line": 555
+  },
+  {
+    "path": "base/deploy/windows-runtime-volume.ps1",
+    "token": "@@VH_LOCATION_1@@",
+    "category": "LOCATION",
+    "line": 90
+  },
+  {
+    "path": "base/deploy/windows-runtime-volume.ps1",
+    "token": "@@VH_HOSTNAME_2@@",
+    "category": "HOSTNAME",
+    "line": 90
+  },
+  {
+    "path": "base/deploy/windows-runtime-volume.ps1",
+    "token": "@@VH_LOCATION_3@@",
+    "category": "LOCATION",
+    "line": 94
+  },
+  {
+    "path": "base/deploy/windows-runtime-volume.ps1",
+    "token": "@@VH_HOSTNAME_4@@",
+    "category": "HOSTNAME",
+    "line": 94
+  },
+  {
+    "path": "base/deploy/windows-runtime-volume.ps1",
+    "token": "@@VH_HOST_DRIVE_9001@@",
+    "category": "HOST_DRIVE",
+    "line": 195
+  },
+  {
+    "path": "base/deploy/windows-runtime-volume.ps1",
+    "token": "@@VH_LOCATION_5@@",
+    "category": "LOCATION",
+    "line": 197
+  },
+  {
+    "path": "base/deploy/windows-runtime-volume.ps1",
+    "token": "@@VH_HOSTNAME_6@@",
+    "category": "HOSTNAME",
+    "line": 197
+  },
+  {
+    "path": "base/deploy/windows-runtime-volume.ps1",
+    "token": "@@VH_DRIVE_7@@",
+    "category": "DRIVE",
+    "line": 203
+  },
+  {
+    "path": "base/deploy/windows-runtime-volume.ps1",
+    "token": "@@VH_HOST_DRIVE_9002@@",
+    "category": "HOST_DRIVE",
+    "line": 208
+  },
+  {
+    "path": "base/deploy/windows-runtime-volume.ps1",
+    "token": "@@VH_DRIVE_8@@",
+    "category": "DRIVE",
+    "line": 209
+  },
+  {
+    "path": "base/deploy/windows-runtime-volume.ps1",
+    "token": "@@VH_DRIVE_9@@",
+    "category": "DRIVE",
+    "line": 233
+  },
+  {
+    "path": "base/deploy/windows-security-state.ps1",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 12
+  },
+  {
+    "path": "base/deploy/windows-security-state.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 14
+  },
+  {
+    "path": "base/deploy/windows-security-state.ps1",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 15
+  },
+  {
+    "path": "base/deploy/windows-security-state.ps1",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 16
+  },
+  {
+    "path": "base/deploy/windows-security-state.ps1",
+    "token": "@@VH_LOCATION_5@@",
+    "category": "LOCATION",
+    "line": 38
+  },
+  {
+    "path": "base/deploy/windows-security-state.ps1",
+    "token": "@@VH_HOSTNAME_6@@",
+    "category": "HOSTNAME",
+    "line": 38
+  },
+  {
+    "path": "base/deploy/windows-security-state.ps1",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 42
+  },
+  {
+    "path": "base/deploy/windows-security-state.ps1",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 43
+  },
+  {
+    "path": "base/deploy/windows-security-state.ps1",
+    "token": "@@VH_HEX_9@@",
+    "category": "HEX",
+    "line": 45
+  },
+  {
+    "path": "base/deploy/windows-security-state.ps1",
+    "token": "@@VH_HOSTNAME_10@@",
+    "category": "HOSTNAME",
+    "line": 70
+  },
+  {
+    "path": "base/deploy/windows-stage-cold-boot.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 14
+  },
+  {
+    "path": "base/deploy/windows-stage-cold-boot.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 15
+  },
+  {
+    "path": "base/deploy/windows-stage-cold-boot.ps1",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 16
+  },
+  {
+    "path": "base/deploy/windows-stage-cold-boot.ps1",
+    "token": "@@VH_LOCATION_4@@",
+    "category": "LOCATION",
+    "line": 17
+  },
+  {
+    "path": "base/deploy/windows-stage-cold-boot.ps1",
+    "token": "@@VH_HOSTNAME_5@@",
+    "category": "HOSTNAME",
+    "line": 17
+  },
+  {
+    "path": "base/deploy/windows-stage-cold-boot.ps1",
+    "token": "@@VH_HOSTNAME_6@@",
+    "category": "HOSTNAME",
+    "line": 42
+  },
+  {
+    "path": "base/deploy/windows-stage-cold-boot.ps1",
+    "token": "@@VH_HOST_ROOT_7@@",
+    "category": "HOST_ROOT",
+    "line": 119
+  },
+  {
+    "path": "base/deploy/windows-stage-cold-boot.ps1",
+    "token": "@@VH_HOST_ROOT_8@@",
+    "category": "HOST_ROOT",
+    "line": 119
+  },
+  {
+    "path": "base/deploy/windows-stage-cold-boot.ps1",
+    "token": "@@VH_HOST_ROOT_9@@",
+    "category": "HOST_ROOT",
+    "line": 125
+  },
+  {
+    "path": "base/deploy/windows-stage-cold-boot.ps1",
+    "token": "@@VH_HOST_ROOT_10@@",
+    "category": "HOST_ROOT",
+    "line": 134
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 9
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 10
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_LOCATION_3@@",
+    "category": "LOCATION",
+    "line": 11
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_HOSTNAME_4@@",
+    "category": "HOSTNAME",
+    "line": 11
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_LOCATION_5@@",
+    "category": "LOCATION",
+    "line": 14
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_HOSTNAME_6@@",
+    "category": "HOSTNAME",
+    "line": 14
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_GUID_7@@",
+    "category": "GUID",
+    "line": 38
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_HOSTNAME_8@@",
+    "category": "HOSTNAME",
+    "line": 39
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_HOST_ROOT_9@@",
+    "category": "HOST_ROOT",
+    "line": 69
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 73
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_HOSTNAME_11@@",
+    "category": "HOSTNAME",
+    "line": 97
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_12@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 97
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_HOSTNAME_13@@",
+    "category": "HOSTNAME",
+    "line": 99
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_14@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 99
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_15@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 99
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_DRIVE_16@@",
+    "category": "DRIVE",
+    "line": 123
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_HOSTNAME_17@@",
+    "category": "HOSTNAME",
+    "line": 168
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_DRIVE_18@@",
+    "category": "DRIVE",
+    "line": 168
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_DRIVE_19@@",
+    "category": "DRIVE",
+    "line": 232
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_HOST_ROOT_20@@",
+    "category": "HOST_ROOT",
+    "line": 237
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_HOST_ROOT_21@@",
+    "category": "HOST_ROOT",
+    "line": 288
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_PROGRAM_ROOT_22@@",
+    "category": "PROGRAM_ROOT",
+    "line": 293
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_WORKDIR_23@@",
+    "category": "WORKDIR",
+    "line": 348
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_DRIVE_24@@",
+    "category": "DRIVE",
+    "line": 362
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_DRIVE_25@@",
+    "category": "DRIVE",
+    "line": 363
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_DRIVE_26@@",
+    "category": "DRIVE",
+    "line": 364
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_WORKDIR_27@@",
+    "category": "WORKDIR",
+    "line": 365
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_WORKDIR_28@@",
+    "category": "WORKDIR",
+    "line": 367
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_WORKDIR_29@@",
+    "category": "WORKDIR",
+    "line": 372
+  },
+  {
+    "path": "base/deploy/windows-supervisor-probe.ps1",
+    "token": "@@VH_DRIVE_30@@",
+    "category": "DRIVE",
+    "line": 479
+  },
+  {
+    "path": "base/deploy/windows-tools.ps1",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 12
+  },
+  {
+    "path": "base/deploy/windows-tools.ps1",
+    "token": "@@VH_HOSTNAME_2@@",
+    "category": "HOSTNAME",
+    "line": 14
+  },
+  {
+    "path": "base/deploy/windows-tools.ps1",
+    "token": "@@VH_HOSTNAME_3@@",
+    "category": "HOSTNAME",
+    "line": 16
+  },
+  {
+    "path": "base/deploy/windows-tools.ps1",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 27
+  },
+  {
+    "path": "base/deploy/windows-tools.ps1",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 28
+  },
+  {
+    "path": "base/deploy/windows-tools.ps1",
+    "token": "@@VH_HOST_ROOT_6@@",
+    "category": "HOST_ROOT",
+    "line": 35
+  },
+  {
+    "path": "base/deploy/windows-tools.ps1",
+    "token": "@@VH_HOSTNAME_7@@",
+    "category": "HOSTNAME",
+    "line": 53
+  },
+  {
+    "path": "base/deploy/windows-tools.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_8@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 53
+  },
+  {
+    "path": "base/deploy/windows-tools.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_9@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 53
+  },
+  {
+    "path": "base/deploy/windows-tools.ps1",
+    "token": "@@VH_HOSTNAME_10@@",
+    "category": "HOSTNAME",
+    "line": 54
+  },
+  {
+    "path": "base/deploy/windows-tools.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_11@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 54
+  },
+  {
+    "path": "base/deploy/windows-tools.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_12@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 54
+  },
+  {
+    "path": "base/deploy/windows-tools.ps1",
+    "token": "@@VH_HOSTNAME_13@@",
+    "category": "HOSTNAME",
+    "line": 62
+  },
+  {
+    "path": "base/deploy/windows-tools.ps1",
+    "token": "@@VH_HOST_ROOT_14@@",
+    "category": "HOST_ROOT",
+    "line": 107
+  },
+  {
+    "path": "base/deploy/windows-tools.ps1",
+    "token": "@@VH_PROGRAM_ROOT_15@@",
+    "category": "PROGRAM_ROOT",
+    "line": 155
+  },
+  {
+    "path": "base/guest/windows/Program.cs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 68
+  },
+  {
+    "path": "base/guest/windows/Program.cs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 367
+  },
+  {
+    "path": "base/guest/windows/TaskProbe.cs",
+    "token": "@@VH_WORKDIR_1@@",
+    "category": "WORKDIR",
+    "line": 12
+  },
+  {
+    "path": "base/guest/windows/TaskProbe.cs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 13
+  },
+  {
+    "path": "base/guest/windows/TaskProbe.cs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 14
+  },
+  {
+    "path": "base/guest/windows/TaskProbe.cs",
+    "token": "@@VH_HOSTNAME_4@@",
+    "category": "HOSTNAME",
+    "line": 19
+  },
+  {
+    "path": "base/guest/windows/TaskProbe.cs",
+    "token": "@@VH_SYSTEM_ACCOUNT_5@@",
+    "category": "SYSTEM_ACCOUNT",
+    "line": 74
+  },
+  {
+    "path": "base/guest/windows/TaskProbe.cs",
+    "token": "@@VH_SYSTEM_ACCOUNT_6@@",
+    "category": "SYSTEM_ACCOUNT",
+    "line": 75
+  },
+  {
+    "path": "base/guest/windows/TaskProbe.cs",
+    "token": "@@VH_WORK_DRIVE_9001@@",
+    "category": "WORK_DRIVE",
+    "line": 85
+  },
+  {
+    "path": "base/guest/windows/TaskProbe.cs",
+    "token": "@@VH_HOST_ROOT_7@@",
+    "category": "HOST_ROOT",
+    "line": 89
+  },
+  {
+    "path": "base/guest/windows/TaskProbe.cs",
+    "token": "@@VH_HOST_ROOT_8@@",
+    "category": "HOST_ROOT",
+    "line": 121
+  },
+  {
+    "path": "base/guest/windows/TaskProbe.cs",
+    "token": "@@VH_HOST_ROOT_9@@",
+    "category": "HOST_ROOT",
+    "line": 122
+  },
+  {
+    "path": "base/guest/windows/TaskProbe.cs",
+    "token": "@@VH_WORKDIR_10@@",
+    "category": "WORKDIR",
+    "line": 123
+  },
+  {
+    "path": "base/guest/windows/TaskProbe.cs",
+    "token": "@@VH_WORKDIR_11@@",
+    "category": "WORKDIR",
+    "line": 126
+  },
+  {
+    "path": "base/guest/windows/TaskProbe.cs",
+    "token": "@@VH_WORKDIR_12@@",
+    "category": "WORKDIR",
+    "line": 135
+  },
+  {
+    "path": "base/guest/windows/TaskProbe.cs",
+    "token": "@@VH_WORKDIR_13@@",
+    "category": "WORKDIR",
+    "line": 137
+  },
+  {
+    "path": "base/guest/windows/TaskProbe.cs",
+    "token": "@@VH_WORKDIR_14@@",
+    "category": "WORKDIR",
+    "line": 141
+  },
+  {
+    "path": "base/guest/windows/TaskProbe.cs",
+    "token": "@@VH_WORKDIR_15@@",
+    "category": "WORKDIR",
+    "line": 143
+  },
+  {
+    "path": "base/guest/windows/TaskProbe.cs",
+    "token": "@@VH_WORKDIR_16@@",
+    "category": "WORKDIR",
+    "line": 144
+  },
+  {
+    "path": "base/guest/windows/TaskProbe.cs",
+    "token": "@@VH_WORKDIR_17@@",
+    "category": "WORKDIR",
+    "line": 151
+  },
+  {
+    "path": "base/guest/windows/TaskProbe.cs",
+    "token": "@@VH_WORKDIR_18@@",
+    "category": "WORKDIR",
+    "line": 173
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 8
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 35
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_HOSTNAME_3@@",
+    "category": "HOSTNAME",
+    "line": 43
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_PROGRAM_ROOT_4@@",
+    "category": "PROGRAM_ROOT",
+    "line": 74
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_HOST_ROOT_5@@",
+    "category": "HOST_ROOT",
+    "line": 74
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_DRIVE_6@@",
+    "category": "DRIVE",
+    "line": 155
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_DRIVE_7@@",
+    "category": "DRIVE",
+    "line": 182
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_DRIVE_8@@",
+    "category": "DRIVE",
+    "line": 183
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_DRIVE_9@@",
+    "category": "DRIVE",
+    "line": 185
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_WORKDIR_10@@",
+    "category": "WORKDIR",
+    "line": 186
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_WORKDIR_11@@",
+    "category": "WORKDIR",
+    "line": 192
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_WORKDIR_12@@",
+    "category": "WORKDIR",
+    "line": 193
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_WORKDIR_13@@",
+    "category": "WORKDIR",
+    "line": 193
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_WORKDIR_14@@",
+    "category": "WORKDIR",
+    "line": 193
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_WORKDIR_15@@",
+    "category": "WORKDIR",
+    "line": 194
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_WORKDIR_16@@",
+    "category": "WORKDIR",
+    "line": 197
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_DRIVE_17@@",
+    "category": "DRIVE",
+    "line": 202
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_DRIVE_18@@",
+    "category": "DRIVE",
+    "line": 209
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_DRIVE_19@@",
+    "category": "DRIVE",
+    "line": 271
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_WORK_DRIVE_9001@@",
+    "category": "WORK_DRIVE",
+    "line": 272
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_WORK_DRIVE_9002@@",
+    "category": "WORK_DRIVE",
+    "line": 276
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_WORKDIR_20@@",
+    "category": "WORKDIR",
+    "line": 291
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_WORKDIR_21@@",
+    "category": "WORKDIR",
+    "line": 291
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_WORKDIR_22@@",
+    "category": "WORKDIR",
+    "line": 291
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_WORKDIR_23@@",
+    "category": "WORKDIR",
+    "line": 297
+  },
+  {
+    "path": "base/guest/windows/WindowsColdBoot.cs",
+    "token": "@@VH_WORKDIR_24@@",
+    "category": "WORKDIR",
+    "line": 297
+  },
+  {
+    "path": "base/guest/windows/WindowsComponentSecurity.cs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 17
+  },
+  {
+    "path": "base/guest/windows/WindowsComponentSecurity.cs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 18
+  },
+  {
+    "path": "base/guest/windows/WindowsComponentSecurity.cs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 19
+  },
+  {
+    "path": "base/guest/windows/WindowsComponentSecurity.cs",
+    "token": "@@VH_HOST_ROOT_4@@",
+    "category": "HOST_ROOT",
+    "line": 20
+  },
+  {
+    "path": "base/guest/windows/WindowsPackageEndpoint.cs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 15
+  },
+  {
+    "path": "base/guest/windows/WindowsPackageHost.cs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 16
+  },
+  {
+    "path": "base/guest/windows/WindowsSupervisor.cs",
+    "token": "@@VH_WORKDIR_1@@",
+    "category": "WORKDIR",
+    "line": 16
+  },
+  {
+    "path": "base/guest/windows/WindowsSupervisor.cs",
+    "token": "@@VH_WORKDIR_2@@",
+    "category": "WORKDIR",
+    "line": 17
+  },
+  {
+    "path": "base/guest/windows/WindowsSupervisorPackages.cs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 33
+  },
+  {
+    "path": "base/guest/windows/WindowsTaskRunner.cs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 15
+  },
+  {
+    "path": "base/guest/windows/WindowsTaskRunner.cs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 16
+  },
+  {
+    "path": "base/guest/windows/WindowsWorkspaceAcl.cs",
+    "token": "@@VH_WORK_DRIVE_9001@@",
+    "category": "WORK_DRIVE",
+    "line": 17
+  },
+  {
+    "path": "base/guest/windows/WindowsWorkspaceAcl.cs",
+    "token": "@@VH_WORKDIR_1@@",
+    "category": "WORKDIR",
+    "line": 20
+  },
+  {
+    "path": "base/guest/windows/WindowsWorkspaceAcl.cs",
+    "token": "@@VH_WORKDIR_2@@",
+    "category": "WORKDIR",
+    "line": 21
+  },
+  {
+    "path": "base/guest/windows/WindowsWorkVolume.cs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 10
+  },
+  {
+    "path": "base/guest/windows/WindowsWorkVolume.cs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 11
+  },
+  {
+    "path": "base/guest/windows/WindowsWorkVolume.cs",
+    "token": "@@VH_DRIVE_3@@",
+    "category": "DRIVE",
+    "line": 17
+  },
+  {
+    "path": "base/guest/windows/WindowsWorkVolume.cs",
+    "token": "@@VH_DRIVE_4@@",
+    "category": "DRIVE",
+    "line": 18
+  },
+  {
+    "path": "base/guest/windows/WindowsWorkVolume.cs",
+    "token": "@@VH_DRIVE_5@@",
+    "category": "DRIVE",
+    "line": 28
+  },
+  {
+    "path": "base/native/Er2Status.cs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 59
+  },
+  {
+    "path": "base/native/Er2Status.cs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 60
+  },
+  {
+    "path": "base/native/Er2Status.cs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 61
+  },
+  {
+    "path": "base/native/MaintStatus.cs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 59
+  },
+  {
+    "path": "base/native/MaintStatus.cs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 60
+  },
+  {
+    "path": "base/native/MaintStatus.cs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 61
+  },
+  {
+    "path": "base/src/access.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "base/src/c1-controller.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 8
+  },
+  {
+    "path": "base/src/c1-controller.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 9
+  },
+  {
+    "path": "base/src/c1-controller.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 22
+  },
+  {
+    "path": "base/src/c1-controller.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 22
+  },
+  {
+    "path": "base/src/d-transport.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 56
+  },
+  {
+    "path": "base/src/d-transport.mjs",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 120
+  },
+  {
+    "path": "base/src/dev-demand.mjs",
+    "token": "@@VH_SYSTEM_ROOT_1@@",
+    "category": "SYSTEM_ROOT",
+    "line": 11
+  },
+  {
+    "path": "base/src/dev-demand.mjs",
+    "token": "@@VH_SYSTEM_ROOT_2@@",
+    "category": "SYSTEM_ROOT",
+    "line": 112
+  },
+  {
+    "path": "base/src/dev-demand.mjs",
+    "token": "@@VH_HOSTNAME_3@@",
+    "category": "HOSTNAME",
+    "line": 112
+  },
+  {
+    "path": "base/src/dev-entry.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 16
+  },
+  {
+    "path": "base/src/dev-entry.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 20
+  },
+  {
+    "path": "base/src/dev-policy.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 7
+  },
+  {
+    "path": "base/src/dev-policy.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 8
+  },
+  {
+    "path": "base/src/dev-policy.mjs",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 9
+  },
+  {
+    "path": "base/src/dev-service.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 19
+  },
+  {
+    "path": "base/src/dev-service.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 20
+  },
+  {
+    "path": "base/src/dev-service.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 21
+  },
+  {
+    "path": "base/src/dev-service.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 85
+  },
+  {
+    "path": "base/src/dev-service.mjs",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 86
+  },
+  {
+    "path": "base/src/dev-service.mjs",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 106
+  },
+  {
+    "path": "base/src/dev-service.mjs",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 107
+  },
+  {
+    "path": "base/src/dev-service.mjs",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 112
+  },
+  {
+    "path": "base/src/e-profile.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 4
+  },
+  {
+    "path": "base/src/e-profile.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 5
+  },
+  {
+    "path": "base/src/e-profile.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 6
+  },
+  {
+    "path": "base/src/e-profile.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 7
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 13
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 14
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 23
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 41
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_GUID_5@@",
+    "category": "GUID",
+    "line": 93
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 94
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_GUID_7@@",
+    "category": "GUID",
+    "line": 94
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 95
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_GUID_9@@",
+    "category": "GUID",
+    "line": 96
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_GUID_10@@",
+    "category": "GUID",
+    "line": 101
+  },
+  {
+    "path": "base/src/e-transport.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 65
+  },
+  {
+    "path": "base/src/e-transport.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 66
+  },
+  {
+    "path": "base/src/e-transport.mjs",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 67
+  },
+  {
+    "path": "base/src/e-transport.mjs",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 68
+  },
+  {
+    "path": "base/src/er-lifecycle.mjs",
+    "token": "@@VH_SYSTEM_ROOT_1@@",
+    "category": "SYSTEM_ROOT",
+    "line": 13
+  },
+  {
+    "path": "base/src/maint-audit-review.mjs",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 7
+  },
+  {
+    "path": "base/src/node-entry.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 18
+  },
+  {
+    "path": "base/src/node-entry.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 23
+  },
+  {
+    "path": "base/src/node-entry.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 24
+  },
+  {
+    "path": "base/src/node-entry.mjs",
+    "token": "@@VH_HOST_ROOT_4@@",
+    "category": "HOST_ROOT",
+    "line": 33
+  },
+  {
+    "path": "base/src/project-client.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 33
+  },
+  {
+    "path": "base/src/service-config.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 840
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 841
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 841
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 842
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 843
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 849
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 876
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_GUID_8@@",
+    "category": "GUID",
+    "line": 877
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_GUID_9@@",
+    "category": "GUID",
+    "line": 877
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_GUID_10@@",
+    "category": "GUID",
+    "line": 878
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_GUID_11@@",
+    "category": "GUID",
+    "line": 883
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 887
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_HEX_13@@",
+    "category": "HEX",
+    "line": 888
+  },
+  {
+    "path": "base/src/windows-authority.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 9
+  },
+  {
+    "path": "base/src/windows-authority.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 10
+  },
+  {
+    "path": "base/src/windows-authority.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 11
+  },
+  {
+    "path": "base/src/windows-demand.mjs",
+    "token": "@@VH_HOSTNAME_1@@",
+    "category": "HOSTNAME",
+    "line": 10
+  },
+  {
+    "path": "base/src/windows-demand.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 11
+  },
+  {
+    "path": "base/src/windows-demand.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 29
+  },
+  {
+    "path": "base/src/windows-demand.mjs",
+    "token": "@@VH_SYSTEM_ROOT_4@@",
+    "category": "SYSTEM_ROOT",
+    "line": 40
+  },
+  {
+    "path": "base/src/windows-service.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 8
+  },
+  {
+    "path": "base/src/windows-service.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 9
+  },
+  {
+    "path": "base/src/windows-service.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 10
+  },
+  {
+    "path": "base/src/windows-service.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 11
+  },
+  {
+    "path": "base/test/windows-ab3-state.test.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 67
+  },
+  {
+    "path": "base/test/windows-authority.test.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 17
+  },
+  {
+    "path": "base/test/windows-authority.test.mjs",
+    "token": "@@VH_DRIVE_2@@",
+    "category": "DRIVE",
+    "line": 161
+  },
+  {
+    "path": "base/test/windows-authority.test.mjs",
+    "token": "@@VH_HOSTNAME_3@@",
+    "category": "HOSTNAME",
+    "line": 161
+  },
+  {
+    "path": "base/test/windows-authority.test.mjs",
+    "token": "@@VH_PARTITION_4@@",
+    "category": "PARTITION",
+    "line": 203
+  },
+  {
+    "path": "base/test/windows-authority.test.mjs",
+    "token": "@@VH_GUID_5@@",
+    "category": "GUID",
+    "line": 297
+  },
+  {
+    "path": "base/test/windows-boot-observation.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 75
+  },
+  {
+    "path": "base/test/windows-guest-boot-encoding.ps1",
+    "token": "@@VH_TIME_1@@",
+    "category": "TIME",
+    "line": 14
+  },
+  {
+    "path": "base/test/windows-guest-boot-encoding.ps1",
+    "token": "@@VH_TIME_2@@",
+    "category": "TIME",
+    "line": 24
+  },
+  {
+    "path": "base/test/windows-guest-boot/Program.cs",
+    "token": "@@VH_SID_1@@",
+    "category": "SID",
+    "line": 17
+  },
+  {
+    "path": "base/test/windows-guest-boot/WindowsPackageTests.cs",
+    "token": "@@VH_SID_1@@",
+    "category": "SID",
+    "line": 178
+  },
+  {
+    "path": "base/test/windows-guest-work-volume.ps1",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 24
+  },
+  {
+    "path": "base/test/windows-guest-work-volume.ps1",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 25
+  },
+  {
+    "path": "base/test/windows-guest-work-volume.ps1",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 26
+  },
+  {
+    "path": "base/test/windows-guest-work-volume.ps1",
+    "token": "@@VH_TIME_4@@",
+    "category": "TIME",
+    "line": 39
+  },
+  {
+    "path": "base/test/windows-guest-work-volume.ps1",
+    "token": "@@VH_WORK_DRIVE_9001@@",
+    "category": "WORK_DRIVE",
+    "line": 61
+  },
+  {
+    "path": "base/test/windows-guest-work-volume.ps1",
+    "token": "@@VH_GUID_5@@",
+    "category": "GUID",
+    "line": 68
+  },
+  {
+    "path": "base/test/windows-guest-work-volume.ps1",
+    "token": "@@VH_WORK_DRIVE_9002@@",
+    "category": "WORK_DRIVE",
+    "line": 69
+  },
+  {
+    "path": "base/test/windows-guest-work-volume.ps1",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 106
+  },
+  {
+    "path": "base/test/windows-guest-work-volume.ps1",
+    "token": "@@VH_TIME_7@@",
+    "category": "TIME",
+    "line": 107
+  },
+  {
+    "path": "base/test/windows-guest-work-volume.ps1",
+    "token": "@@VH_GUID_8@@",
+    "category": "GUID",
+    "line": 107
+  },
+  {
+    "path": "base/test/windows-guest-work-volume.ps1",
+    "token": "@@VH_GUID_9@@",
+    "category": "GUID",
+    "line": 110
+  },
+  {
+    "path": "base/test/windows-guest-work-volume.ps1",
+    "token": "@@VH_GUID_10@@",
+    "category": "GUID",
+    "line": 110
+  },
+  {
+    "path": "base/test/windows-guest-work-volume.ps1",
+    "token": "@@VH_GUID_11@@",
+    "category": "GUID",
+    "line": 110
+  },
+  {
+    "path": "base/test/windows-guest-work-volume.ps1",
+    "token": "@@VH_GUID_12@@",
+    "category": "GUID",
+    "line": 110
+  },
+  {
+    "path": "base/test/windows-guest-work-volume.ps1",
+    "token": "@@VH_PROGRAM_ROOT_13@@",
+    "category": "PROGRAM_ROOT",
+    "line": 130
+  },
+  {
+    "path": "base/test/windows-guest-work-volume.ps1",
+    "token": "@@VH_WORKDIR_14@@",
+    "category": "WORKDIR",
+    "line": 130
+  },
+  {
+    "path": "base/test/windows-guest-work-volume.ps1",
+    "token": "@@VH_HOSTNAME_15@@",
+    "category": "HOSTNAME",
+    "line": 134
+  },
+  {
+    "path": "base/test/windows-guest-work-volume.ps1",
+    "token": "@@VH_GUID_16@@",
+    "category": "GUID",
+    "line": 146
+  },
+  {
+    "path": "base/test/windows-mcp-cleanup.test.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 31
+  },
+  {
+    "path": "base/test/windows-mcp-cleanup.test.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 32
+  },
+  {
+    "path": "base/test/windows-offline-project/native/identity-probe.c",
+    "token": "@@VH_WORKDIR_1@@",
+    "category": "WORKDIR",
+    "line": 88
+  },
+  {
+    "path": "base/test/windows-offline-project/native/identity-probe.c",
+    "token": "@@VH_WORKDIR_2@@",
+    "category": "WORKDIR",
+    "line": 172
+  },
+  {
+    "path": "base/test/windows-offline-project/native/identity-probe.c",
+    "token": "@@VH_WORKDIR_3@@",
+    "category": "WORKDIR",
+    "line": 172
+  },
+  {
+    "path": "base/test/windows-offline-project/native/identity-probe.c",
+    "token": "@@VH_WORKDIR_4@@",
+    "category": "WORKDIR",
+    "line": 172
+  },
+  {
+    "path": "base/test/windows-offline-project/native/identity-probe.c",
+    "token": "@@VH_WORKDIR_5@@",
+    "category": "WORKDIR",
+    "line": 172
+  },
+  {
+    "path": "base/test/windows-offline-project/native/identity-probe.c",
+    "token": "@@VH_WORKDIR_6@@",
+    "category": "WORKDIR",
+    "line": 178
+  },
+  {
+    "path": "base/test/windows-offline-project/native/identity-probe.c",
+    "token": "@@VH_WORKDIR_7@@",
+    "category": "WORKDIR",
+    "line": 179
+  },
+  {
+    "path": "base/test/windows-offline-project/native/identity-probe.c",
+    "token": "@@VH_HOST_ROOT_8@@",
+    "category": "HOST_ROOT",
+    "line": 180
+  },
+  {
+    "path": "base/test/windows-offline-project/native/identity-probe.c",
+    "token": "@@VH_HOST_ROOT_9@@",
+    "category": "HOST_ROOT",
+    "line": 183
+  },
+  {
+    "path": "base/test/windows-offline-project/native/identity-probe.c",
+    "token": "@@VH_WORK_DRIVE_9001@@",
+    "category": "WORK_DRIVE",
+    "line": 191
+  },
+  {
+    "path": "base/test/windows-offline-project/native/identity-probe.c",
+    "token": "@@VH_SYSTEM_ROOT_10@@",
+    "category": "SYSTEM_ROOT",
+    "line": 202
+  },
+  {
+    "path": "base/test/windows-offline-project/native/identity-probe.c",
+    "token": "@@VH_HOST_ROOT_11@@",
+    "category": "HOST_ROOT",
+    "line": 205
+  },
+  {
+    "path": "base/test/windows-power.ps1",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 51
+  },
+  {
+    "path": "base/test/windows-power.ps1",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 56
+  },
+  {
+    "path": "base/test/windows-runtime-acl.ps1",
+    "token": "@@VH_SID_1@@",
+    "category": "SID",
+    "line": 10
+  },
+  {
+    "path": "base/test/windows-runtime-acl.ps1",
+    "token": "@@VH_CAPABILITY_9001@@",
+    "category": "CAPABILITY",
+    "line": 11
+  },
+  {
+    "path": "base/test/windows-stability.test.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 11
+  },
+  {
+    "path": "base/tools.json",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 3
+  },
+  {
+    "path": "base/tools.json",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 4
+  },
+  {
+    "path": "base/tools.json",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 5
+  },
+  {
+    "path": "image/deploy/initialize.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 63
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 840
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 841
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 841
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 842
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 843
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 849
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 876
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_GUID_8@@",
+    "category": "GUID",
+    "line": 877
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_GUID_9@@",
+    "category": "GUID",
+    "line": 877
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_GUID_10@@",
+    "category": "GUID",
+    "line": 878
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_GUID_11@@",
+    "category": "GUID",
+    "line": 883
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 887
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_HEX_13@@",
+    "category": "HEX",
+    "line": 888
+  },
+  {
+    "path": "image/src/windows-service.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 8
+  },
+  {
+    "path": "image/src/windows-service.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 9
+  },
+  {
+    "path": "image/src/windows-service.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 10
+  },
+  {
+    "path": "image/src/windows-service.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 11
+  },
+  {
+    "path": "image/src/node-entry.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 18
+  },
+  {
+    "path": "image/src/node-entry.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 23
+  },
+  {
+    "path": "image/src/node-entry.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 24
+  },
+  {
+    "path": "image/src/node-entry.mjs",
+    "token": "@@VH_HOST_ROOT_4@@",
+    "category": "HOST_ROOT",
+    "line": 33
+  },
+  {
+    "path": "image/src/service-config.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "image/src/project-client.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 33
+  },
+  {
+    "path": "image/src/e-profile.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 4
+  },
+  {
+    "path": "image/src/e-profile.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 5
+  },
+  {
+    "path": "image/src/e-profile.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 6
+  },
+  {
+    "path": "image/src/e-profile.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 7
+  },
+  {
+    "path": "image/deploy/windows-security-state.ps1",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 12
+  },
+  {
+    "path": "image/deploy/windows-security-state.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 14
+  },
+  {
+    "path": "image/deploy/windows-security-state.ps1",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 15
+  },
+  {
+    "path": "image/deploy/windows-security-state.ps1",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 16
+  },
+  {
+    "path": "image/deploy/windows-security-state.ps1",
+    "token": "@@VH_LOCATION_5@@",
+    "category": "LOCATION",
+    "line": 38
+  },
+  {
+    "path": "image/deploy/windows-security-state.ps1",
+    "token": "@@VH_HOSTNAME_6@@",
+    "category": "HOSTNAME",
+    "line": 38
+  },
+  {
+    "path": "image/deploy/windows-security-state.ps1",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 42
+  },
+  {
+    "path": "image/deploy/windows-security-state.ps1",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 43
+  },
+  {
+    "path": "image/deploy/windows-security-state.ps1",
+    "token": "@@VH_HEX_9@@",
+    "category": "HEX",
+    "line": 45
+  },
+  {
+    "path": "image/deploy/windows-security-state.ps1",
+    "token": "@@VH_HOSTNAME_10@@",
+    "category": "HOSTNAME",
+    "line": 70
+  },
+  {
+    "path": "image/deploy/windows-business-session.ps1",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 11
+  },
+  {
+    "path": "image/deploy/windows-business-session.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "image/deploy/windows-business-session.ps1",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 13
+  },
+  {
+    "path": "image/deploy/windows-business-session.ps1",
+    "token": "@@VH_HOST_ROOT_4@@",
+    "category": "HOST_ROOT",
+    "line": 16
+  },
+  {
+    "path": "image/deploy/windows-business-session.ps1",
+    "token": "@@VH_HOST_ROOT_5@@",
+    "category": "HOST_ROOT",
+    "line": 17
+  },
+  {
+    "path": "image/deploy/windows-business-session.ps1",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 19
+  },
+  {
+    "path": "image/deploy/windows-business-session.ps1",
+    "token": "@@VH_HOSTNAME_7@@",
+    "category": "HOSTNAME",
+    "line": 69
+  },
+  {
+    "path": "image/deploy/windows-business-session.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_8@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 69
+  },
+  {
+    "path": "image/deploy/windows-business-session.ps1",
+    "token": "@@VH_DRIVE_9@@",
+    "category": "DRIVE",
+    "line": 71
+  },
+  {
+    "path": "image/deploy/windows-business-session.ps1",
+    "token": "@@VH_DRIVE_10@@",
+    "category": "DRIVE",
+    "line": 115
+  },
+  {
+    "path": "image/deploy/windows-business-session.ps1",
+    "token": "@@VH_DRIVE_11@@",
+    "category": "DRIVE",
+    "line": 116
+  },
+  {
+    "path": "image/deploy/windows-business-session.ps1",
+    "token": "@@VH_DRIVE_12@@",
+    "category": "DRIVE",
+    "line": 117
+  },
+  {
+    "path": "image/deploy/windows-business-session.ps1",
+    "token": "@@VH_WORKDIR_13@@",
+    "category": "WORKDIR",
+    "line": 119
+  },
+  {
+    "path": "image/deploy/windows-business-session.ps1",
+    "token": "@@VH_WORKDIR_14@@",
+    "category": "WORKDIR",
+    "line": 121
+  },
+  {
+    "path": "image/deploy/windows-business-session.ps1",
+    "token": "@@VH_WORKDIR_15@@",
+    "category": "WORKDIR",
+    "line": 122
+  },
+  {
+    "path": "image/deploy/windows-business-session.ps1",
+    "token": "@@VH_WORKDIR_16@@",
+    "category": "WORKDIR",
+    "line": 124
+  },
+  {
+    "path": "image/deploy/windows-business-session.ps1",
+    "token": "@@VH_WORKDIR_17@@",
+    "category": "WORKDIR",
+    "line": 124
+  },
+  {
+    "path": "image/deploy/windows-business-session.ps1",
+    "token": "@@VH_WORKDIR_18@@",
+    "category": "WORKDIR",
+    "line": 124
+  },
+  {
+    "path": "image/deploy/windows-business-session.ps1",
+    "token": "@@VH_WORKDIR_19@@",
+    "category": "WORKDIR",
+    "line": 125
+  },
+  {
+    "path": "image/deploy/windows-business-session.ps1",
+    "token": "@@VH_WORKDIR_20@@",
+    "category": "WORKDIR",
+    "line": 128
+  },
+  {
+    "path": "image/deploy/windows-business-session.ps1",
+    "token": "@@VH_HOST_ROOT_21@@",
+    "category": "HOST_ROOT",
+    "line": 129
+  },
+  {
+    "path": "image/deploy/windows-g3.ps1",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 9
+  },
+  {
+    "path": "image/deploy/windows-g3.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 10
+  },
+  {
+    "path": "image/deploy/windows-g3.ps1",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 11
+  },
+  {
+    "path": "image/deploy/windows-g3.ps1",
+    "token": "@@VH_LOCATION_4@@",
+    "category": "LOCATION",
+    "line": 12
+  },
+  {
+    "path": "image/deploy/windows-g3.ps1",
+    "token": "@@VH_HOSTNAME_5@@",
+    "category": "HOSTNAME",
+    "line": 12
+  },
+  {
+    "path": "image/deploy/windows-g3.ps1",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 15
+  },
+  {
+    "path": "image/deploy/windows-g3.ps1",
+    "token": "@@VH_HOSTNAME_7@@",
+    "category": "HOSTNAME",
+    "line": 50
+  },
+  {
+    "path": "image/deploy/windows-g3.ps1",
+    "token": "@@VH_CAPABILITY_9001@@",
+    "category": "CAPABILITY",
+    "line": 195
+  },
+  {
+    "path": "image/deploy/windows-preserve-incident.ps1",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 15
+  },
+  {
+    "path": "image/deploy/windows-preserve-incident.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 16
+  },
+  {
+    "path": "image/deploy/windows-preserve-incident.ps1",
+    "token": "@@VH_LOCATION_3@@",
+    "category": "LOCATION",
+    "line": 17
+  },
+  {
+    "path": "image/deploy/windows-preserve-incident.ps1",
+    "token": "@@VH_HOSTNAME_4@@",
+    "category": "HOSTNAME",
+    "line": 17
+  },
+  {
+    "path": "image/deploy/windows-preserve-incident.ps1",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 43
+  },
+  {
+    "path": "image/deploy/windows-preserve-incident.ps1",
+    "token": "@@VH_HOSTNAME_6@@",
+    "category": "HOSTNAME",
+    "line": 55
+  },
+  {
+    "path": "image/deploy/windows-archive-incident.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "image/deploy/windows-archive-incident.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 13
+  },
+  {
+    "path": "image/deploy/windows-archive-incident.ps1",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 14
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 18
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_LOCATION_2@@",
+    "category": "LOCATION",
+    "line": 19
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_HOSTNAME_3@@",
+    "category": "HOSTNAME",
+    "line": 19
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 22
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 23
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 24
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_HOST_ROOT_7@@",
+    "category": "HOST_ROOT",
+    "line": 31
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_HOSTNAME_8@@",
+    "category": "HOSTNAME",
+    "line": 224
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_HOSTNAME_9@@",
+    "category": "HOSTNAME",
+    "line": 225
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_CAPABILITY_9001@@",
+    "category": "CAPABILITY",
+    "line": 238
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 259
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_DRIVE_11@@",
+    "category": "DRIVE",
+    "line": 317
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_GUID_12@@",
+    "category": "GUID",
+    "line": 322
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_HOST_DRIVE_9002@@",
+    "category": "HOST_DRIVE",
+    "line": 326
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_HOST_ROOT_13@@",
+    "category": "HOST_ROOT",
+    "line": 453
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_HOST_ROOT_14@@",
+    "category": "HOST_ROOT",
+    "line": 456
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_HOST_ROOT_15@@",
+    "category": "HOST_ROOT",
+    "line": 485
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_HOST_ROOT_16@@",
+    "category": "HOST_ROOT",
+    "line": 486
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_17@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 516
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_HOSTNAME_18@@",
+    "category": "HOSTNAME",
+    "line": 518
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_19@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 518
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_HOSTNAME_20@@",
+    "category": "HOSTNAME",
+    "line": 520
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_21@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 520
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_HOSTNAME_22@@",
+    "category": "HOSTNAME",
+    "line": 530
+  },
+  {
+    "path": "image/deploy/windows-g1.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_23@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 530
+  },
+  {
+    "path": "image/deploy/windows-job-state.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 13
+  },
+  {
+    "path": "image/deploy/windows-job-state.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 14
+  },
+  {
+    "path": "image/deploy/windows-job-state.mjs",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 330
+  },
+  {
+    "path": "image/deploy/windows-open-session.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 7
+  },
+  {
+    "path": "image/deploy/windows-open-session.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 8
+  },
+  {
+    "path": "image/deploy/windows-open-session.ps1",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 9
+  },
+  {
+    "path": "image/deploy/windows-open-session.ps1",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 59
+  },
+  {
+    "path": "image/deploy/windows-open-session.ps1",
+    "token": "@@VH_HOSTNAME_5@@",
+    "category": "HOSTNAME",
+    "line": 71
+  },
+  {
+    "path": "image/deploy/windows-open-session.ps1",
+    "token": "@@VH_HOSTNAME_6@@",
+    "category": "HOSTNAME",
+    "line": 76
+  },
+  {
+    "path": "image/deploy/windows-open-session.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_7@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 76
+  },
+  {
+    "path": "image/deploy/windows-open-session.ps1",
+    "token": "@@VH_HOSTNAME_8@@",
+    "category": "HOSTNAME",
+    "line": 77
+  },
+  {
+    "path": "image/deploy/windows-open-session.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_9@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 77
+  },
+  {
+    "path": "image/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 7
+  },
+  {
+    "path": "image/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 8
+  },
+  {
+    "path": "image/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 24
+  },
+  {
+    "path": "image/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_LOCATION_4@@",
+    "category": "LOCATION",
+    "line": 40
+  },
+  {
+    "path": "image/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_HOSTNAME_5@@",
+    "category": "HOSTNAME",
+    "line": 40
+  },
+  {
+    "path": "image/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_HOSTNAME_6@@",
+    "category": "HOSTNAME",
+    "line": 120
+  },
+  {
+    "path": "image/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_LOCATION_7@@",
+    "category": "LOCATION",
+    "line": 240
+  },
+  {
+    "path": "image/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_HOSTNAME_8@@",
+    "category": "HOSTNAME",
+    "line": 240
+  },
+  {
+    "path": "image/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_DRIVE_9@@",
+    "category": "DRIVE",
+    "line": 307
+  },
+  {
+    "path": "image/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_HOSTNAME_10@@",
+    "category": "HOSTNAME",
+    "line": 385
+  },
+  {
+    "path": "image/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_HOSTNAME_11@@",
+    "category": "HOSTNAME",
+    "line": 421
+  },
+  {
+    "path": "image/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_DRIVE_12@@",
+    "category": "DRIVE",
+    "line": 620
+  },
+  {
+    "path": "image/deploy/windows-run-automatic.ps1",
+    "token": "@@VH_HOSTNAME_13@@",
+    "category": "HOSTNAME",
+    "line": 698
+  },
+  {
+    "path": "image/deploy/windows-stage-cold-boot.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 14
+  },
+  {
+    "path": "image/deploy/windows-stage-cold-boot.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 15
+  },
+  {
+    "path": "image/deploy/windows-stage-cold-boot.ps1",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 16
+  },
+  {
+    "path": "image/deploy/windows-stage-cold-boot.ps1",
+    "token": "@@VH_LOCATION_4@@",
+    "category": "LOCATION",
+    "line": 17
+  },
+  {
+    "path": "image/deploy/windows-stage-cold-boot.ps1",
+    "token": "@@VH_HOSTNAME_5@@",
+    "category": "HOSTNAME",
+    "line": 17
+  },
+  {
+    "path": "image/deploy/windows-stage-cold-boot.ps1",
+    "token": "@@VH_HOSTNAME_6@@",
+    "category": "HOSTNAME",
+    "line": 42
+  },
+  {
+    "path": "image/deploy/windows-stage-cold-boot.ps1",
+    "token": "@@VH_HOST_ROOT_7@@",
+    "category": "HOST_ROOT",
+    "line": 119
+  },
+  {
+    "path": "image/deploy/windows-stage-cold-boot.ps1",
+    "token": "@@VH_HOST_ROOT_8@@",
+    "category": "HOST_ROOT",
+    "line": 119
+  },
+  {
+    "path": "image/deploy/windows-stage-cold-boot.ps1",
+    "token": "@@VH_HOST_ROOT_9@@",
+    "category": "HOST_ROOT",
+    "line": 125
+  },
+  {
+    "path": "image/deploy/windows-stage-cold-boot.ps1",
+    "token": "@@VH_HOST_ROOT_10@@",
+    "category": "HOST_ROOT",
+    "line": 134
+  },
+  {
+    "path": "image/src/access.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "image/src/windows-authority.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 9
+  },
+  {
+    "path": "image/src/windows-authority.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 10
+  },
+  {
+    "path": "image/src/windows-authority.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 11
+  },
+  {
+    "path": "image/src/windows-demand.mjs",
+    "token": "@@VH_HOSTNAME_1@@",
+    "category": "HOSTNAME",
+    "line": 10
+  },
+  {
+    "path": "image/src/windows-demand.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 11
+  },
+  {
+    "path": "image/src/windows-demand.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 29
+  },
+  {
+    "path": "image/src/windows-demand.mjs",
+    "token": "@@VH_SYSTEM_ROOT_4@@",
+    "category": "SYSTEM_ROOT",
+    "line": 40
+  },
+  {
+    "path": "image/src/dev-policy.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 7
+  },
+  {
+    "path": "image/src/dev-policy.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 8
+  },
+  {
+    "path": "image/src/dev-policy.mjs",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 9
+  },
+  {
+    "path": "image/deploy/windows-runtime-state.ps1",
+    "token": "@@VH_HOST_DRIVE_9001@@",
+    "category": "HOST_DRIVE",
+    "line": 211
+  },
+  {
+    "path": "image/deploy/windows-runtime-state.ps1",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 287
+  },
+  {
+    "path": "image/deploy/windows-runtime-state.ps1",
+    "token": "@@VH_HOSTNAME_2@@",
+    "category": "HOSTNAME",
+    "line": 288
+  },
+  {
+    "path": "image/deploy/windows-runtime-state.ps1",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 497
+  },
+  {
+    "path": "image/deploy/windows-runtime-state.ps1",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 498
+  },
+  {
+    "path": "image/deploy/windows-runtime-state.ps1",
+    "token": "@@VH_CAPABILITY_9002@@",
+    "category": "CAPABILITY",
+    "line": 551
+  },
+  {
+    "path": "image/deploy/windows-runtime-state.ps1",
+    "token": "@@VH_GUID_5@@",
+    "category": "GUID",
+    "line": 555
+  },
+  {
+    "path": "image/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 11
+  },
+  {
+    "path": "image/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "image/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_LOCATION_3@@",
+    "category": "LOCATION",
+    "line": 14
+  },
+  {
+    "path": "image/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_HOSTNAME_4@@",
+    "category": "HOSTNAME",
+    "line": 14
+  },
+  {
+    "path": "image/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_GUID_5@@",
+    "category": "GUID",
+    "line": 15
+  },
+  {
+    "path": "image/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 17
+  },
+  {
+    "path": "image/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_HOSTNAME_7@@",
+    "category": "HOSTNAME",
+    "line": 183
+  },
+  {
+    "path": "image/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 193
+  },
+  {
+    "path": "image/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_HEX_9@@",
+    "category": "HEX",
+    "line": 195
+  },
+  {
+    "path": "image/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 196
+  },
+  {
+    "path": "image/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_HEX_11@@",
+    "category": "HEX",
+    "line": 197
+  },
+  {
+    "path": "image/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_PARTITION_12@@",
+    "category": "PARTITION",
+    "line": 198
+  },
+  {
+    "path": "image/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_GUID_13@@",
+    "category": "GUID",
+    "line": 199
+  },
+  {
+    "path": "image/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_HOSTNAME_14@@",
+    "category": "HOSTNAME",
+    "line": 206
+  },
+  {
+    "path": "image/deploy/windows-runtime-reset.ps1",
+    "token": "@@VH_HOSTNAME_15@@",
+    "category": "HOSTNAME",
+    "line": 215
+  },
+  {
+    "path": "image/deploy/windows-harness.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 68
+  },
+  {
+    "path": "image/deploy/windows-harness.ps1",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 72
+  },
+  {
+    "path": "image/deploy/windows-migrate-runtime-storage.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "image/deploy/windows-migrate-runtime-storage.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 13
+  },
+  {
+    "path": "image/deploy/windows-migrate-runtime-storage.ps1",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 18
+  },
+  {
+    "path": "image/deploy/windows-migrate-runtime-storage.ps1",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 19
+  },
+  {
+    "path": "image/deploy/windows-migrate-runtime-storage.ps1",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 20
+  },
+  {
+    "path": "image/deploy/windows-migrate-runtime-storage.ps1",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 21
+  },
+  {
+    "path": "image/deploy/windows-migrate-runtime-storage.ps1",
+    "token": "@@VH_LOCATION_7@@",
+    "category": "LOCATION",
+    "line": 22
+  },
+  {
+    "path": "image/deploy/windows-migrate-runtime-storage.ps1",
+    "token": "@@VH_HOSTNAME_8@@",
+    "category": "HOSTNAME",
+    "line": 22
+  },
+  {
+    "path": "image/deploy/windows-migrate-runtime-storage.ps1",
+    "token": "@@VH_HOSTNAME_9@@",
+    "category": "HOSTNAME",
+    "line": 50
+  },
+  {
+    "path": "image/deploy/windows-migrate-runtime-storage.ps1",
+    "token": "@@VH_HOSTNAME_10@@",
+    "category": "HOSTNAME",
+    "line": 51
+  },
+  {
+    "path": "image/deploy/windows-migrate-runtime-storage.ps1",
+    "token": "@@VH_HOST_ROOT_11@@",
+    "category": "HOST_ROOT",
+    "line": 55
+  },
+  {
+    "path": "image/deploy/windows-migrate-runtime-storage.ps1",
+    "token": "@@VH_HOST_ROOT_12@@",
+    "category": "HOST_ROOT",
+    "line": 56
+  },
+  {
+    "path": "image/deploy/windows-runtime-volume.ps1",
+    "token": "@@VH_LOCATION_1@@",
+    "category": "LOCATION",
+    "line": 90
+  },
+  {
+    "path": "image/deploy/windows-runtime-volume.ps1",
+    "token": "@@VH_HOSTNAME_2@@",
+    "category": "HOSTNAME",
+    "line": 90
+  },
+  {
+    "path": "image/deploy/windows-runtime-volume.ps1",
+    "token": "@@VH_LOCATION_3@@",
+    "category": "LOCATION",
+    "line": 94
+  },
+  {
+    "path": "image/deploy/windows-runtime-volume.ps1",
+    "token": "@@VH_HOSTNAME_4@@",
+    "category": "HOSTNAME",
+    "line": 94
+  },
+  {
+    "path": "image/deploy/windows-runtime-volume.ps1",
+    "token": "@@VH_HOST_DRIVE_9001@@",
+    "category": "HOST_DRIVE",
+    "line": 195
+  },
+  {
+    "path": "image/deploy/windows-runtime-volume.ps1",
+    "token": "@@VH_LOCATION_5@@",
+    "category": "LOCATION",
+    "line": 197
+  },
+  {
+    "path": "image/deploy/windows-runtime-volume.ps1",
+    "token": "@@VH_HOSTNAME_6@@",
+    "category": "HOSTNAME",
+    "line": 197
+  },
+  {
+    "path": "image/deploy/windows-runtime-volume.ps1",
+    "token": "@@VH_DRIVE_7@@",
+    "category": "DRIVE",
+    "line": 203
+  },
+  {
+    "path": "image/deploy/windows-runtime-volume.ps1",
+    "token": "@@VH_HOST_DRIVE_9002@@",
+    "category": "HOST_DRIVE",
+    "line": 208
+  },
+  {
+    "path": "image/deploy/windows-runtime-volume.ps1",
+    "token": "@@VH_DRIVE_8@@",
+    "category": "DRIVE",
+    "line": 209
+  },
+  {
+    "path": "image/deploy/windows-runtime-volume.ps1",
+    "token": "@@VH_DRIVE_9@@",
+    "category": "DRIVE",
+    "line": 233
+  },
+  {
+    "path": "image/deploy/windows-package-maintenance.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "image/deploy/windows-package-maintenance.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 13
+  },
+  {
+    "path": "image/deploy/windows-package-maintenance.ps1",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 19
+  },
+  {
+    "path": "image/deploy/windows-package-maintenance.ps1",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 20
+  },
+  {
+    "path": "image/deploy/windows-package-maintenance.ps1",
+    "token": "@@VH_HOST_ROOT_5@@",
+    "category": "HOST_ROOT",
+    "line": 50
+  },
+  {
+    "path": "image/deploy/windows-package-maintenance.ps1",
+    "token": "@@VH_LOCATION_6@@",
+    "category": "LOCATION",
+    "line": 80
+  },
+  {
+    "path": "image/deploy/windows-package-maintenance.ps1",
+    "token": "@@VH_HOSTNAME_7@@",
+    "category": "HOSTNAME",
+    "line": 80
+  },
+  {
+    "path": "image/deploy/windows-package-maintenance.ps1",
+    "token": "@@VH_HOSTNAME_8@@",
+    "category": "HOSTNAME",
+    "line": 87
+  },
+  {
+    "path": "image/deploy/windows-package-maintenance.ps1",
+    "token": "@@VH_HOSTNAME_9@@",
+    "category": "HOSTNAME",
+    "line": 119
+  },
+  {
+    "path": "image/deploy/windows-package-maintenance.ps1",
+    "token": "@@VH_HOSTNAME_10@@",
+    "category": "HOSTNAME",
+    "line": 121
+  },
+  {
+    "path": "image/deploy/windows-preserving-maintenance.ps1",
+    "token": "@@VH_LOCATION_1@@",
+    "category": "LOCATION",
+    "line": 72
+  },
+  {
+    "path": "image/deploy/windows-preserving-maintenance.ps1",
+    "token": "@@VH_HOSTNAME_2@@",
+    "category": "HOSTNAME",
+    "line": 72
+  },
+  {
+    "path": "image/deploy/windows-preserving-maintenance.ps1",
+    "token": "@@VH_DRIVE_3@@",
+    "category": "DRIVE",
+    "line": 78
+  },
+  {
+    "path": "compat/src/c1-controller.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 8
+  },
+  {
+    "path": "compat/src/c1-controller.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 9
+  },
+  {
+    "path": "compat/src/c1-controller.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 22
+  },
+  {
+    "path": "compat/src/c1-controller.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 22
+  },
+  {
+    "path": "compat/src/d-transport.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 56
+  },
+  {
+    "path": "compat/src/d-transport.mjs",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 120
+  },
+  {
+    "path": "compat/src/dev-demand.mjs",
+    "token": "@@VH_SYSTEM_ROOT_1@@",
+    "category": "SYSTEM_ROOT",
+    "line": 11
+  },
+  {
+    "path": "compat/src/dev-demand.mjs",
+    "token": "@@VH_SYSTEM_ROOT_2@@",
+    "category": "SYSTEM_ROOT",
+    "line": 107
+  },
+  {
+    "path": "compat/src/dev-demand.mjs",
+    "token": "@@VH_HOSTNAME_3@@",
+    "category": "HOSTNAME",
+    "line": 107
+  },
+  {
+    "path": "compat/src/dev-entry.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 16
+  },
+  {
+    "path": "compat/src/dev-entry.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 20
+  },
+  {
+    "path": "compat/src/dev-service.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 19
+  },
+  {
+    "path": "compat/src/dev-service.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 20
+  },
+  {
+    "path": "compat/src/dev-service.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 21
+  },
+  {
+    "path": "compat/src/dev-service.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 85
+  },
+  {
+    "path": "compat/src/dev-service.mjs",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 86
+  },
+  {
+    "path": "compat/src/dev-service.mjs",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 106
+  },
+  {
+    "path": "compat/src/dev-service.mjs",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 107
+  },
+  {
+    "path": "compat/src/dev-service.mjs",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 112
+  },
+  {
+    "path": "compat/src/e-service.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 13
+  },
+  {
+    "path": "compat/src/e-service.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 14
+  },
+  {
+    "path": "compat/src/e-service.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 23
+  },
+  {
+    "path": "compat/src/e-service.mjs",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 41
+  },
+  {
+    "path": "compat/src/e-service.mjs",
+    "token": "@@VH_GUID_5@@",
+    "category": "GUID",
+    "line": 93
+  },
+  {
+    "path": "compat/src/e-service.mjs",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 94
+  },
+  {
+    "path": "compat/src/e-service.mjs",
+    "token": "@@VH_GUID_7@@",
+    "category": "GUID",
+    "line": 94
+  },
+  {
+    "path": "compat/src/e-service.mjs",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 95
+  },
+  {
+    "path": "compat/src/e-service.mjs",
+    "token": "@@VH_GUID_9@@",
+    "category": "GUID",
+    "line": 96
+  },
+  {
+    "path": "compat/src/e-service.mjs",
+    "token": "@@VH_GUID_10@@",
+    "category": "GUID",
+    "line": 101
+  },
+  {
+    "path": "compat/src/e-transport.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 65
+  },
+  {
+    "path": "compat/src/e-transport.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 66
+  },
+  {
+    "path": "compat/src/e-transport.mjs",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 67
+  },
+  {
+    "path": "compat/src/e-transport.mjs",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 68
+  },
+  {
+    "path": "compat/src/er-lifecycle.mjs",
+    "token": "@@VH_SYSTEM_ROOT_1@@",
+    "category": "SYSTEM_ROOT",
+    "line": 13
+  },
+  {
+    "path": "compat/src/maint-audit-review.mjs",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 7
+  },
+  {
+    "path": "base/test/windows-release-dependencies.ps1",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 9
+  },
+  {
+    "path": "base/test/windows-wr.test.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 19
+  },
+  {
+    "path": "image/src/er-lifecycle.mjs",
+    "token": "@@VH_SYSTEM_ROOT_1@@",
+    "category": "SYSTEM_ROOT",
+    "line": 13
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 4
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 5
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 7
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 10
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 11
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 12
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 13
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_GUID_8@@",
+    "category": "GUID",
+    "line": 14
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HEX_9@@",
+    "category": "HEX",
+    "line": 15
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_GUID_10@@",
+    "category": "GUID",
+    "line": 16
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HOSTNAME_11@@",
+    "category": "HOSTNAME",
+    "line": 17
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HOSTNAME_12@@",
+    "category": "HOSTNAME",
+    "line": 18
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HOSTNAME_13@@",
+    "category": "HOSTNAME",
+    "line": 18
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HOST_ROOT_14@@",
+    "category": "HOST_ROOT",
+    "line": 19
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HISTORIC_15@@",
+    "category": "HISTORIC",
+    "line": 79
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HISTORIC_16@@",
+    "category": "HISTORIC",
+    "line": 79
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HOSTNAME_17@@",
+    "category": "HOSTNAME",
+    "line": 86
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HEX_18@@",
+    "category": "HEX",
+    "line": 98
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HEX_19@@",
+    "category": "HEX",
+    "line": 99
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HEX_20@@",
+    "category": "HEX",
+    "line": 100
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HOSTNAME_21@@",
+    "category": "HOSTNAME",
+    "line": 127
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HEX_22@@",
+    "category": "HEX",
+    "line": 172
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HEX_23@@",
+    "category": "HEX",
+    "line": 173
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HEX_24@@",
+    "category": "HEX",
+    "line": 174
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HEX_25@@",
+    "category": "HEX",
+    "line": 175
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HISTORIC_26@@",
+    "category": "HISTORIC",
+    "line": 176
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HEX_27@@",
+    "category": "HEX",
+    "line": 176
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HEX_28@@",
+    "category": "HEX",
+    "line": 177
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HISTORIC_29@@",
+    "category": "HISTORIC",
+    "line": 177
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HEX_30@@",
+    "category": "HEX",
+    "line": 177
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HEX_31@@",
+    "category": "HEX",
+    "line": 177
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HOST_ROOT_32@@",
+    "category": "HOST_ROOT",
+    "line": 178
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HEX_33@@",
+    "category": "HEX",
+    "line": 179
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HEX_34@@",
+    "category": "HEX",
+    "line": 190
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HEX_35@@",
+    "category": "HEX",
+    "line": 204
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HOST_ROOT_36@@",
+    "category": "HOST_ROOT",
+    "line": 216
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HOST_ROOT_37@@",
+    "category": "HOST_ROOT",
+    "line": 217
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HISTORIC_38@@",
+    "category": "HISTORIC",
+    "line": 221
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HISTORIC_39@@",
+    "category": "HISTORIC",
+    "line": 236
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HEX_40@@",
+    "category": "HEX",
+    "line": 237
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HISTORY_9001@@",
+    "category": "HISTORY",
+    "line": 251
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HEX_41@@",
+    "category": "HEX",
+    "line": 251
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HISTORY_9002@@",
+    "category": "HISTORY",
+    "line": 279
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HISTORIC_42@@",
+    "category": "HISTORIC",
+    "line": 293
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HEX_43@@",
+    "category": "HEX",
+    "line": 295
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HISTORIC_44@@",
+    "category": "HISTORIC",
+    "line": 363
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HISTORIC_45@@",
+    "category": "HISTORIC",
+    "line": 368
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HISTORIC_46@@",
+    "category": "HISTORIC",
+    "line": 369
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HISTORIC_47@@",
+    "category": "HISTORIC",
+    "line": 384
+  },
+  {
+    "path": "maintenance/resume-runtime.ps1",
+    "token": "@@VH_HISTORIC_48@@",
+    "category": "HISTORIC",
+    "line": 403
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 4
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 5
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 7
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 10
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 11
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 12
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 13
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_GUID_8@@",
+    "category": "GUID",
+    "line": 14
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HEX_9@@",
+    "category": "HEX",
+    "line": 15
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_GUID_10@@",
+    "category": "GUID",
+    "line": 16
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HOSTNAME_11@@",
+    "category": "HOSTNAME",
+    "line": 17
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HOSTNAME_12@@",
+    "category": "HOSTNAME",
+    "line": 18
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HOSTNAME_13@@",
+    "category": "HOSTNAME",
+    "line": 18
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HOST_ROOT_14@@",
+    "category": "HOST_ROOT",
+    "line": 19
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HISTORIC_15@@",
+    "category": "HISTORIC",
+    "line": 70
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HISTORIC_16@@",
+    "category": "HISTORIC",
+    "line": 70
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HOSTNAME_17@@",
+    "category": "HOSTNAME",
+    "line": 77
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HEX_18@@",
+    "category": "HEX",
+    "line": 89
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HEX_19@@",
+    "category": "HEX",
+    "line": 90
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HEX_20@@",
+    "category": "HEX",
+    "line": 91
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HEX_21@@",
+    "category": "HEX",
+    "line": 118
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HEX_22@@",
+    "category": "HEX",
+    "line": 119
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HEX_23@@",
+    "category": "HEX",
+    "line": 120
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HEX_24@@",
+    "category": "HEX",
+    "line": 121
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HISTORIC_25@@",
+    "category": "HISTORIC",
+    "line": 122
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HEX_26@@",
+    "category": "HEX",
+    "line": 122
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HEX_27@@",
+    "category": "HEX",
+    "line": 123
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HISTORIC_28@@",
+    "category": "HISTORIC",
+    "line": 123
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HEX_29@@",
+    "category": "HEX",
+    "line": 123
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HEX_30@@",
+    "category": "HEX",
+    "line": 123
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HOST_ROOT_31@@",
+    "category": "HOST_ROOT",
+    "line": 124
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HEX_32@@",
+    "category": "HEX",
+    "line": 125
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HISTORY_9001@@",
+    "category": "HISTORY",
+    "line": 138
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HEX_33@@",
+    "category": "HEX",
+    "line": 138
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HISTORIC_34@@",
+    "category": "HISTORIC",
+    "line": 143
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HEX_35@@",
+    "category": "HEX",
+    "line": 155
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HISTORIC_36@@",
+    "category": "HISTORIC",
+    "line": 168
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_HISTORIC_37@@",
+    "category": "HISTORIC",
+    "line": 171
+  },
+  {
+    "path": "maintenance/finish-verify.ps1",
+    "token": "@@VH_GUID_38@@",
+    "category": "GUID",
+    "line": 172
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 2
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 7
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 8
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 10
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_AUTHORIZATION_9001@@",
+    "category": "AUTHORIZATION",
+    "line": 11
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 14
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 18
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 22
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 26
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_9@@",
+    "category": "HEX",
+    "line": 30
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 34
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_11@@",
+    "category": "HEX",
+    "line": 38
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 42
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_13@@",
+    "category": "HEX",
+    "line": 46
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_14@@",
+    "category": "HEX",
+    "line": 50
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_15@@",
+    "category": "HEX",
+    "line": 54
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_16@@",
+    "category": "HEX",
+    "line": 58
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_17@@",
+    "category": "HEX",
+    "line": 62
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_18@@",
+    "category": "HEX",
+    "line": 66
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_19@@",
+    "category": "HEX",
+    "line": 70
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_20@@",
+    "category": "HEX",
+    "line": 74
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_21@@",
+    "category": "HEX",
+    "line": 78
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_22@@",
+    "category": "HEX",
+    "line": 82
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_23@@",
+    "category": "HEX",
+    "line": 86
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_24@@",
+    "category": "HEX",
+    "line": 90
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_25@@",
+    "category": "HEX",
+    "line": 94
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_26@@",
+    "category": "HEX",
+    "line": 98
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_27@@",
+    "category": "HEX",
+    "line": 102
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_28@@",
+    "category": "HEX",
+    "line": 106
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_29@@",
+    "category": "HEX",
+    "line": 110
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_30@@",
+    "category": "HEX",
+    "line": 114
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_31@@",
+    "category": "HEX",
+    "line": 118
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_32@@",
+    "category": "HEX",
+    "line": 122
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_33@@",
+    "category": "HEX",
+    "line": 126
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_34@@",
+    "category": "HEX",
+    "line": 130
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_35@@",
+    "category": "HEX",
+    "line": 134
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_36@@",
+    "category": "HEX",
+    "line": 138
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_37@@",
+    "category": "HEX",
+    "line": 142
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_38@@",
+    "category": "HEX",
+    "line": 146
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_39@@",
+    "category": "HEX",
+    "line": 150
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_40@@",
+    "category": "HEX",
+    "line": 154
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_41@@",
+    "category": "HEX",
+    "line": 158
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_42@@",
+    "category": "HEX",
+    "line": 162
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_43@@",
+    "category": "HEX",
+    "line": 166
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_44@@",
+    "category": "HEX",
+    "line": 170
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_45@@",
+    "category": "HEX",
+    "line": 174
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_46@@",
+    "category": "HEX",
+    "line": 178
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_47@@",
+    "category": "HEX",
+    "line": 182
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_48@@",
+    "category": "HEX",
+    "line": 186
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_49@@",
+    "category": "HEX",
+    "line": 190
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_50@@",
+    "category": "HEX",
+    "line": 194
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_51@@",
+    "category": "HEX",
+    "line": 198
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_52@@",
+    "category": "HEX",
+    "line": 202
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_53@@",
+    "category": "HEX",
+    "line": 206
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_54@@",
+    "category": "HEX",
+    "line": 210
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_55@@",
+    "category": "HEX",
+    "line": 215
+  },
+  {
+    "path": "maintenance/windows-release.json",
+    "token": "@@VH_HEX_56@@",
+    "category": "HEX",
+    "line": 219
+  }
+]

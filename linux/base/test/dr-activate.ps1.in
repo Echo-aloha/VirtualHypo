@@ -1,0 +1,155 @@
+#requires -Version 7.5
+# Only AST-selected functions; no privileged top level, native ACLs, VM, services or clients.
+$ErrorActionPreference='Stop'
+if(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or
+ !$PSScriptRoot.StartsWith([IO.Path]::GetTempPath(),[StringComparison]::OrdinalIgnoreCase)){throw 'TEMP_ONLY'}
+function Need($ok,$code){if(!$ok){throw $code}}
+function Reject($code,$work){try{& $work}catch{if($_.Exception.Message -ceq $code){return};throw};throw "missed $code"}
+$dir=Split-Path $PSScriptRoot
+foreach($f in 'dr-launch','dr-window','dr-trial','dr-flow','dr-coordinator'){
+ $err=$null
+ $ast=[Management.Automation.Language.Parser]::ParseFile("$dir\deploy\$f.ps1",[ref]$null,[ref]$err)
+ Need (!$err) "$f $err"
+ if($f -ceq 'dr-window'){
+  $trap=$ast.EndBlock.Traps[0].Extent.Text
+ }
+ foreach($fn in $ast.FindAll({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst]},$true)){
+  if($fn.Name -cin 'Step','NewStepTicket','Lower','StepDiagnostic','ErrorFact','CheckBoundTicket','CheckSealChange','NoAdvance','ContinueActivate','ResumePath','ResumeProof','CheckResumeProof'){
+   . ([scriptblock]::Create($fn.Extent.Text))
+  }
+ }
+}
+function Digest($p){(Get-FileHash -LiteralPath $p).Hash}
+function SaveText($p,$s){Need (!(Test-Path $p)) 'overwrite';[IO.File]::WriteAllText($p,$s)}
+function NowMs {1700000000000L}
+function Hash($bytes){[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))}
+function Record($line){$messages.Add($line)}
+function Idle($held){Need ($held -eq $model.held) 'held'}
+function StableDb {return $dbPins}
+function OffDrive($path){Need ($model.slot -ceq $path) 'slot'}
+function OwnVm {$script:lease=[IO.MemoryStream]::new()}
+function CloseTraversal($stage,$path){Idle $true;OffDrive $path;$trace.Add("acl-$stage")}
+function Private($path){Need (Test-Path $path) 'MISSING'}
+function Json($p){Get-Content $p -Raw|ConvertFrom-Json -AsHashtable}
+function Helper {throw 'REBIND'}
+function ReleaseDemand {Idle $true;$model.held=$false;$trace.Add('release')}
+function Hold {Idle $false;$model.held=$true;$trace.Add('hold')}
+function Normal($i){Idle $false;Need ($i -eq $scope.sessions+1) 'sequence';$scope.sessions++;$trace.Add("job$i")}
+function FinalCheck {Idle $false;$trace.Add('final')}
+function SimulatedChild {
+ $Action=$args[5];$approval=$args[7]
+ Need ($args.Count -eq 8 -and $args[3] -ceq "$resume\dr-window.ps1" -and (Digest "$resume\window.json") -ceq $approval) 'program'
+ $t=Get-Content "$resume\window.json" -Raw|ConvertFrom-Json -AsHashtable
+ Need ($t.operationId -ceq $scope.op -and $t.action -ceq $Action -and $t.expires -gt (NowMs) -and
+  $t.program -ceq $hash -and $t.disk -ceq $hash -and $t.databases.Count -eq 3 -and $t.trialPassed -and $t.guestVerified) 'ticket'
+ $trace.Add($Action)
+ Need ($t.attemptId -ceq $resumeOp -and $t.operationId -cne $resumeOp) 'attempt'
+ if($Action -ceq 'Activate'){Need ($t.floorEpoch -is [long] -and $t.bound -and $t.pair -ceq $lower -and $t.disk -ceq $model.original) 'bound'}
+ if($Action -ceq 'CommitReset'){
+  $r=Get-Content "$kit\reset.json" -Raw|ConvertFrom-Json
+  Need ($t.proof -ceq (Lower "$kit\reset.json") -and $r.guestBindingDigest -ceq $scope.binding -and $r.operationId -ceq $scope.op) 'reset'
+ }
+ if($Action -ceq 'Finish'){Need ($t.original -ceq $model.original -and $t.resetFile -ceq $scope.proof -and $scope.sessions -eq 2) 'finish'}
+ $where=if($Action -ceq 'Activate'){$resume}else{$kit}
+ SaveText "$where\$Action-$($scope.op).once" $approval
+ if($model.fail){$global:LASTEXITCODE=1;'secret=mock';'DR_MOVE ORIGINAL';$model.fact;return}
+ $global:LASTEXITCODE=0
+}
+
+$kit="$dir\mock";$null=New-Item -ItemType Directory $kit
+$utf=[Text.UTF8Encoding]::new($false)
+$disk="$kit\system.txt";$trial=$child="$kit\trial.txt";$parent='base';$diskId='sample-id'
+SaveText $disk 'sample';SaveText $child 'sample'
+$hash=Digest $disk;$lower=$hash.ToLowerInvariant()
+$vmId=[guid]::NewGuid().ToString();$jobDb='jobs';$guestDb='guest';$user=@{Value='test'}
+$proofReg="$kit\absent";$pwshPath='SimulatedChild'
+$initial=@{seq=416;epoch=45;eventId='mock';history='history';high=411}
+$sourceHash=$baseHash=$hash
+$dbPins=@{'jobs.sqlite'=$hash;'project-v2.sqlite'=$hash;'authority.sqlite'=$hash}
+$scope=@{op=[guid]::NewGuid().ToString();vm=$vmId;program=$hash;policy=$lower;source=$hash;end=(NowMs)+3600000
+  baseline=$lower;clean=$true;trial=$hash;booted=$true;floorEpoch=46L;high=411;chain=$lower;sessions=0;active=$hash;adapter=$hash;resetTool=$hash}
+$migrationId=$scope.op;$resumeOp=[guid]::NewGuid().ToString()
+$resume=ResumePath $resumeOp
+$null=New-Item -ItemType Directory $resume
+SaveText "$resume\dr-window.ps1" 'sample'
+$dest=$vault=$kit
+$iso='old.iso';$helperDisk='helper';$target='work';$drPin="$kit\running.json"
+$messages=[Collections.Generic.List[string]]::new()
+$trace=[Collections.Generic.List[string]]::new()
+$model=@{slot=$disk;held=$true;original=$hash}
+$oldAttempt=[guid]::NewGuid().ToString()
+$oldResume="$kit\bind-resume-$oldAttempt"
+$resumeOnce="$kit\activate-resume-$migrationId.once"
+$scope.original=$hash;$scope.pair=$lower
+$null=New-Item -ItemType Directory "$oldResume\bind"
+SaveText "$oldResume\bind\bind_ok.proof" 'fixture'
+SaveText "$kit\prior.json" (@{op=$migrationId}|ConvertTo-Json)
+SaveText "$kit\window.json" 'old'
+SaveText "$kit\Activate-$migrationId.once" 'consumed'
+SaveText "$kit\bind-$migrationId.once" $oldAttempt
+NoAdvance
+foreach($f in 'reset.bound','reset.started','reset.completed','disks\original.vhdx','Activate.ticket'){
+ $p="$kit\$f"
+ $null=[IO.Directory]::CreateDirectory((Split-Path $p))
+ SaveText $p 'partial'
+ Reject PARTIAL {NoAdvance}
+ [IO.File]::Move($p,"$kit\fixture-$([guid]::NewGuid())")
+}
+NoAdvance
+SaveText $resumeOnce $resumeOp
+Reject PARTIAL {NoAdvance}
+'PASS old evidence retained, partial activation and consumed attempt blocked'
+$pre='@@VH_HEX_1@@'
+$post='@@VH_HEX_2@@'
+CheckSealChange $pre $post
+Reject SEAL_DRIFT {CheckSealChange $pre $hash}
+Reject SEAL_DRIFT {CheckSealChange $hash $post}
+$ticket=@{operationId=$migrationId;attemptId=$oldAttempt;vmId=$vmId;action='Activate';bound=$true;expires=1
+ program='@@VH_HEX_3@@';databases=$dbPins.Clone()
+ disk=$hash;original=$hash;floorEpoch=46;policy=$lower;pair=$lower;baseline=$lower
+ image='@@VH_HEX_4@@'}
+$ticket.binding=(Hash $utf.GetBytes("DR-PAIR-1|$migrationId|$vmId|$jobDb|$guestDb|46|411|$lower|$lower|$lower|$lower")).ToLowerInvariant()
+CheckBoundTicket $ticket (NowMs)
+$ticket.attemptId=$resumeOp;Reject BOUND_TICKET {CheckBoundTicket $ticket (NowMs)}
+$ticket.attemptId=$oldAttempt;$ticket.databases['jobs.sqlite']='changed'
+Reject BOUND_DB {CheckBoundTicket $ticket (NowMs)}
+$ticket.databases=$dbPins;$ticket.binding='bad'
+Reject BOUND_DIGEST {CheckBoundTicket $ticket (NowMs)}
+'PASS seal fingerprints, prior attempt, three DB pins and BOUND digest'
+$scope.image=$lower
+$probe="$kit\dr-window.ps1"
+SaveText $probe ("function ErrorFact {"+(Get-Command ErrorFact).Definition+"}"+[char]10+$trap+[char]10+"throw 'PARENT_ACL'")
+$raw=@(& "$PSHOME\pwsh.exe" -NoProfile -NonInteractive -File $probe 2>&1)
+Need ($LASTEXITCODE -ne 0) 'trap exit'
+$model.fact=@($raw|Where-Object {$_ -is [string] -and $_ -clike 'DR_FAIL *'})[0]
+Need ($model.fact -cmatch 'code=PARENT_ACL .*trace=dr-window:\d+') 'trap fact'
+try{throw 'secret=mock'}catch{Need ((ErrorFact $_) -cmatch 'code=UNCLASSIFIED ') 'redaction'}
+& {
+ $resumeOp=[guid]::NewGuid().ToString()
+ $resume=ResumePath $resumeOp
+ $null=[IO.Directory]::CreateDirectory($resume)
+ $resumeOnce="$kit\failed.once";SaveText $resumeOnce $resumeOp
+ SaveText "$resume\dr-window.ps1" 'sample'
+ $model.fail=$true
+ Reject STOP_Activate {ContinueActivate}
+ Need (($trace -join ' ') -ceq 'Activate' -and (Test-Path "$resume\Activate.out") -and !(Test-Path "$resume\Activate.ticket")) 'failed step'
+ Need ($messages[-1] -cmatch 'marker=True .*moves=DR_MOVE ORIGINAL DR_FAIL code=PARENT_ACL .*trace=dr-window:\d+' -and
+  ($messages -join ' ') -cnotmatch 'secret' -and [IO.File]::ReadAllText("$resume\Activate.out").Contains('secret=mock')) 'facts'
+}
+'PASS child failure stops immediately, raw protected output and sanitized move/error facts separated'
+$model.fail=$false;$trace.Clear()
+ContinueActivate
+Need (($trace -join ' ') -ceq 'Activate CommitReset release job1 job2 hold acl-Finish Finish release final') "sequence $trace"
+Need ([IO.File]::ReadAllText("$kit\Activate-$migrationId.once") -ceq 'consumed' -and
+ [IO.File]::ReadAllText("$kit\window.json") -ceq 'old' -and [IO.File]::ReadAllText("$kit\bind-$migrationId.once") -ceq $oldAttempt) 'prior'
+'PASS mock Activate through Finish, two ordinary sessions, old evidence unchanged, no bind'
+$Manifest=$hash
+$null=New-Item -ItemType Directory "$kit\reset-$migrationId"
+SaveText "$kit\reset-$migrationId\reset.completed" (@{operationId=$migrationId}|ConvertTo-Json)
+foreach($i in 1,2){SaveText "$kit\session-$i.json" "session $i"}
+SaveText "$resume\complete.json" (ResumeProof $resumeOp)
+CheckResumeProof
+Reject RESUME_PATH {ResumeProof ([guid]::NewGuid().ToString())}
+[IO.File]::AppendAllText("$oldResume\bind\bind_ok.proof",'changed')
+Reject RESUME_PROOF {CheckResumeProof}
+'PASS Verify binds migration, attempt and BOUND bytes, rejects mismatches'

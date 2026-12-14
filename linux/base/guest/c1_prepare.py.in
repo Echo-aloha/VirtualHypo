@@ -1,0 +1,271 @@
+"""One-shot preparation on the offline maintenance copy, never the production VM."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import sys
+import time
+import uuid
+
+SEED = Path("/mnt/c1")
+ROOT = Path("/mnt") / ("target-c1-" + uuid.uuid4().hex)
+sys.path.insert(0, str(SEED / "guest"))
+import c1_probe as probe
+
+OLD = "@@VH_GUID_1@@"
+OLD_AGENT = "@@VH_HEX_2@@"
+STATE = {"step": "startup"}
+KEY = (SEED / "channel.key").read_bytes()
+PIN = probe.decode((SEED / "binding.json").read_bytes())
+probe.validate_binding(PIN)
+
+
+def need(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def run(*args):
+    return subprocess.run(args, capture_output=True, check=True, text=True, timeout=30).stdout
+
+
+def report(server, phase, seconds):
+    # Only authenticated hello can read the fixed bootstrap result. It carries no commands.
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        try:
+            server.settimeout(probe.remaining(end))
+            conn, peer = server.accept()
+            with conn:
+                stop = min(end, time.monotonic() + 6)
+                need(peer[0] == socket.VMADDR_CID_HOST, "CID")
+                length = int.from_bytes(probe.read_exact(conn, 4, stop), "big")
+                q = probe.unpack(KEY, probe.read_exact(conn, length, stop))
+                now = time.time_ns() // 1_000_000
+                need(q.keys() == probe.FIELDS and q["op"] == "hello" and q["payload"] == {}
+                     and q["major"] == 3 and q["minor"] == 0 and q["binding"] == PIN
+                     and probe.valid_uuid(q["requestId"]) and now < q["deadlineUtc"] <= now+10000,
+                     "REQUEST")
+                reply = {**q, "payload": {"phase": phase, **STATE}}
+                conn.settimeout(probe.remaining(stop))
+                conn.sendall(probe.pack(KEY, reply, "guest"))
+                return
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            continue
+    raise TimeoutError("BOOTSTRAP_TIMEOUT")
+
+
+def disks():
+    return json.loads(run("lsblk", "--bytes", "--json", "-o",
+                          "NAME,TYPE,SIZE,FSTYPE,MOUNTPOINT,PATH"))["blockdevices"]
+
+
+def attach():
+    STATE["step"] = "wait-copy"
+    for _ in range(90):
+        ds = [d for d in disks() if d["type"] == "disk"]
+        need(len(ds) in (1, 2), "DISK_COUNT")
+        if len(ds) == 2:
+            target, = [d for d in ds if int(d["size"]) == 32*1024**3]
+            need(target["path"] == "/dev/sdb" and not target["mountpoint"], "DISK")
+            run("udevadm", "settle", "--timeout=10")
+            parts = [p for p in disks() if p["name"] == target["name"]][0].get("children", [])
+            if parts:
+                need(all(not p["mountpoint"] for p in parts), "MOUNTED")
+                expected = {1: 33284931072, 14: 4194304, 15: 111149056, 16: 957350400}
+                layout = {p["path"]: int(p["size"]) for p in parts if p["type"] == "part"}
+                if len(parts) < 4:
+                    time.sleep(1)
+                    continue
+                need(len(parts) == 4 and layout == {f"/dev/sdb{k}": n for k, n in expected.items()},
+                     "PARTITION_LAYOUT")
+                ext = {p["path"] for p in parts if p["fstype"] == "ext4"}
+                need(ext == {"/dev/sdb1", "/dev/sdb16"}, "PARTITION_FS")
+                STATE["rootPartition"] = 1
+                return "/dev/sdb1"
+        time.sleep(1)
+    raise TimeoutError("NO_TARGET")
+
+
+def safe(name):
+    p = ROOT / name
+    need(not Path(name).is_absolute() and ".." not in Path(name).parts and
+         p.parent.resolve().is_relative_to(ROOT) and p.parent == p.parent.resolve(), "PATH")
+    return p
+
+
+def regular(name):
+    p = safe(name)
+    need(not p.is_symlink() and p.is_file() and p.stat().st_nlink == 1, "FILE")
+    return p
+
+
+def create(name, content, mode=0o644):
+    p = safe(name)
+    with p.open("xb") as out:
+        os.fchmod(out.fileno(), mode)
+        out.write(content)
+        out.flush()
+        os.fsync(out.fileno())
+
+
+def check_copy():
+    STATE["step"] = "inspect-clone"
+    need(hashlib.sha256(regular("opt/virtualhypo/guest_agent.py").read_bytes()).hexdigest()
+         == OLD_AGENT, "AGENT_HASH")
+    need(safe("opt/@@VH_LEGACY_TOOL_9001@@/installation-ready").exists() and
+         safe("opt/@@VH_LEGACY_TOOL_9002@@/venv").is_dir(), "TOOLCHAIN")
+    state = json.loads(regular("var/lib/virtualhypo/state/agent-state.json").read_bytes())
+    work = safe("var/lib/virtualhypo/work")
+    need(work.is_dir() and not work.is_symlink() and not any(work.iterdir()), "WORK")
+    need(state["vmId"].lower() == OLD and not state.get("activeJobId") and
+         not state.get("heldResults") and state.get("quarantined") is False, "OLD_STATE")
+    for name in ("var/lib/virtualhypo/state", "etc/virtualhypo"):
+        p = safe(name)
+        need(p.is_dir() and not p.is_symlink(), "OLD_PATH")
+        for item in p.iterdir():
+            need(not re.search(r"lease|grants?|recovery-authorization|active-job", item.name, re.I),
+                 "LEASE_OR_GRANT")
+    osinfo = regular("usr/lib/os-release").read_text()
+    need('VERSION_ID="24.04"' in osinfo and "ID=ubuntu" in osinfo.splitlines(), "OS")
+    old_unit = regular("etc/systemd/system/virtualhypo-agent.service")
+    need("/opt/virtualhypo/guest_agent.py" in old_unit.read_text(), "UNIT")
+    units = safe("etc/systemd/system")
+    other = [p.name for p in units.rglob("*") if p.name.endswith((".service", ".socket", ".timer", ".path")) and p.name.startswith(("virtualhypo", "vh-"))
+             and p.name != "virtualhypo-agent.service"]
+    need(not other, "OTHER_VH_UNIT")
+    for name in ("etc/cron.d", "etc/init.d", "etc/rc.local", "var/spool/cron/crontabs"):
+        p = safe(name)
+        candidates = list(p.iterdir()) if p.is_dir() else [p]
+        for entry in candidates:
+            if entry.is_file() and not entry.is_symlink():
+                need(b"virtualhypo" not in entry.read_bytes().lower(), "OTHER_STARTUP")
+    mid = regular("etc/machine-id").read_text().strip()
+    need(re.fullmatch("[0-9a-f]{32}", mid), "MACHINE_ID")
+    STATE.update(clean=True, oldAgentHash=True, oldWorkEmpty=True, oldBindingConfirmed=True,
+                 leaseAbsent=True, ubuntu="24.04", venv=True)
+    return mid
+
+
+def install(old_id):
+    STATE["step"] = "isolate"
+    vault = safe("root/vh-c1-inactive")
+    vault.mkdir(mode=0o700)
+    # Preserve old state only on the offline copy, away from all active lookup paths.
+    for name, leaf in (("etc/systemd/system/virtualhypo-agent.service", "agent.unit"),
+                       ("etc/virtualhypo", "old-config"), ("var/lib/virtualhypo/state", "old-state")):
+        safe(name).rename(vault / leaf)
+    safe("etc/systemd/system/virtualhypo-agent.service").symlink_to("/dev/null")
+    link = safe("etc/systemd/system/multi-user.target.wants/virtualhypo-agent.service")
+    if link.is_symlink():
+        link.rename(vault / "old-wants")
+    need(not link.exists(), "OLD_WANTS")
+    # Do not re-run provisioning inherited from the source image.
+    disabled = safe("etc/cloud/cloud-init.disabled")
+    if not disabled.exists():
+        create("etc/cloud/cloud-init.disabled", b"")
+    for svc in ("ssh.service", "ssh.socket"):
+        p = safe("etc/systemd/system/" + svc)
+        if p.is_symlink() or p.exists():
+            p.rename(vault / svc)
+        p.symlink_to("/dev/null")
+    machine = uuid.uuid4().hex
+    need(machine != old_id, "IDENTITY")
+    regular("etc/machine-id").rename(vault / "source-machine-id")
+    create("etc/machine-id", (machine + "\n").encode(), 0o444)
+    dbus = safe("var/lib/dbus/machine-id")
+    if dbus.exists() or dbus.is_symlink():
+        dbus.rename(vault / "source-dbus-id")
+        dbus.symlink_to("/etc/machine-id")
+    regular("etc/hostname").rename(vault / "source-hostname")
+    create("etc/hostname", b"@@VH_HOSTNAME_3@@\n")
+    STATE["step"] = "install"
+    safe("etc/virtualhypo-c1").mkdir(mode=0o755)
+    safe("usr/local/lib/virtualhypo-c1").mkdir(mode=0o755)
+    create("etc/virtualhypo-c1/channel.key", KEY, 0o600)
+    create("etc/virtualhypo-c1/binding.json", (SEED/"binding.json").read_bytes())
+    create("usr/local/lib/virtualhypo-c1/c1_probe.py", (SEED/"guest/c1_probe.py").read_bytes())
+    create("etc/systemd/system/vh-c1-probe.service", (SEED/"guest/vh-c1-probe.service").read_bytes())
+    safe("etc/systemd/system/multi-user.target.wants/vh-c1-probe.service").symlink_to("../vh-c1-probe.service")
+    create("etc/modules-load.d/virtualhypo-c1.conf", b"hv_sock\n")
+    STATE.update(oldAgentMasked=True, machineIdChanged=True, oldConfigInactive=True,
+                 machineDigest=hashlib.sha256(machine.encode()).hexdigest())
+    os.sync()
+
+
+def prepare():
+    STATE["step"] = "helper"
+    need(PIN["vmId"] != OLD and len(KEY) == 32 and probe.network()["offline"], "OFFLINE")
+    roots = [d for d in disks() if d["type"] == "disk"]
+    need(len(roots) == 1 and int(roots[0]["size"]) == 3758096384, "HELPER")
+    run("/usr/bin/python3", "-I", "-B", str(SEED/"test/c1_probe_test.py"))
+    STATE["probeContract"] = True
+
+
+def recheck():
+    # Only the unique non-production V06 marker from the interrupted run.
+    STATE["step"] = "v06-check"
+    expected = b"@@VH_GUID_4@@"
+    need((SEED / "recheck-v06").read_bytes() == expected and
+         PIN["vmId"] == "@@VH_GUID_5@@", "TEST_BINDING")
+    marker = regular("var/lib/private/vh-c1-probe/v06-started")
+    need(marker.read_bytes() == expected, "TEST_BOOT")
+    digest = hashlib.sha256(regular("etc/machine-id").read_bytes().strip()).hexdigest()
+    need(digest == "@@VH_HEX_6@@", "TEST_MACHINE")
+    need(regular("etc/virtualhypo-c1/binding.json").read_bytes() == (SEED / "binding.json").read_bytes(),
+         "TEST_PIN")
+    for target, leaf in (("usr/local/lib/virtualhypo-c1/c1_probe.py", "c1_probe.py"),
+                         ("etc/systemd/system/vh-c1-probe.service", "vh-c1-probe.service")):
+        need(regular(target).read_bytes() == (SEED / "guest" / leaf).read_bytes(), "TEST_PROBE")
+    need(os.readlink(safe("etc/systemd/system/virtualhypo-agent.service")) == "/dev/null" and
+         not os.path.lexists(safe("etc/virtualhypo")) and not os.path.lexists(safe("var/lib/virtualhypo/state")),
+         "OLD_AGENT")
+    backup = marker.with_name("v06-@@VH_HISTORY_9003@@.done")
+    need(not os.path.lexists(backup), "ALREADY_RECHECKED")
+    STATE.update(machineDigest=digest, oldAgentMasked=True, oldConfigInactive=True, probePinned=True)
+    return marker, backup
+
+
+def main():
+    with socket.socket(socket.AF_VSOCK, socket.SOCK_STREAM, 0) as srv:
+        srv.bind((socket.VMADDR_CID_ANY, probe.PORT))
+        srv.listen(2)
+        try:
+            prepare()
+            report(srv, "HELPER_ONLY", 150)
+            part = attach()
+            STATE["step"] = "mountpoint"
+            ROOT.mkdir(mode=0o700)
+            run("mount", "-t", "ext4", "-o", "ro,noload,nodev,nosuid,noexec", part, str(ROOT))
+            try:
+                repeat = (SEED / "recheck-v06").is_file()
+                old = recheck() if repeat else check_copy()
+            finally:
+                run("umount", str(ROOT))
+            run("mount", "-t", "ext4", "-o", "rw,nodev,nosuid,noexec", part, str(ROOT))
+            try:
+                if repeat:
+                    need(recheck() == old, "CHANGED")
+                    old[0].rename(old[1])
+                    os.sync()
+                    STATE["markerArchived"] = True
+                else:
+                    need(check_copy() == old, "CHANGED")
+                    install(old)
+            finally:
+                run("umount", str(ROOT))
+            ROOT.rmdir()  # only our random empty mountpoint after successful unmount
+            STATE["step"] = "complete"
+            report(srv, "V06_READY" if repeat else "COPY_READY", 90)
+        except Exception as ex:
+            code = str(ex) if re.fullmatch("[A-Z_]{2,40}", str(ex)) else type(ex).__name__
+            STATE["error"] = code
+            report(srv, "FAILED", 90)
+            raise
+
+
+if __name__ == "__main__":
+    main()

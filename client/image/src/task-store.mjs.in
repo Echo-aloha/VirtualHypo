@@ -1,0 +1,1037 @@
+import {beforeSendReasons} from './d-transport.mjs';
+import {projectInput} from './project-model.mjs';
+import { randomUUID as id } from 'node:crypto';
+import { checkLinuxReceipt, checkWindowsReceipt, checkReceipt, checkResult, decide, digest, normalizeTask, requireThat, shape,
+  TaskError, uuid, validateOwner } from './task-model.mjs';
+import {pathToFileURL} from 'node:url';
+import { catalog, ddl, openExisting, storageError } from './task-schema.mjs';
+
+const json = JSON.stringify;
+const transitions = {
+  QUEUED: ['CLAIMED', 'CLOSED'],
+  CLAIMED: ['PREPARING', 'QUEUED', 'CLOSED'],
+  PREPARING: ['RUN_INTENT', 'QUEUED', 'CLOSED'],
+  RUN_INTENT: ['AWAIT_RESULT', 'RESULT_STORED', 'RECONCILING', 'CLOSED'],
+  AWAIT_RESULT: ['RESULT_STORED', 'RECONCILING', 'CLOSED'],
+  RESULT_STORED: ['CLEAN_INTENT', 'RECONCILING', 'CLOSED'],
+  CLEAN_INTENT: ['RECONCILING', 'CLOSED'],
+  RECONCILING: ['AWAIT_RESULT', 'RESULT_STORED', 'CLOSED'],
+  CLOSED: []
+};
+const initial = {phase: 'QUEUED', execution: 'NOT_STARTED', exitCode: null, artifacts: 'NOT_EVALUATED',
+  cleanup: 'NOT_REQUIRED', cancel: 'NONE', verdict: 'PENDING', workerClaimId: null,
+  attemptId: null, resumeFrom: null};
+const effective = j => j.resumeFrom ?? j.phase;
+const state = (ok, code = 'ILLEGAL_TRANSITION') => requireThat(ok, code, 'STATE');
+const one = r => state(r.changes === 1, 'CAS_FAILED');
+const equalOwner = (a, b) => a.controllerEpoch === b.controllerEpoch &&
+  a.controllerInstanceId === b.controllerInstanceId;
+const columns = 'jobId,submitterSid,platform,requestDigest,facts,version';
+
+function verifyNoStart(p,b) {
+  // The private authorizer must independently pin the proof bytes to the
+  // approved evidence. No response code or missing file constitutes a proof.
+  state(p.kind==='AR_NO_START' && uuid(p.operationId) && uuid(p.dbId) && uuid(p.claim) &&
+    p.bindingDigest===digest(b) && p.oldBoot===b.bootId && uuid(p.newBoot) && p.newBoot!==p.oldBoot &&
+    p.writerEpoch===b.controllerEpoch+1 && uuid(p.originalRequest) && uuid(p.storeId) &&
+    Number.isSafeInteger(p.high) && p.high>0 && p.high===p.priorHigh && p.chainVerified===true &&
+    p.runIntents===1 && p.auditRows===0 && p.launchWitness===false && p.launchGateVerified===true &&
+    p.starts===0 && p.workEmpty===true && p.zero===true && p.fenceIntact===true &&
+    p.historicalAbsent>=1 && Number.isSafeInteger(p.historicalAbsent) && p.hostResults===0 && p.cleanupIntents===0 &&
+    [p.immutable,p.hostCapture,p.guestCapture,p.pendingHash,p.dbHash,p.offlineCapture,p.originalCapture]
+      .every(h=>typeof h==='string' && /^[a-f0-9]{64}$/.test(h)), 'AR_PROOF');
+}
+
+// Internal service boundary. No wire method, public SID parameter or dispatch transport.
+// The only provisioned trust domain in B1 is an isolated test installation.
+export class TaskStore {
+  #db;
+  #deployment;
+  #owner;
+  #authenticate;
+  #authorizeMaintenance;
+  #dbId;
+  #journal;
+  #live;
+  #windows;
+  constructor(options, authenticate, authorizeMaintenance = () => false) {
+    validateOwner(options.owner);
+    requireThat(typeof authenticate === 'function', 'AUTH_REQUIRED', 'AUTH');
+    this.#live = options.purpose==='E1_LINUX';
+    this.#windows = options.purpose==='WINDOWS_DEV';
+    this.#owner = {...options.owner};
+    this.#deployment = {...options.deployment};
+    this.#authenticate = authenticate;
+    this.#authorizeMaintenance = authorizeMaintenance;
+    this.#dbId = options.dbId;
+    this.#db = openExisting(options);
+    this.#journal = options.journal;
+    try {
+      this.#journal?.reconcile(this.inspect().checkpoint);
+      if (this.#journal) this.#db.exec('PRAGMA max_page_count=8192');
+    } catch (e) { this.close(); throw e; }
+  }
+  close() { this.#db?.close(); this.#db = null; }
+  #get(sql, ...args) { return this.#db.prepare(sql).get(...args); }
+  #run(sql, ...args) { return this.#db.prepare(sql).run(...args); }
+  #node() { return this.#get('SELECT * FROM node_state WHERE singleton=1'); }
+  #slot() { return this.#get('SELECT * FROM active_slot WHERE slot=1') ?? null; }
+  #sid(context) {
+    const sid = this.#authenticate(context);
+    requireThat(typeof sid === 'string' && /^S-1-5-21-(?:[0-9]{1,10}-){3}[0-9]{1,10}$/.test(sid),
+      'AUTH_REQUIRED', 'AUTH');
+    return sid;
+  }
+  #job(jobId, sid) {
+    const row = uuid(jobId) && this.#get('SELECT ' + columns + ' FROM jobs WHERE jobId=?', jobId);
+    requireThat(row && (!sid || sid === row.submitterSid), 'NOT_FOUND', 'ACCESS');
+    const {facts, ...keys} = row;
+    return {...keys, ...JSON.parse(facts)};
+  }
+  #event(code, before, after, evidence = null, actor = 'CONTROLLER') {
+    if(this.#live && actor==='FIXTURE')actor='LINUX_GUEST';
+    if(this.#windows && actor==='FIXTURE')actor='WINDOWS_GUEST';
+    const j = after.job ?? before.job;
+    const binding = j?.attemptId && this.#get('SELECT binding FROM execution_attempts WHERE attemptId=?', j.attemptId);
+    this.#run(`INSERT INTO state_events(eventId,at,actor,code,jobId,attemptId,binding,beforeState,afterState,evidence)
+      VALUES(?,?,?,?,?,?,?,?,?,?)`, id(), Date.now(), actor, code, j?.jobId ?? null, j?.attemptId ?? null,
+      binding?.binding ?? null, json(before), json(after), json(evidence));
+  }
+  #tx(fn, takeover = false) {
+    const db = this.#db;
+    requireThat(db, 'STORE_CLOSED', 'STORAGE');
+    try {
+      db.exec('BEGIN IMMEDIATE');
+      const node = this.#node();
+      state(takeover ? this.#owner.controllerEpoch > node.controllerEpoch &&
+        this.#owner.controllerInstanceId !== node.controllerInstanceId : equalOwner(this.#owner, node), 'STALE_OWNER');
+      db.exec('SAVEPOINT transition');
+      let value;
+      try {
+        value = fn(node);
+      } catch (e) {
+        if (!(e instanceof TaskError) || e.category !== 'STATE') throw e;
+        db.exec('ROLLBACK TO transition');
+        const slot = this.#slot();
+        const facts = {node, job: slot && this.#job(slot.jobId)};
+        this.#event('REJECTED_' + e.code, facts, facts, slot);
+        value = e;
+      }
+      db.exec('RELEASE transition');
+      let prepared;
+      if (this.#journal) {
+        const {seq,eventId,code} = this.#get('SELECT seq,eventId,code FROM state_events ORDER BY seq DESC LIMIT 1');
+        prepared = this.#journal.prepare({seq,eventId,dbId: this.#dbId,controllerEpoch: this.#node().controllerEpoch}, code);
+      }
+      db.exec('COMMIT');
+      this.#journal?.publish(prepared);
+      if (value instanceof TaskError) throw value; // committed rejection evidence
+      return value;
+    } catch (e) {
+      if (db.isTransaction) db.exec('ROLLBACK');
+      const error = storageError(e);
+      if (error.category === 'STORAGE' && error.code !== 'DB_BUSY') this.close();
+      throw error;
+    }
+  }
+  #setNode(patch) {
+    const old = this.#node();
+    const n = {...old, ...patch};
+    one(this.#run(`UPDATE node_state SET controllerInstanceId=?,controllerEpoch=?,power=?,agentHealth=?,
+      observedAt=?,eligibility=?,reason=?,version=version+1 WHERE singleton=1 AND version=?`,
+    n.controllerInstanceId, n.controllerEpoch, n.power, n.agentHealth, n.observedAt, n.eligibility, n.reason, old.version));
+  }
+  #save(j, patch, code, beforeNode, evidence, actor) {
+    const next = {...j, ...patch};
+    state(j.phase !== 'CLOSED' && (next.phase === j.phase || transitions[j.phase].includes(next.phase)));
+    const {jobId, version, platform, requestDigest, submitterSid, ...facts} = next;
+    one(this.#run('UPDATE jobs SET facts=?,version=version+1 WHERE jobId=? AND version=? AND phase=?',
+      json(facts), jobId, version, j.phase));
+    next.version++;
+    this.#event(code, {job: j, node: beforeNode}, {job: next, node: this.#node()}, evidence, actor);
+    return next;
+  }
+  #worker(token, allowHistorical = false) {
+    const slot = this.#slot();
+    state(slot && slot.jobId === token?.jobId && slot.workerClaimId === token.workerClaimId &&
+      slot.attemptId === token.attemptId && equalOwner(slot, token) &&
+      (allowHistorical || equalOwner(slot, this.#owner)), 'STALE_CLAIM');
+    return this.#job(slot.jobId);
+  }
+  #release(j) {
+    one(this.#run('DELETE FROM active_slot WHERE slot=1 AND jobId=? AND workerClaimId=? AND attemptId IS ?',
+      j.jobId, j.workerClaimId, j.attemptId));
+    if (this.#node().eligibility !== 'QUARANTINED') this.#setNode({eligibility: 'CLOSED', reason: 'RECHECK'});
+  }
+  #finish(j, patch, verdict, reason, node, release, actor, evidence=null) {
+    if (release && j.workerClaimId) this.#release(j);
+    const final = this.#save(j, {...patch, phase: 'CLOSED', verdict}, reason, node, evidence, actor);
+    this.#run('INSERT INTO verdicts VALUES(?,?,?,?,?)', j.jobId, verdict, reason, json(final), Date.now());
+    return final;
+  }
+
+  inspect() {
+    const db = this.#db;
+    db.exec('BEGIN');
+    try {
+      const node = this.#node();
+      const slot = this.#slot();
+      const queued = db.prepare("SELECT jobId FROM jobs WHERE phase='QUEUED' ORDER BY seq").all().map(r => r.jobId);
+      const last = this.#get('SELECT seq,eventId FROM state_events ORDER BY seq DESC LIMIT 1');
+      return {node, dispatchable: false, slot, queued, active: slot && this.#job(slot.jobId),
+        checkpoint: {...last, dbId: this.#dbId, controllerEpoch: node.controllerEpoch}};
+    } finally { db.exec('ROLLBACK'); }
+  }
+  get(context, jobId) {
+    const sid = this.#sid(context);
+    this.#db.exec('BEGIN');
+    try {
+      const job = this.#job(jobId, sid);
+      const result = job.resultDigest ? JSON.parse(this.#get(
+        'SELECT body FROM execution_results WHERE attemptId=?', job.attemptId)?.body ?? 'null') : null;
+      const receipt = job.receiptDigest ? JSON.parse(this.#get(
+        'SELECT body FROM cleanup_receipts WHERE cleanupOpId=?', job.cleanupOpId)?.body ?? 'null') : null;
+      requireThat((!job.resultDigest || digest(result) === job.resultDigest) &&
+        (!job.receiptDigest || digest(receipt) === job.receiptDigest), 'EVIDENCE_INTEGRITY', 'STORAGE');
+      const events = this.#db.prepare('SELECT seq,eventId,code FROM state_events WHERE jobId=? ORDER BY seq')
+        .all(jobId).map(row => ({...row}));
+      const closedAt=job.phase==='CLOSED'?this.#get('SELECT createdAt FROM verdicts WHERE jobId=?',jobId)?.createdAt:null;
+      const late=job.verdict==='INDETERMINATE'&&job.cleanupOpId&&!job.disputed&&
+        this.#get("SELECT evidence FROM maintenance_events WHERE json_extract(scope,'$.action')='LATE_CLEAN' AND json_extract(scope,'$.attemptId')=?",job.attemptId);
+      const delivery=late?JSON.parse(late.evidence):null;
+      if(delivery)state(delivery.receiptDigest===digest(delivery.receipt)&&delivery.receipt.cleanupOpId===job.cleanupOpId);
+      const recovery=job.verdict==='INDETERMINATE'&&this.#get("SELECT evidence FROM maintenance_events WHERE json_extract(scope,'$.action')='DR_RESET' AND json_extract(scope,'$.attemptId')=?",job.attemptId);
+      const reset=recovery?JSON.parse(recovery.evidence):null;
+      if(reset)state(reset.digest===digest(reset.proof));
+      return {job, result, receipt, events, closedAt, delivery,reset:reset?.proof};
+    } finally { this.#db.exec('ROLLBACK'); }
+  }
+  #lookup(sid, key) {
+    return this.#get(`SELECT jobId,requestDigest FROM idempotency_index
+      WHERE nodeId=? AND submitterSid=? AND idempotencyKey=?`, this.#deployment.nodeId, sid, key);
+  }
+  lookup(context, key) { return this.#lookup(this.#sid(context), key)?.jobId ?? null; }
+  submit(context, input, files) {
+    const sid = this.#sid(context);
+    return this.#submit(sid,normalizeTask(this.#deployment,input,files));
+  }
+  submitProject(context,x,link){
+    projectInput(x.request,link);
+    state(x.requestDigest===link.requestDigest && x.request.platform===this.#deployment.platform &&
+      x.request.configGeneration===this.#deployment.configGeneration &&
+      x.request.resourcePolicyVersion===this.#deployment.resourcePolicyVersion,'PROJECT_BINDING');
+    return this.#submit(this.#sid(context),{...x,snapshot:link});
+  }
+  #submit(sid,{request,snapshot,requestDigest,idempotencyKey}){
+    const encoded = json(snapshot);
+    return this.#tx(node => {
+      const prior = this.#lookup(sid, idempotencyKey);
+      if (prior) {
+        if (prior.requestDigest === requestDigest) return prior.jobId;
+        const facts = {node, job: this.#job(prior.jobId)};
+        this.#event('IDEMPOTENCY_CONFLICT', facts, facts, {requestDigest}, sid);
+        return new TaskError('IDEMPOTENCY_CONFLICT', 'CONFLICT');
+      }
+      if (this.#journal) {
+        state(this.#get("SELECT count(*) n FROM jobs WHERE phase='QUEUED'").n < 8, 'QUEUE_FULL');
+        // Reserve room for in-flight receipts by allocated bytes, never by lifetime job count.
+        const pages=this.#get('PRAGMA page_count').page_count-this.#get('PRAGMA freelist_count').freelist_count;
+        state(this.#get('PRAGMA max_page_count').max_page_count-pages>=1024,'STORE_CAPACITY');
+      }
+      const jobId = id();
+      this.#run(`INSERT INTO jobs(jobId,submitterSid,platform,request,requestDigest,snapshot,facts,version,createdAt)
+        VALUES(?,?,?,?,?,?,?,1,?)`, jobId, sid, request.platform, json(request), requestDigest, encoded, json(initial), Date.now());
+      this.#run('INSERT INTO idempotency_index VALUES(?,?,?,?,?)',
+        this.#deployment.nodeId, sid, idempotencyKey, jobId, requestDigest);
+      this.#event('SUBMITTED', {node}, {node, job: this.#job(jobId)}, null, sid);
+      return jobId;
+    });
+  }
+  observeFixture(observation) {
+    state(!this.#live && !this.#windows,'FIXTURE_DISABLED');
+    return this.#observe(observation);
+  }
+  interruptQueued(jobId){
+    return this.#tx(node=>{
+      const j=this.#job(jobId);
+      state(!this.#slot()&&j.phase==='QUEUED'&&!j.attemptId,'SESSION_BUSY');
+      return this.#finish(j,{},'FAILED','INTERRUPTED_BEFORE_RUN',node,true);
+    });
+  }
+  #noSendProof(j,boot){
+    if(!this.#live||!uuid(boot)||!uuid(j.attemptId)||j.phase!=='CLOSED'||j.disputed||
+       j.verdict!=='FAILED'||j.execution!=='NOT_STARTED'||j.cleanup!=='NOT_REQUIRED'||
+       j.resultDigest||j.cleanupOpId||j.receiptDigest)return null;
+    const attempt=this.#get('SELECT binding,createdAt,workerClaimId FROM execution_attempts WHERE attemptId=? AND jobId=?',j.attemptId,j.jobId);
+    const rows=this.#db.prepare("SELECT eventId,binding,beforeState,afterState,evidence,at FROM state_events WHERE jobId=? AND attemptId=? AND actor='CONTROLLER' AND code='RUN_NOT_SENT'").all(j.jobId,j.attemptId);
+    const verdict=this.#get('SELECT reason,snapshot FROM verdicts WHERE jobId=?',j.jobId);
+    if(rows.length!==1||!attempt||attempt.workerClaimId!==j.workerClaimId||verdict?.reason!=='RUN_NOT_SENT')return null;
+    const event=rows[0],b=JSON.parse(attempt.binding),receipt=JSON.parse(event.evidence);
+    const before=JSON.parse(event.beforeState),after=JSON.parse(event.afterState);
+    if(event.binding!==attempt.binding||b.bootId!==boot||b.jobId!==j.jobId||b.attemptId!==j.attemptId||b.requestDigest!==j.requestDigest||
+       before.job?.phase!=='RUN_INTENT'||before.job.execution!=='UNKNOWN'||before.job.cleanup!=='PENDING'||
+       before.job.jobId!==j.jobId||before.job.attemptId!==j.attemptId||before.job.workerClaimId!==j.workerClaimId||
+       !before.node||!after.node||!equalOwner(before.node,b)||!equalOwner(after.node,b)||
+       digest(after.job)!==digest(j)||digest(JSON.parse(verdict.snapshot))!==digest(j)||
+       receipt?.kind!=='ADAPTER_RUN_NOT_SENT'||!uuid(receipt.requestId)||!beforeSendReasons.includes(receipt.reason)||
+       !Number.isSafeInteger(receipt.recordedAt)||receipt.recordedAt<attempt.createdAt||receipt.recordedAt>event.at||
+       digest(receipt.binding)!==digest(b)||this.#get('SELECT 1 FROM execution_results WHERE attemptId=?',j.attemptId)||
+       this.#get('SELECT 1 FROM cleanup_intents WHERE attemptId=?',j.attemptId))return null;
+    return {binding:b,eventId:event.eventId,receiptDigest:digest(receipt)};
+  }
+  hasNoSendSettlement(context,jobId,boot){
+    return this.#live&&!!this.#noSendProof(this.#job(jobId,this.#sid(context)),boot);
+  }
+  #archiveInput(row,sid,session,boot,j,b,archive){
+    const meta=JSON.parse(row.meta),snap=this.#get('SELECT snapshot FROM jobs WHERE jobId=?',j.jobId);
+    const snapshot=JSON.parse(snap?.snapshot??'null');
+    const intentRows=this.#db.prepare('SELECT epoch,body FROM spool.intents WHERE id=?').all(row.id);
+    state(row.sid===sid&&row.job===j.jobId&&row.rd===j.requestDigest&&row.phase==='GUEST_SEALED'&&
+      meta.releaseVersion===2&&meta.session===session&&meta.boot===boot&&!(meta.busyUntil>Date.now())&&
+      !meta.archivedAssociation&&snapshot?.uploadId===row.id&&snapshot.requestDigest===j.requestDigest&&
+      meta.task?.idempotencyKey===row.k&&this.#lookup(sid,row.k)?.jobId===j.jobId&&
+      this.#lookup(sid,row.k)?.requestDigest===j.requestDigest&&row.at===meta.project?.size&&
+      intentRows.length===1&&intentRows[0].epoch===b.controllerEpoch,'ARCHIVE_BINDING');
+    const intent=JSON.parse(intentRows[0].body);
+    state(intent.binding?.jobId===j.jobId&&intent.binding.uploadId===row.id&&intent.binding.requestDigest===j.requestDigest&&
+      intent.binding.projectDigest===meta.project.sha256&&digest(intent.project)===digest(meta.project)&&
+      intent.writer&&equalOwner(intent.writer,b)&&intent.writer.bootId===boot&&
+      intent.writer.agentInstanceId===b.agentInstanceId&&
+      (archive.kind!=='DR_RESET'||archive.intentDigest===digest(intent)),'ARCHIVE_TRANSFER');
+    const {session:oldSession,boot:oldBoot,busyUntil,...retained}=meta;
+    one(this.#run('UPDATE spool.uploads SET meta=? WHERE id=? AND meta=?',
+      json({...retained,archivedAssociation:{...archive,session:oldSession,boot:oldBoot,attemptId:b.attemptId,
+        intentDigest:digest(intent)}}),row.id,row.meta));
+  }
+  // Called synchronously under the Authority lock, only after the Adapter confirmed OFF.
+  // No path, SQL, session id or deletion list comes from the IPC client.
+  endSession(file,sid,session,boot){
+    const db=this.#db;
+    state((this.#live||this.#windows)&&uuid(session)&&(!boot||uuid(boot)),'SESSION_ID');
+    db.prepare('ATTACH DATABASE ? AS spool').run(pathToFileURL(file).href+'?mode=rw');
+    try{
+      db.exec('PRAGMA main.secure_delete=ON; PRAGMA spool.secure_delete=ON; PRAGMA spool.synchronous=FULL');
+      return this.#tx(node=>{
+        state(!this.#slot()&&node.power==='OFF'&&node.eligibility==='CLOSED'&&
+          !this.#get("SELECT 1 FROM jobs WHERE phase<>'CLOSED'")&&
+          this.#get('PRAGMA spool.journal_mode').journal_mode==='delete','SESSION_BUSY');
+        const rows=db.prepare("SELECT * FROM spool.uploads WHERE sid=? AND json_extract(meta,'$.session')=?").all(sid,session);
+        const retiring=[];
+        let archived=0;
+        for(const r of rows){
+          const meta=JSON.parse(r.meta);
+          const link=this.#lookup(sid,r.k);
+          const job=link&&this.#job(link.jobId,sid);
+          const noSend=job&&this.#noSendProof(job,boot);
+          if(noSend){
+            state(!this.#get('SELECT 1 FROM spool.outputs WHERE job=?',job.jobId),'ARCHIVE_OUTPUT');
+            const {binding,...receipt}=noSend;
+            this.#archiveInput(r,sid,session,boot,job,binding,{kind:'RUN_NOT_SENT',...receipt});
+            archived++;
+            continue;
+          }
+          state(meta.boot===boot&&meta.releaseVersion===2&&!(meta.busyUntil>Date.now())&&
+            !this.#get('SELECT 1 FROM spool.intents WHERE id=?',r.id),'SESSION_BUSY');
+          if(!link){
+            state(!r.job&&['OPEN','SEALED'].includes(r.phase),'SESSION_ORPHAN');
+            this.#run('DELETE FROM spool.parts WHERE id=?',r.id);
+          }else{
+            const j=job;
+            const snap=JSON.parse(this.#get('SELECT snapshot FROM jobs WHERE jobId=?',r.job).snapshot);
+            const a=this.#get('SELECT binding FROM execution_attempts WHERE jobId=?',r.job);
+            state(j.phase==='CLOSED'&&!j.disputed&&r.phase==='RELEASED'&&r.job===j.jobId&&
+              j.requestDigest===r.rd&&link.requestDigest===r.rd&&snap.uploadId===r.id&&snap.requestDigest===r.rd&&
+              (a?boot&&JSON.parse(a.binding).bootId===boot&&JSON.parse(a.binding).attemptId===j.attemptId:
+                !j.attemptId&&j.cleanup==='NOT_REQUIRED')&&
+              !this.#get('SELECT 1 FROM spool.parts WHERE id=?',r.id)&&
+              !this.#get('SELECT 1 FROM spool.outputs WHERE job=?',r.job),'SESSION_BINDING');
+            retiring.push(j);
+          }
+          // A one-way key reservation survives. No path, payload, job or receipt is retained here.
+          this.#run("UPDATE spool.uploads SET id=?,sid='RETIRED',k=?,rd='',meta='{}',expires=0,at=0,job=NULL,phase='RELEASED' WHERE id=?",
+            id(),digest([sid,r.k]),r.id);
+        }
+        if(!rows.length)return {jobs:0,uploads:0};
+        const schema=catalog(db);
+        state(schema===this.#get('SELECT catalogDigest FROM schema_version').catalogDigest,'SESSION_SCHEMA');
+        // Only these DELETE guards, within the same atomic two-file transaction. Restore
+        // before publish. All UPDATE, security and maintenance guards remain in force.
+        const tables=['cleanup_receipts','cleanup_intents','artifact_manifests','execution_results',
+          'execution_attempts','idempotency_index','verdicts','state_events'];
+        const restore=tables.map(t=>{
+          const name='freeze_'+t+'_DELETE';
+          const {sql}=this.#get("SELECT sql FROM sqlite_schema WHERE type='trigger' AND name=?",name);
+          state(ddl.includes(sql+';')&&sql.startsWith('CREATE TRIGGER '+name+' BEFORE DELETE ON '+t+'\n'),'SESSION_SCHEMA');
+          db.exec('DROP TRIGGER '+name);
+          return sql;
+        });
+        const previous=this.#get("SELECT max(seq) n FROM state_events WHERE code='SESSION_OFF' AND jobId IS NULL").n;
+        const first=this.#get("SELECT min(seq) n FROM state_events WHERE code='SUBMITTED' AND jobId=?",retiring[0]?.jobId??null).n;
+        for(const j of retiring){
+          if(j.attemptId){
+            this.#run('DELETE FROM cleanup_receipts WHERE cleanupOpId IN (SELECT cleanupOpId FROM cleanup_intents WHERE attemptId=?)',j.attemptId);
+            for(const t of tables.slice(1,5))this.#run('DELETE FROM '+t+' WHERE attemptId=?',j.attemptId);
+          }
+          for(const t of ['idempotency_index','verdicts','state_events','jobs'])this.#run('DELETE FROM '+t+' WHERE jobId=?',j.jobId);
+        }
+        // Keep the last committed checkpoint until Authority publishes the next one.
+        this.#run("DELETE FROM state_events WHERE jobId IS NULL AND code IN ('OBSERVED','EPOCH_CHANGED','SESSION_OFF') AND seq>=? AND seq<(SELECT max(seq) FROM state_events)",previous??first??null);
+        for(const sql of restore)db.exec(sql);
+        state(catalog(db)===schema&&!this.#get('PRAGMA foreign_key_check'),'SESSION_SCHEMA');
+        const summary={jobs:retiring.length,uploads:rows.length,expired:rows.filter(r=>JSON.parse(r.meta).reason==='EXPIRED').length,
+          ...(archived?{archived}:{})};
+        this.#event('SESSION_OFF',{node},{node},summary);
+        return summary;
+      });
+    }finally{if(this.#db)db.exec('DETACH DATABASE spool');}
+  }
+  observeLinux(observation) {
+    state(this.#live,'REAL_SCOPE_REQUIRED');
+    return this.#observe(observation);
+  }
+  observeWindows(observation) {
+    state(this.#windows,'REAL_SCOPE_REQUIRED');
+    return this.#observe(observation);
+  }
+  #observe({power, agentHealth, offline, capacity, exclusive}) {
+    return this.#tx(node => {
+      state(['UNKNOWN','OFF','STARTING','RUNNING','STOPPING','FAULT'].includes(power) &&
+        ['UNKNOWN','HEALTHY','UNAVAILABLE','UNTRUSTED'].includes(agentHealth), 'BAD_OBSERVATION');
+      const ready = power === 'RUNNING' && agentHealth === 'HEALTHY' &&
+        [offline, capacity, exclusive].every(v => v === true);
+      const locked = ['QUARANTINED','MAINTENANCE'].includes(node.eligibility);
+      const eligibility = locked ? node.eligibility : this.#slot() ? (ready ? 'OCCUPIED' : 'QUARANTINED') :
+        ready ? 'READY' : 'CLOSED';
+      this.#setNode({power, agentHealth, observedAt: Date.now(), eligibility,
+        reason: locked ? node.reason : ready ? (this.#windows?'WINDOWS_OFFLINE':this.#live?'LINUX_OFFLINE':'FIXTURE_ONLY') : 'PREFLIGHT_FAILED'});
+      this.#event('OBSERVED', {node}, {node: this.#node()}, {offline, capacity, exclusive}, 'FIXTURE');
+    });
+  }
+  claim() {
+    return this.#tx(node => {
+      if (node.eligibility !== 'READY' || this.#slot()) return null;
+      state(Date.now() - node.observedAt < 30000 && Date.now() >= node.observedAt, 'STALE_OBSERVATION');
+      const row = this.#get("SELECT jobId FROM jobs WHERE phase='QUEUED' ORDER BY seq LIMIT 1");
+      if (!row) return null;
+      const j = this.#job(row.jobId);
+      const workerClaimId = id();
+      this.#run('INSERT INTO active_slot VALUES(1,?,?,?,?,NULL)', j.jobId, workerClaimId,
+        node.controllerEpoch, node.controllerInstanceId);
+      this.#setNode({eligibility: 'OCCUPIED', reason: 'CLAIMED'});
+      this.#save(j, {phase: 'CLAIMED', workerClaimId}, 'CLAIMED', node);
+      return this.#slot();
+    });
+  }
+  prepare(token) {
+    return this.#tx(node => {
+      const j = this.#worker(token);
+      state(j.phase === 'CLAIMED' && node.eligibility === 'OCCUPIED');
+      return this.#save(j, {phase: 'PREPARING'}, 'PREPARING', node);
+    });
+  }
+  profileFor(binding) {
+    const row=this.#get('SELECT request,requestDigest FROM jobs WHERE jobId=?',binding.jobId);
+    if(!row)return 'project'; // historical pre-Controller evidence
+    const r=JSON.parse(row.request);
+    state(row.requestDigest===binding.requestDigest&&digest(r)===binding.requestDigest,'PROFILE_BINDING');
+    return r.resourceProfile??'project';
+  }
+  readInput(token) {
+    const j = this.#worker(token);
+    state(j.phase === 'PREPARING' && equalOwner(this.#node(), this.#owner), 'STALE_CLAIM');
+    const row = this.#get('SELECT request,snapshot FROM jobs WHERE jobId=?', j.jobId);
+    const request=JSON.parse(row.request);
+    if(request.version===2){
+      state(digest(request)===j.requestDigest,'PROJECT_MISMATCH');
+      return projectInput(request,JSON.parse(row.snapshot));
+    }
+    const {platform, entrypoint, arguments: args, timeoutSeconds, artifacts} = request;
+    const task = normalizeTask(this.#deployment, {platform, entrypoint, arguments: args, timeoutSeconds,
+      artifacts, idempotencyKey: 'readback'}, JSON.parse(row.snapshot));
+    requireThat(task.requestDigest === j.requestDigest, 'INPUT_INTEGRITY', 'STORAGE');
+    return {request: task.request, snapshot: task.snapshot};
+  }
+  intent(token, peer) {
+    shape(peer, ['agentInstanceId', 'bootId']);
+    requireThat(uuid(peer.agentInstanceId) && uuid(peer.bootId), 'INVALID_PEER');
+    return this.#tx(node => {
+      const j = this.#worker(token);
+      state(j.phase === 'PREPARING' && j.cancel === 'NONE' && node.eligibility === 'OCCUPIED' &&
+        Date.now() >= node.observedAt && Date.now() - node.observedAt < 30000);
+      const attemptId = id();
+      const binding = {...this.#deployment, ...this.#owner, ...peer, leaseId: id(),
+        attemptId, jobId: j.jobId, requestDigest: j.requestDigest};
+      this.#run('INSERT INTO execution_attempts VALUES(?,?,?,?,?)', attemptId, j.jobId,
+        j.workerClaimId, json(binding), Date.now());
+      one(this.#run('UPDATE active_slot SET attemptId=? WHERE workerClaimId=? AND attemptId IS NULL',
+        attemptId, j.workerClaimId));
+      this.#save(j, {phase: 'RUN_INTENT', attemptId, execution: 'UNKNOWN', cleanup: 'PENDING'}, 'RUN_INTENT', node);
+      return {token: this.#slot(), binding};
+    });
+  }
+  cancel(context, jobId) {
+    const sid = this.#sid(context);
+    return this.#tx(node => {
+      const j = this.#job(jobId, sid);
+      if (j.phase === 'CLOSED' || j.cancel !== 'NONE') return j;
+      const cancelOpId = id();
+      if (!j.attemptId) return this.#finish(j, {cancel: 'CONFIRMED', cancelOpId}, 'CANCELLED',
+        'BEFORE_SEND', node, true, sid);
+      const cancel = j.resultDigest ? 'ALREADY_TERMINAL' : 'REQUESTED';
+      return this.#save(j, {cancel, cancelOpId}, 'CANCEL_' + cancel, node, null, sid);
+    });
+  }
+  cancelReply(token, cancelOpId, status) {
+    return this.#tx(node => {
+      const j = this.#worker(token);
+      state(j.cancelOpId === cancelOpId && j.cancel === 'REQUESTED' &&
+        ['ACCEPTED','ALREADY_TERMINAL','UNKNOWN'].includes(status));
+      return this.#save(j, {cancel: status}, 'CANCEL_' + status, node, null, 'FIXTURE');
+    });
+  }
+  running(token) {
+    return this.#tx(node => {
+      const j = this.#worker(token);
+      state(j.phase === 'RUN_INTENT');
+      if(this.#windows) {
+        return this.#save(j, {phase:'AWAIT_RESULT',guestExecutionPhase:'REQUEST_ACCEPTED'},
+          'RUN_ACK', node, null, 'FIXTURE');
+      }
+      return this.#save(j, {phase: 'AWAIT_RESULT', execution: 'RUNNING'}, 'RUN_ACK', node, null, 'FIXTURE');
+    });
+  }
+  observeWindowsProgress(token, progress) {
+    const phases=['REQUEST_ACCEPTED','PREPARING_VOLUME','PREPARING_PROCESS','PROCESS_STARTED'];
+    const next=phases.indexOf(progress);
+    state(this.#windows&&next>0,'WINDOWS_PROGRESS');
+    return this.#tx(node=>{
+      const j=this.#worker(token,true);
+      state(['RUN_INTENT','AWAIT_RESULT'].includes(effective(j)),'WINDOWS_PROGRESS');
+      const previous=phases.indexOf(j.guestExecutionPhase);
+      if(next<=previous)return j;
+      const execution=progress==='PROCESS_STARTED'&&j.phase==='AWAIT_RESULT'?'RUNNING':j.execution;
+      return this.#save(j,{guestExecutionPhase:progress,execution},'WINDOWS_GUEST_PROGRESS',node,null,'FIXTURE');
+    });
+  }
+  #hold(j, node, code, evidence = null) {
+    this.#setNode({eligibility: 'QUARANTINED', reason: code});
+    if (j.phase === 'CLOSED') {
+      this.#event(code, {node, job: j}, {node: this.#node(), job: j}, evidence);
+      return;
+    }
+    const resumeFrom = effective(j);
+    const patch = {phase: 'RECONCILING', resumeFrom,
+      execution: j.resultDigest ? j.execution : 'UNKNOWN',
+      cleanup: resumeFrom === 'CLEAN_INTENT' ? 'UNKNOWN' : j.cleanup};
+    if (code === 'EVIDENCE_CONFLICT') patch.disputed = true;
+    return this.#save(j, patch, code, node, evidence);
+  }
+  // Only the current Linux Worker can commit an authenticated, correlated
+  // Adapter decision returned before this run's exchange ended.
+  notSent(token, receipt) {
+    shape(receipt,['kind','requestId','binding','reason','recordedAt']);
+    return this.#tx(node=>{
+      const j=this.#worker(token);
+      const row=this.#get('SELECT binding,createdAt FROM execution_attempts WHERE attemptId=?',j.attemptId);
+      state(this.#live && j.phase==='RUN_INTENT' && node.eligibility==='OCCUPIED' &&
+        j.execution==='UNKNOWN' && j.cleanup==='PENDING' && !j.resultDigest && !j.receiptDigest &&
+        receipt.kind==='ADAPTER_RUN_NOT_SENT' && uuid(receipt.requestId) && beforeSendReasons.includes(receipt.reason) &&
+        Number.isSafeInteger(receipt.recordedAt) && receipt.recordedAt>=row.createdAt && receipt.recordedAt<=Date.now() &&
+        digest(receipt.binding)===digest(JSON.parse(row.binding)),'NOT_SENT_EVIDENCE');
+      return this.#finish(j,{execution:'NOT_STARTED',cleanup:'NOT_REQUIRED',
+        cancel:j.cancel==='REQUESTED'?'UNKNOWN':j.cancel},'FAILED','RUN_NOT_SENT',node,true,undefined,receipt);
+    });
+  }
+  uncertain(token) {
+    return this.#tx(node => {
+      const j = this.#worker(token, true);
+      state(j.attemptId && j.phase !== 'CLOSED');
+      return this.#hold(j, node, 'UNCONFIRMED');
+    });
+  }
+  exhaust(token) {
+    return this.#tx(node => {
+      const j = this.#worker(token, true);
+      state(j.phase === 'RECONCILING');
+      return this.#finish(j, {}, 'INDETERMINATE', 'RECONCILIATION_EXHAUSTED', node, false);
+    });
+  }
+
+  // A current, fenced writer may import original evidence. It cannot issue another run.
+  #accept(token, body, type, apply) {
+    requireThat(body && typeof body === 'object' && Buffer.byteLength(json(body)) <=
+      (type === 'result' ? 16 * 1024 * 1024 : 65536), 'FRAME_LIMIT');
+    const evidenceDigest = digest(body);
+    return this.#tx(node => {
+      const j = this.#job(token?.jobId);
+      const attempt = j.attemptId && this.#get('SELECT * FROM execution_attempts WHERE attemptId=?', j.attemptId);
+      state(attempt && token.workerClaimId === attempt.workerClaimId && token.attemptId === attempt.attemptId &&
+        equalOwner(token, JSON.parse(attempt.binding)), 'STALE_CLAIM');
+      if (j.phase !== 'CLOSED') this.#worker(token, true);
+      const old = type === 'result' ? j.resultDigest : j.receiptDigest;
+      if (old === evidenceDigest) return j;
+      const reject = code => {
+        this.#hold(j, node, code, {type, body, evidenceDigest});
+        return new TaskError(code, 'EVIDENCE');
+      };
+      if (!body.targetBinding || digest(body.targetBinding) !== digest(JSON.parse(attempt.binding))) {
+        return reject('WRONG_BINDING');
+      }
+      if (old) return reject('EVIDENCE_CONFLICT');
+      if (j.phase === 'CLOSED') {
+        this.#event('LATE_EVIDENCE', {node, job: j}, {node, job: j}, {type, evidenceDigest, body});
+        return j;
+      }
+      state(!j.disputed, 'EVIDENCE_CONFLICT');
+      try { return apply(j, node, evidenceDigest); }
+      catch (e) {
+        if (e instanceof TaskError && e.category === 'VALIDATION') return reject(e.code);
+        throw e;
+      }
+    });
+  }
+  result(token, body) {
+    return this.#accept(token, body, 'result', (j, node) => {
+      state(['RUN_INTENT','AWAIT_RESULT'].includes(effective(j)));
+      const request = JSON.parse(this.#get('SELECT request FROM jobs WHERE jobId=?', j.jobId).request);
+      const requiresCompile=request.resourceProfile==='build'&&
+        !(this.#windows&&['powershell','cmd'].includes(request.language));
+      requireThat(Boolean(body.stages)===Boolean(request.language)&&(!request.language||
+        (requiresCompile===(body.stages?.compile?.state!=='NOT_RUN'))),'STAGE_BINDING');
+      const {artifacts, manifest, manifestDigest, resultDigest} = checkResult(body, request.artifacts,request.version===2);
+      this.#run('INSERT INTO execution_results VALUES(?,?,?,?)', j.attemptId, resultDigest, json(body), Date.now());
+      this.#run('INSERT INTO artifact_manifests VALUES(?,?,?,?)', j.attemptId, manifestDigest, json(manifest), artifacts);
+      const {execution, exitCode} = body;
+      const cancel = execution === 'CANCELLED' ? 'CONFIRMED' : j.cancel === 'NONE' ? 'NONE' : 'ALREADY_TERMINAL';
+      const saved = this.#save(j, {phase: 'RESULT_STORED', resumeFrom: null, execution, exitCode, cancel,
+        artifacts, manifestDigest, resultDigest}, 'RESULT_STORED', node, {resultDigest, manifestDigest}, 'FIXTURE');
+      if (artifacts !== 'INVALID') return saved;
+      this.#setNode({eligibility: 'QUARANTINED', reason: 'ARTIFACT_INTEGRITY'});
+      return this.#finish(saved, {}, 'FAILED', 'ARTIFACT_INTEGRITY', node, false);
+    });
+  }
+  // No mutation and no public operation. Rebuild the comparison set from immutable rows.
+  developmentHistory(baseline) {
+    state(this.#live && this.#journal && baseline.count===9,'DEV_DATABASE');
+    const originals=this.#db.prepare('SELECT * FROM jobs JOIN verdicts USING(jobId) ORDER BY jobs.seq LIMIT 9').all();
+    requireThat(digest(originals)===baseline.immutable,'BASELINE_DRIFT','STORAGE');
+    const rows=this.#db.prepare(`SELECT j.facts,j.jobId,j.requestDigest,a.binding,r.body AS result,c.body AS receipt
+      FROM jobs j JOIN execution_attempts a USING(jobId)
+      LEFT JOIN execution_results r USING(attemptId) LEFT JOIN cleanup_receipts c
+      ON c.cleanupOpId=json_extract(j.facts,'$.cleanupOpId')
+      WHERE j.seq>? AND j.phase='CLOSED' ORDER BY j.seq`).all(originals.at(-1).seq);
+    if(baseline.noStart)requireThat(rows.filter(r=>r.jobId===baseline.noStart.jobId).length===1,
+      'MISSING_RETIREMENT','EVIDENCE');
+    return rows.map(row=>{
+      const j=JSON.parse(row.facts),b=JSON.parse(row.binding);
+      const result=JSON.parse(row.result),receipt=JSON.parse(row.receipt);
+      if(baseline.noStart && row.jobId===baseline.noStart.jobId){
+        const rows=this.#db.prepare("SELECT * FROM maintenance_events WHERE json_extract(scope,'$.attemptId')=?").all(b.attemptId);
+        const e=rows[0],scope=e&&JSON.parse(e.scope),ev=e&&JSON.parse(e.evidence);
+        requireThat(rows.length===1 && digest(b)===baseline.noStart.bindingDigest && scope.action==='AR_NO_START' && scope.jobId===row.jobId &&
+          ev.proofDigest===baseline.noStart.proofDigest && ev.proofDigest===digest(ev.proof) &&
+          e.operationId===ev.proof.operationId && ev.proof.dbId===this.#dbId &&
+          scope.writer.controllerEpoch===ev.proof.writerEpoch && scope.slot.workerClaimId===j.workerClaimId &&
+          scope.slot.attemptId===b.attemptId && scope.slot.jobId===row.jobId && equalOwner(scope.slot,b) &&
+          ev.proof.claim===j.workerClaimId && b.jobId===row.jobId && j.attemptId===b.attemptId &&
+          row.requestDigest===b.requestDigest && !result && !receipt && j.verdict==='INDETERMINATE' &&
+          j.execution==='UNKNOWN' && j.cleanup==='PENDING' && !j.disputed && !j.cleanupOpId &&
+          !this.#get('SELECT 1 FROM cleanup_intents WHERE attemptId=?',b.attemptId) &&
+          this.#get('SELECT reason FROM verdicts WHERE jobId=?',b.jobId)?.reason==='RECONCILIATION_EXHAUSTED' &&
+          this.#get("SELECT count(*) n FROM state_events WHERE code='AR_NO_START' AND attemptId=? AND json_extract(evidence,'$.operationId')=? AND json_extract(evidence,'$.digest')=?",
+            b.attemptId,e.operationId,digest(ev)).n===1,'UNVERIFIED_RETIREMENT','EVIDENCE');
+        verifyNoStart(ev.proof,b);
+        return {binding:b,retired:ev.proofDigest,high:ev.proof.high};
+      }
+      requireThat(j.cleanup==='CONFIRMED' && b.attemptId===j.attemptId && row.jobId===b.jobId &&
+        row.requestDigest===b.requestDigest && digest(result)===j.resultDigest && digest(receipt)===j.receiptDigest &&
+        digest(result.targetBinding)===digest(b) && digest(receipt.targetBinding)===digest(b) &&
+        receipt.success && receipt.cleanupOpId===j.cleanupOpId,'UNRESOLVED_HISTORY','EVIDENCE');
+      return {binding:b,cleanupOpId:j.cleanupOpId,receiptDigest:j.receiptDigest,resultDigest:j.resultDigest};
+    });
+  }
+  pendingAttempt() {
+    const slot = this.#slot();
+    if (!slot?.attemptId) return null;
+    const j = this.#worker(slot, true);
+    const row = this.#get('SELECT * FROM execution_attempts WHERE attemptId=?', slot.attemptId);
+    const binding = JSON.parse(row.binding);
+    state(row.jobId === j.jobId && row.workerClaimId === slot.workerClaimId &&
+      binding.requestDigest === j.requestDigest && equalOwner(binding, slot) &&
+      binding.jobId === j.jobId && binding.attemptId === slot.attemptId &&
+      Object.entries(this.#deployment).every(([k,v]) => binding[k] === v), 'INVALID_ORIGINAL');
+    return {token: slot, binding, job: j};
+  }
+  recoverCleanup(token, originalResult) {
+    // First cleanup only. The independent peer must confirm the exact stored result.
+    return this.#cleanup(token, originalResult);
+  }
+  cleanupIntent(token) { return this.#cleanup(token); }
+  #cleanup(token, originalResult) {
+    return this.#tx(node => {
+      const historic = originalResult !== undefined;
+      let j = this.#worker(token, historic);
+      if (historic) {
+        state(this.#journal && !j.cleanupOpId && effective(j) === 'RESULT_STORED' &&
+          j.resultDigest === digest(originalResult) && !j.disputed, 'RECOVERY_DENIED');
+        if (j.phase === 'RECONCILING') j = this.#save(j,
+          {phase: 'RESULT_STORED', resumeFrom: null}, 'ORIGINAL_RESULT_VERIFIED', node);
+      }
+      state(j.phase === 'RESULT_STORED' && ['MISSING','VERIFIED'].includes(j.artifacts) && !j.disputed);
+      const cleanupOpId = id();
+      this.#run('INSERT INTO cleanup_intents VALUES(?,?,?,?,?)', cleanupOpId, j.attemptId,
+        j.resultDigest, j.manifestDigest, Date.now());
+      return this.#save(j, {phase: 'CLEAN_INTENT', cleanup: 'IN_PROGRESS', cleanupOpId}, 'CLEAN_INTENT', node);
+    });
+  }
+  receipt(token, body) {
+    return this.#accept(token, body, 'receipt', (j, node, receiptDigest) => {
+      state(effective(j) === 'CLEAN_INTENT');
+      const intent = this.#get('SELECT * FROM cleanup_intents WHERE attemptId=?', j.attemptId);
+      if(this.#live || this.#windows){
+        const original=JSON.parse(this.#get('SELECT binding FROM execution_attempts WHERE attemptId=?',j.attemptId).binding);
+        if(this.#windows)checkWindowsReceipt(body,intent,original);
+        else checkLinuxReceipt(body,intent,original);
+      }else checkReceipt(body, intent);
+      this.#run('INSERT INTO cleanup_receipts VALUES(?,?,?,?,?)', intent.cleanupOpId, body.receiptId,
+        receiptDigest, json(body), Date.now());
+      const cleanup = body.success ? 'CONFIRMED' : 'FAILED';
+      if (!body.success) this.#setNode({eligibility: 'QUARANTINED', reason: 'CLEANUP_FAILED'});
+      const verdict = decide({...j, cleanup});
+      return this.#finish(j, {cleanup, receiptDigest, resumeFrom: null}, verdict, 'CLEANUP_' + cleanup,
+        node, body.success, 'FIXTURE');
+    });
+  }
+
+  takeover(currentOnly = false) {
+    return this.#tx(node => {
+      const slot = this.#slot();
+      this.#setNode({...this.#owner, eligibility: node.eligibility === 'QUARANTINED' ? 'QUARANTINED' : 'CLOSED',
+        power: 'UNKNOWN', agentHealth: 'UNKNOWN', observedAt: null, reason: 'RESTART'});
+      this.#event('EPOCH_CHANGED', {node}, {node: this.#node()}, slot);
+      if (!slot) return 'RECHECK';
+      const j = this.#job(slot.jobId);
+      const current = this.#node();
+      if (!slot.attemptId) {
+        state(['CLAIMED','PREPARING'].includes(j.phase) && !j.attemptId);
+        if(currentOnly){
+          this.#finish(j, {}, 'FAILED', 'INTERRUPTED_BEFORE_RUN', current, true);
+          return 'INTERRUPTED_BEFORE_RUN';
+        }
+        this.#release(j);
+        this.#save(j, {phase: 'QUEUED', workerClaimId: null}, 'FENCED_BEFORE_INTENT', current, slot);
+        return 'REQUEUED';
+      }
+      this.#hold(j, current, 'RESTART_UNCONFIRMED');
+      return j.phase === 'CLOSED' ? 'MAINTENANCE_REQUIRED' : 'QUERY_ONLY';
+    }, true);
+  }
+  // Offline authority only. The caller pins the inspected, detached replacement image
+  // and its recovery record. No user IPC or service call can mint this capability.
+  retireReset(context){
+    const actor=this.#sid(context),p=this.#authorizeMaintenance(context,'DR_RESET');
+    requireThat(this.#live&&this.#journal&&p?.action==='DR_RESET'&&p.dbId===this.#dbId&&
+      equalOwner(p.writer,this.#owner)&&p.expires>Date.now()&&p.expires-Date.now()<=900000&&
+      uuid(p.operationId)&&p.proofDigest===digest(p.proof)&&p.approvedDigest===p.proofDigest,'RESET_DENIED','AUTH');
+    return this.#tx(node=>{
+      const {job:j,binding:b,token}=this.pendingAttempt(),r=p.proof;
+      const newDomain=r.newDomain;
+      const security=newDomain===undefined ? /^[0-9a-f]{64}$/.test(r.chain) :
+        !Object.hasOwn(r,'chain')&&uuid(newDomain.storeId)&&newDomain.storeId!==r.storeId&&
+        uuid(r.oldDeploymentId)&&uuid(newDomain.deploymentId)&&newDomain.deploymentId!==r.oldDeploymentId&&
+        Number.isSafeInteger(newDomain.high)&&newDomain.high>=r.high&&
+        /^[0-9a-f]{64}$/.test(newDomain.registrationDigest)&&/^[0-9a-f]{64}$/.test(newDomain.chain);
+      state(node.eligibility==='QUARANTINED'&&j.phase==='CLOSED'&&j.verdict==='INDETERMINATE'&&!j.disputed&&
+        !this.#get("SELECT 1 FROM jobs WHERE phase<>'CLOSED'")&&
+        r.jobId===j.jobId&&r.attemptId===j.attemptId&&r.claim===j.workerClaimId&&
+        r.bindingDigest===digest(b)&&r.oldBoot===b.bootId&&r.operationId===p.operationId&&
+        r.vmId===b.vmId&&r.dbId===this.#dbId&&r.offline===true&&r.isolated===true&&
+        r.floorEpoch===p.writer.controllerEpoch&&r.floorEpoch>b.controllerEpoch&&
+        security&&[r.image,r.baseline,r.policy].every(h=>/^[0-9a-f]{64}$/.test(h))&&
+        this.#journal.db.prepare('SELECT high FROM guest_head WHERE instance=?').get(r.storeId)?.high===r.high,
+        'RESET_CONFLICT');
+      this.#release(j);
+      this.#setNode({eligibility:'CLOSED',reason:'RESET_RECHECK',power:'UNKNOWN',agentHealth:'UNKNOWN',observedAt:null});
+      this.#recordLate(actor,p.operationId,{action:'DR_RESET',jobId:j.jobId,attemptId:j.attemptId,
+        writer:this.#owner,slot:token},{proof:r,digest:p.proofDigest},node,j);
+    });
+  }
+  archiveResetInput(context,file){
+    const actor=this.#sid(context),p=this.#authorizeMaintenance(context,'DR_RESET');
+    requireThat(this.#live&&this.#journal&&p?.action==='DR_RESET'&&p.dbId===this.#dbId&&
+      equalOwner(p.writer,this.#owner)&&p.expires>Date.now()&&p.expires-Date.now()<=900000&&
+      uuid(p.operationId)&&p.proofDigest===digest(p.proof)&&p.approvedDigest===p.proofDigest,'RESET_DENIED','AUTH');
+    const {transfer,jobId,attemptId}=p.proof;
+    state(uuid(transfer?.uploadId)&&uuid(transfer.session)&&uuid(transfer.boot)&&
+      /^[a-f0-9]{64}$/.test(transfer.intentDigest)&&/^[a-f0-9]{64}$/.test(transfer.metadataDigest),'ARCHIVE_PROOF');
+    const db=this.#db;
+    db.prepare('ATTACH DATABASE ? AS spool').run(pathToFileURL(file).href+'?mode=rw');
+    try{
+      db.exec('PRAGMA spool.synchronous=FULL');
+      return this.#tx(node=>{
+        const j=this.#job(jobId,transfer.sid);
+        const event=this.#get('SELECT scope,evidence FROM maintenance_events WHERE operationId=?',p.operationId);
+        const scope=JSON.parse(event?.scope??'null'),evidence=JSON.parse(event?.evidence??'null');
+        state(!this.#slot()&&node.eligibility==='CLOSED'&&node.reason==='RESET_RECHECK'&&
+          scope?.action==='DR_RESET'&&scope.jobId===jobId&&scope.attemptId===attemptId&&equalOwner(scope.writer,p.writer)&&
+          evidence?.digest===p.proofDigest&&digest(evidence.proof)===p.proofDigest&&
+          j.phase==='CLOSED'&&j.verdict==='INDETERMINATE'&&j.attemptId===attemptId&&
+          this.#get('PRAGMA spool.journal_mode').journal_mode==='delete','ARCHIVE_RETIREMENT');
+        const row=this.#get('SELECT * FROM spool.uploads WHERE id=? AND sid=?',transfer.uploadId,transfer.sid);
+        state(row&&row.job===jobId&&row.rd===j.requestDigest,'ARCHIVE_UPLOAD');
+        const meta=JSON.parse(row.meta);
+        const archive={kind:'DR_RESET',operationId:p.operationId,proofDigest:p.proofDigest,
+          intentDigest:transfer.intentDigest};
+        if(meta.archivedAssociation){
+          state(meta.session===undefined&&meta.boot===undefined&&
+            digest(meta.archivedAssociation)===digest({...archive,session:transfer.session,boot:transfer.boot,attemptId}),
+            'ARCHIVE_CONFLICT');
+          return;
+        }
+        const b=this.#get('SELECT binding FROM execution_attempts WHERE attemptId=? AND jobId=?',attemptId,jobId);
+        const binding=JSON.parse(b?.binding??'null');
+        state(binding&&binding.bootId===transfer.boot&&digest(binding)===p.proof.bindingDigest&&
+          digest(meta)===transfer.metadataDigest&&!this.#get('SELECT 1 FROM spool.outputs WHERE job=? AND sealed<>1',jobId),
+          'ARCHIVE_PROOF');
+        this.#archiveInput(row,transfer.sid,transfer.session,transfer.boot,j,binding,archive);
+        this.#event('DR_INPUT_ARCHIVED',{node,job:j},{node,job:j},archive,actor);
+      });
+    }finally{if(this.#db)db.exec('DETACH DATABASE spool');}
+  }
+  // A late, authenticated read may end isolation, never overwrite the terminal verdict.
+  retireClean(token,body){
+    return this.#tx(node=>{
+      const j=this.#worker(token,true),{binding}=this.pendingAttempt();
+      const intent=this.#get('SELECT * FROM cleanup_intents WHERE attemptId=?',j.attemptId);
+      state(node.eligibility==='QUARANTINED'&&j.phase==='CLOSED'&&!j.disputed&&
+        j.verdict==='INDETERMINATE'&&!j.receiptDigest&&j.cleanupOpId&&body.success===true&&
+        binding.controllerEpoch<this.#owner.controllerEpoch&&binding.controllerInstanceId!==this.#owner.controllerInstanceId&&
+        intent?.cleanupOpId===j.cleanupOpId&&intent.resultDigest===j.resultDigest&&intent.manifestDigest===j.manifestDigest&&
+        digest(body.targetBinding)===digest(binding)&&
+        !this.#get("SELECT 1 FROM state_events WHERE jobId=? AND code IN ('EVIDENCE_CONFLICT','WRONG_BINDING')",j.jobId),'RETAIN');
+      if(this.#live)checkLinuxReceipt(body,intent,binding);
+      else checkReceipt(body,intent);
+      this.#release(j);
+      this.#setNode({eligibility:'CLOSED',reason:'RECHECK_REQUIRED'});
+      this.#recordLate('CONTROLLER',id(),{action:'LATE_CLEAN',jobId:j.jobId,attemptId:j.attemptId,
+        writer:this.#owner,slot:token},{receipt:body,receiptDigest:digest(body)},node,j);
+    });
+  }
+  recheckRecovered(jobId) {
+    return this.#tx(node => {
+      const j = this.#job(jobId);
+      state(this.#journal && !this.#slot() && node.eligibility === 'QUARANTINED' &&
+        ['RESTART_UNCONFIRMED','UNCONFIRMED'].includes(node.reason) &&
+        j.phase === 'CLOSED' && j.cleanup === 'CONFIRMED' && j.receiptDigest && !j.disputed);
+      this.#setNode({eligibility: 'CLOSED', reason: 'RECHECK_REQUIRED'});
+      this.#event('RECOVERED_RECEIPT', {node, job: j}, {node: this.#node(), job: j});
+    });
+  }
+  // Internal maintenance capability only. No client op can supply a grant. The
+  // private verifier must re-read the durable bundle and the fresh signed session.
+  #maintenance(context, stage) {
+    const actor=this.#sid(context);
+    const permit=this.#authorizeMaintenance(context,stage);
+    requireThat(this.#live && this.#journal && permit?.action==='LATE_LINUX_CLEANUP' &&
+      permit.dbId===this.#dbId && uuid(permit.maintenanceId) && uuid(permit.jobId) && uuid(permit.attemptId) &&
+      permit.writer && equalOwner(permit.writer,this.#owner) && permit.writerConfirmed===true && permit.previousWriterRejected===true &&
+      Number.isSafeInteger(permit.expires) && permit.expires>Date.now() && permit.expires<=Date.now()+900000 &&
+      /^[a-f0-9]{64}$/.test(permit.captureDigest) && permit.durable===true,'MAINTENANCE_DENIED','AUTH');
+    return {actor,permit};
+  }
+  #heldClosed(node,p) {
+    const slot=this.#slot(),j=this.#job(p.jobId);
+    state(node.eligibility==='QUARANTINED' && slot?.jobId===p.jobId && slot.attemptId===p.attemptId &&
+      j.workerClaimId===slot.workerClaimId && j.attemptId===slot.attemptId && j.phase==='CLOSED' &&
+      j.verdict==='INDETERMINATE' && j.cleanup==='PENDING' && !j.disputed && !j.cleanupOpId &&
+      !this.#get('SELECT 1 FROM cleanup_intents WHERE attemptId=?',j.attemptId),'MAINTENANCE_CONFLICT');
+    const b=JSON.parse(this.#get('SELECT binding FROM execution_attempts WHERE attemptId=?',j.attemptId).binding);
+    state(equalOwner(b,slot) && b.jobId===j.jobId && b.attemptId===j.attemptId && b.requestDigest===j.requestDigest &&
+      b.controllerEpoch<this.#owner.controllerEpoch && b.controllerInstanceId!==this.#owner.controllerInstanceId &&
+      b.bootId===p.bootId && digest(b)===p.bindingDigest,'MAINTENANCE_BINDING');
+    return {j,b,slot};
+  }
+  #recordLate(actor,operationId,scope,evidence,node,j) {
+    const after=this.#node();
+    this.#run('INSERT INTO maintenance_events(operationId,at,actor,scope,evidence,beforeState,afterState) VALUES(?,?,?,?,?,?,?)',
+      operationId,Date.now(),actor,json(scope),json(evidence),json(node),json(after));
+    this.#event(scope.action,{node,job:j},{node:after,job:j},{operationId,scope,digest:digest(evidence)},actor);
+  }
+  beginLateCleanup(context) {
+    const {actor,permit:p}=this.#maintenance(context,'BEGIN');
+    return this.#tx(node=>{
+      const {j,b,slot}=this.#heldClosed(node,p);
+      const prior=this.#get("SELECT operationId FROM maintenance_events WHERE json_extract(scope,'$.attemptId')=? AND json_extract(scope,'$.action')='MAINTENANCE_INTENT'",j.attemptId);
+      state(!prior && p.noGuestIntent===true && p.zero===true && p.workspaceVerified===true &&
+        p.starts===1 && p.decisions===1 && uuid(p.originalRequest) && /^[a-f0-9]{64}$/.test(p.launchDigest),
+        'MAINTENANCE_INSPECT');
+      const request=JSON.parse(this.#get('SELECT request FROM jobs WHERE jobId=?',j.jobId).request);
+      const r=checkResult(p.result,request.artifacts);
+      state(digest(p.result.targetBinding)===digest(b) && r.artifacts==='VERIFIED' &&
+        r.resultDigest===p.resultDigest && r.manifestDigest===p.manifestDigest,'MAINTENANCE_EVIDENCE');
+      const intent={attemptId:j.attemptId,cleanupOpId:id(),resultDigest:r.resultDigest,
+        manifestDigest:r.manifestDigest,createdAt:Date.now()};
+      const scope={action:'MAINTENANCE_INTENT',maintenanceId:p.maintenanceId,writer:this.#owner,slot,
+        attemptId:j.attemptId,jobId:j.jobId,bindingDigest:digest(b),captureDigest:p.captureDigest};
+      this.#setNode({reason:'MAINTENANCE_PENDING'});
+      this.#recordLate(actor,p.maintenanceId,scope,{intent,originalRequest:p.originalRequest,
+        launchDigest:p.launchDigest,result:p.result,manifest:r.manifest},node,j);
+      return intent;
+    });
+  }
+  completeLateCleanup(context) {
+    const {actor,permit:p}=this.#maintenance(context,'COMPLETE');
+    return this.#tx(node=>{
+      const {j,b,slot}=this.#heldClosed(node,p);
+      const row=this.#get('SELECT * FROM maintenance_events WHERE operationId=?',p.maintenanceId);
+      state(row && row.actor===actor,'MAINTENANCE_NOT_FOUND');
+      const scope=JSON.parse(row.scope),{intent,result,manifest}=JSON.parse(row.evidence);
+      state(scope.action==='MAINTENANCE_INTENT' && digest(slot)===digest(scope.slot) &&
+        scope.bindingDigest===digest(b) && scope.captureDigest===p.captureDigest &&
+        equalOwner(scope.writer,this.#owner) && digest(result)===intent.resultDigest &&
+        digest(manifest)===intent.manifestDigest && p.resultDigest===intent.resultDigest &&
+        p.manifestDigest===intent.manifestDigest && p.receiptDigest===digest(p.receipt),'MAINTENANCE_EVIDENCE');
+      checkLinuxReceipt(p.receipt,intent,b);
+      state(p.receipt.success && p.zero===true && p.workEmpty===true && p.active===null &&
+        p.reconciled===true && p.pendingEffects===false && p.receiptReadback===true &&
+        Number.isSafeInteger(p.observedAt) && p.observedAt>=p.receipt.endedAt &&
+        p.observedAt<=Date.now() && Date.now()-p.observedAt<=10000,'MAINTENANCE_NOT_IDLE');
+      this.#release(j);
+      this.#setNode({eligibility:'CLOSED',reason:'MAINTENANCE_COMPLETE',observedAt:null,
+        power:'UNKNOWN',agentHealth:'UNKNOWN'});
+      this.#recordLate(actor,id(),{...scope,action:'MAINTENANCE_COMPLETE'},
+        {receipt:p.receipt,receiptDigest:p.receiptDigest,observedAt:p.observedAt},node,j);
+      return {jobId:j.jobId,verdict:j.verdict,dispatchable:false,receiptDigest:p.receiptDigest};
+    });
+  }
+  // ER2 is an independently authorized disposition, never a normal cleanup.
+  // Both transitions retain the terminal job, verdict and all original evidence.
+  // One late, previously persisted Guest receipt, only for the ER3 isolation witness.
+  // Never modify a terminal job, invent a receipt or forward any Guest operation here.
+  // The maintenance caller verifies a sealed, operator-approved bundle. This method
+  // can retire one held attempt, never record a result, change a verdict or dispatch.
+  retireUnstarted(context) {
+    const actor=this.#sid(context),p=this.#authorizeMaintenance(context,'AR_NO_START');
+    requireThat(this.#live && this.#journal && p?.action==='AR_NO_START' &&
+      p.dbId===this.#dbId && uuid(p.operationId) && equalOwner(p.writer,this.#owner) &&
+      Number.isSafeInteger(p.expires) && p.expires>Date.now() && p.expires<=Date.now()+900000 &&
+      p.proof && p.proofDigest===digest(p.proof) && p.proofDigest===p.approvedDigest &&
+      p.proof?.operationId===p.operationId && p.proof.dbId===this.#dbId &&
+      p.proof.bindingDigest===p.bindingDigest,'AR_DENIED','AUTH');
+    return this.#tx(node=>{
+      const {j,b,slot}=this.#heldClosed(node,p);
+      const v=this.#get('SELECT * FROM verdicts WHERE jobId=?',j.jobId);
+      const original=this.#db.prepare('SELECT * FROM jobs JOIN verdicts USING(jobId) ORDER BY jobs.seq').all();
+      state(v?.reason==='RECONCILIATION_EXHAUSTED' && v.verdict===j.verdict &&
+        j.resumeFrom==='RUN_INTENT' && j.execution==='UNKNOWN' && !j.resultDigest && !j.receiptDigest &&
+        !this.#get("SELECT 1 FROM jobs WHERE phase<>'CLOSED'") &&
+        !this.#get('SELECT 1 FROM execution_results WHERE attemptId=?',b.attemptId) &&
+        !this.#get("SELECT 1 FROM maintenance_events WHERE json_extract(scope,'$.attemptId')=?",b.attemptId) &&
+        this.#get("SELECT count(*) n FROM state_events WHERE jobId=? AND code='RUN_INTENT'",j.jobId).n===1 &&
+        p.proof.immutable===digest(original) && p.proof.claim===slot.workerClaimId &&
+        p.proof.writerEpoch===this.#owner.controllerEpoch && p.proof.writerEpoch===b.controllerEpoch+1 &&
+        this.#journal.db.prepare('SELECT high FROM guest_head WHERE instance=?').get(p.proof.storeId)?.high===p.proof.high,
+        'AR_CONFLICT');
+      verifyNoStart(p.proof,b);
+      this.#release(j);
+      this.#setNode({eligibility:'CLOSED',reason:'AR_NO_START',power:'UNKNOWN',agentHealth:'UNKNOWN',observedAt:null});
+      this.#recordLate(actor,p.operationId,{action:'AR_NO_START',jobId:j.jobId,attemptId:b.attemptId,
+        writer:this.#owner,slot},{proof:p.proof,proofDigest:p.proofDigest},node,j);
+      return {jobId:j.jobId,verdict:j.verdict,cleanup:j.cleanup,proofDigest:p.proofDigest};
+    });
+  }
+  releaseEr3(context) {
+    const actor=this.#sid(context),p=this.#authorizeMaintenance(context,'ER3_READBACK');
+    requireThat(this.#live && this.#journal && p?.dbId===this.#dbId &&
+      p?.action==='ER3_READBACK' && p.expires>Date.now() && p.expires-Date.now()<=1800000 &&
+      uuid(p.operationId) && p.receiptDigest===digest(p.receipt) && p.high===125 &&
+      p.epoch===this.#owner.controllerEpoch && (p.epoch===10 ||
+        (p.epoch===11 && p.jobId==='@@VH_GUID_1@@' &&
+         p.attemptId==='@@VH_GUID_2@@' && p.bootId==='@@VH_GUID_3@@' &&
+         p.cleanupOpId==='@@VH_GUID_4@@' &&
+         p.receiptDigest==='@@VH_HEX_5@@')) && p.empty===true,'ER3_DENIED','AUTH');
+    return this.#tx(node=>{
+      const slot=this.#slot(),j=this.#job(p.jobId);
+      state(node.eligibility==='QUARANTINED' && slot?.jobId===p.jobId &&
+        slot.attemptId===p.attemptId && slot.controllerEpoch===9 && !j.disputed &&
+        j.attemptId===slot.attemptId && j.workerClaimId===slot.workerClaimId &&
+        j.requestDigest==='@@VH_HEX_6@@' &&
+        j.phase==='CLOSED' && j.cleanup==='UNKNOWN' && j.cleanupOpId===p.cleanupOpId &&
+        j.verdict==='INDETERMINATE' && !j.receiptDigest &&
+        !this.#get('SELECT 1 FROM jobs WHERE phase<>?', 'CLOSED') &&
+        this.#get('SELECT reason FROM verdicts WHERE jobId=?',p.jobId)?.reason==='RECONCILIATION_EXHAUSTED',
+        'ER3_SLOT');
+      const intent=this.#get('SELECT * FROM cleanup_intents WHERE attemptId=?',j.attemptId);
+      const b=JSON.parse(this.#get('SELECT binding FROM execution_attempts WHERE attemptId=?',j.attemptId).binding);
+      state(intent?.cleanupOpId===p.cleanupOpId && intent.resultDigest===j.resultDigest &&
+        intent.manifestDigest===j.manifestDigest && equalOwner(b,slot) && b.bootId===p.bootId &&
+        b.jobId===j.jobId && b.attemptId===j.attemptId && b.requestDigest===j.requestDigest &&
+        p.receipt.success && !this.#get('SELECT 1 FROM cleanup_receipts WHERE cleanupOpId=?',p.cleanupOpId),'ER3_INTENT');
+      checkLinuxReceipt(p.receipt,intent,b);
+      this.#release(j);
+      this.#setNode({eligibility:'CLOSED',reason:'ER3_RECEIPT_VERIFIED',observedAt:null});
+      this.#recordLate(actor,p.operationId,{action:'ER3_READBACK',jobId:j.jobId,attemptId:j.attemptId,slot,
+        writer:this.#owner},{receipt:p.receipt,receiptDigest:p.receiptDigest,high:p.high},node,j);
+      return {jobId:j.jobId,verdict:j.verdict,cleanup:j.cleanup,receiptDigest:p.receiptDigest};
+    });
+  }
+  recordBootDisposition(context,stage) {
+    const actor=this.#sid(context);
+    const p=this.#authorizeMaintenance(context,stage);
+    requireThat(this.#live && this.#journal && p?.action==='ER2_OFFLINE' &&
+      ['ER2_INSPECTED','ER2_RETIRED'].includes(stage) && p.dbId===this.#dbId &&
+      uuid(p.maintenanceId) && p.writer && equalOwner(p.writer,this.#owner) &&
+      Number.isSafeInteger(p.expires) && p.expires>Date.now() && p.expires-Date.now()<=3600000 &&
+      p.captureDigest==='@@VH_HEX_7@@' &&
+      p.jobId==='@@VH_GUID_8@@' && p.attemptId==='@@VH_GUID_9@@' &&
+      this.#dbId==='@@VH_GUID_10@@' && this.#owner.controllerEpoch===7,'ER2_DENIED','AUTH');
+    return this.#tx(node=>{
+      const {j,b,slot}=this.#heldClosed(node,p);
+      const r=p.proof;
+      state(r.kind==='ER2_BOOT_RETIRED' && r.maintenanceId===p.maintenanceId && r.preHead===96 &&
+        r.captureDigest===p.captureDigest && r.storeId==='@@VH_GUID_11@@' &&
+        r.session.vmId===b.vmId && equalOwner(r.session,p.writer) && uuid(r.session.bootId) &&
+        r.session.bootId!==b.bootId && uuid(r.session.agentInstanceId) && r.session.agentInstanceId!==b.agentInstanceId &&
+        digest(r.targetBinding)===digest(b) && r.oldWorkspaceRecovery==='UNAVAILABLE_TMPFS' &&
+        r.resultDigest==='@@VH_HEX_12@@' &&
+        r.launchDigest==='@@VH_HEX_13@@' &&
+        /^[a-f0-9]{64}$/.test(r.shutdownDigest) && r.shutdownDigest===p.shutdownDigest &&
+        /^[a-f0-9]{64}$/.test(r.previousChain) && p.chain===r.previousChain &&
+        [r.zero,r.empty,r.tmpfs,r.rootVerified,r.oldWriterRejected,p.trustedShutdown,p.originalVerified,
+          p.exclusive,p.managementVerified].every(v=>v===true),'ER2_PROOF');
+      const scope={action:stage,maintenanceId:p.maintenanceId,writer:this.#owner,
+        jobId:p.jobId,attemptId:p.attemptId,slot,captureDigest:p.captureDigest};
+      const evidence={proof:r,proofDigest:digest(r),observedAt:p.observedAt,highWater:p.highWater};
+      const rows=this.#get("SELECT count(*) n FROM maintenance_events WHERE json_extract(scope,'$.attemptId')=?",j.attemptId);
+      if(stage==='ER2_INSPECTED'){
+        state(rows.n===0 && p.highWater===96,'ER2_CONFLICT');
+        this.#setNode({reason:'ER2_MAINTENANCE_PENDING'});
+        this.#recordLate(actor,p.maintenanceId,scope,evidence,node,j);
+      }else{
+        const old=this.#get('SELECT * FROM maintenance_events WHERE operationId=?',p.maintenanceId);
+        state(rows.n===1 && old && old.actor===actor &&
+          digest(JSON.parse(old.scope))===digest({...scope,action:'ER2_INSPECTED'}) &&
+          digest(JSON.parse(old.evidence).proof)===digest(r) && p.highWater===97 &&
+          p.originalReadback===true && p.reconciled===true && p.active===null &&
+          p.pendingEffects===false && Number.isSafeInteger(p.observedAt) &&
+          p.observedAt<=Date.now() && Date.now()-p.observedAt<10000,'ER2_INCOMPLETE');
+        this.#release(j);
+        this.#setNode({eligibility:'CLOSED',reason:'ER2_MAINTENANCE_COMPLETE',observedAt:null,
+          power:'UNKNOWN',agentHealth:'UNKNOWN'});
+        this.#recordLate(actor,id(),scope,evidence,node,j);
+      }
+      return {stage,jobId:j.jobId,verdict:j.verdict,cleanup:j.cleanup,proofDigest:digest(r),dispatchable:false};
+    });
+  }
+  recordMaintenance(context, operationId, evidenceId) {
+    const sid = this.#sid(context);
+    requireThat(this.#authorizeMaintenance(context) === true, 'MAINTENANCE_DENIED', 'AUTH');
+    requireThat(uuid(operationId) && uuid(evidenceId), 'INVALID_MAINTENANCE');
+    return this.#tx(node => {
+      const scope = {...this.#deployment, ...this.#owner, slot: this.#slot(), action: 'OBSERVATION_ONLY'};
+      this.#run(`INSERT INTO maintenance_events(operationId,at,actor,scope,evidence,beforeState,afterState)
+        VALUES(?,?,?,?,?,?,?)`, operationId, Date.now(), sid, json(scope), evidenceId, json(node), json(node));
+      this.#event('MAINTENANCE_RECORDED', {node}, {node}, {operationId, evidenceId, scope}, sid);
+    });
+  }
+}

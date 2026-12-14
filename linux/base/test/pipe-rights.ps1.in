@@ -1,0 +1,29 @@
+# Windows PowerShell 5.1 uses the same System.Core pipe constructor as A2.
+$ErrorActionPreference='Stop'
+if($PSVersionTable.PSEdition -ne 'Desktop'){throw 'Framework required'}
+$me=[Security.Principal.WindowsIdentity]::GetCurrent()
+if(([Security.Principal.WindowsPrincipal]$me).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'ordinary user required'}
+foreach($case in @(@(0x120003,0x120003),@(0x120003,0x120083),@(0x120083,0x120083))){
+ $request,$grant=$case
+ $name='VH3-R1-mask-'+[guid]::NewGuid().ToString('N')
+ $acl=[IO.Pipes.PipeSecurity]::new()
+ $acl.SetOwner($me.User)
+ $acl.SetAccessRuleProtection($true,$false)
+ $acl.AddAccessRule([IO.Pipes.PipeAccessRule]::new($me.User,[IO.Pipes.PipeAccessRights]$grant,'Allow'))
+ $server=[IO.Pipes.NamedPipeServerStream]::new($name,'InOut',1,'Byte','Asynchronous',4096,4096,$acl)
+ try{
+  $client=[IO.Pipes.NamedPipeClientStream]::new('.',$name,[IO.Pipes.PipeAccessRights]$request,'Asynchronous','Identification','None')
+  $stage='Connect'
+  try{
+   $client.Connect(1500)
+   if($grant -eq 0x120003){throw 'historical refusal not reproduced'}
+   $stage='Owner'
+   if(!$client.GetAccessControl().GetOwner([Security.Principal.SecurityIdentifier]).Equals($me.User)){throw 'wrong owner'}
+   "requested=$($request.ToString('X')) granted=$($grant.ToString('X')) Connect and Owner OK"
+  }catch{
+   $e=$_.Exception.GetBaseException()
+   "requested=$($request.ToString('X')) granted=$($grant.ToString('X')) stage=$stage type=$($e.GetType().Name) hr=$($e.HResult.ToString('X8'))"
+   if($grant -ne 0x120003 -or $stage -ne 'Connect' -or $e -isnot [UnauthorizedAccessException] -or $e.HResult.ToString('X8') -ne '80070005'){throw}
+  }finally{$client.Dispose()}
+ }finally{$server.Dispose()}
+}

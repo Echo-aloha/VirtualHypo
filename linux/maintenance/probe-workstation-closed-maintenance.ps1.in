@@ -1,0 +1,133 @@
+#requires -Version 7.5
+param([switch]$OpenAfterVerification)
+$ErrorActionPreference='Stop'
+$body=@'
+$ErrorActionPreference='Stop'
+$work='@@VH_ARCHIVE_1@@'
+$homeDir='@@VH_HOST_ROOT_2@@\@@VH_NAMESPACE_3@@'
+$cf="$homeDir\linux\config"
+$ar="$homeDir\admin"
+$target='@@VH_GUID_4@@'
+$identity=[Security.Principal.WindowsIdentity]::GetCurrent()
+if($identity.User.Value -cne '@@VH_SID_5@@' -or
+ ![Security.Principal.WindowsPrincipal]::new($identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'OPERATOR'}
+$common='@@VH_HOST_ROOT_6@@\@@VH_NAMESPACE_7@@\Adapter\dev-common.ps1'
+$fileIndex="$ar\dev-a1\active.sha256"
+if((Get-FileHash -LiteralPath $fileIndex).Hash -cne '@@VH_HEX_8@@' -or
+ !([IO.File]::ReadAllLines($fileIndex) -ccontains ((Get-FileHash -LiteralPath $common).Hash+'  Adapter/dev-common.ps1'))){throw 'COMMON'}
+. $common
+$guard='@@VH_HOST_ROOT_9@@\VirtualHypoV3-E1\admin\dr-02\fresh-deploy-@@VH_PERIOD_10@@\@@VH_NAMESPACE_11@@-initial-install\protect-workstation-boundary.ps1'
+Private $guard
+Need ((Digest $guard) -ceq '@@VH_HEX_12@@') 'BOUNDARY'
+. $guard
+function Report($s,$info){
+ $temp="$work\closed-maint-$PID.tmp"
+ SaveText $temp (@{status=$s;vmId=$target;detail=$info;dispatchable=$false}|ConvertTo-Json -Depth 7)
+ [IO.File]::Move($temp,"$work\WORKSTATION-MAINT-CLOSED.json",$true)
+}
+try{
+ $proof=Json "$work\WORKSTATION-R1-CLOSED-PROOF.json"
+ $localTicket=Json "$work\WORKSTATION-LOCAL-MAINT-TICKET.json"
+ $register="$ar\dev-a1\domain.current.json"
+ $gs="$ar\fresh-guest-initialized.json"
+ $key="$ar\er2-02\maintenance.key"
+ $permit="$cf\dev.json"
+ $lease="$cf\dev.pause"
+ $pair="$ar\dr-02\running.json"
+ foreach($p in $ar,$register,$gs,$key,$pair){Private $p}
+ $d=Json $register
+ $g=Json $gs
+ $binding=Json $pair
+ $v=Get-VM -Id ([guid]$target)
+ $vmDrives=@(Get-VMHardDiskDrive -VM $v)
+ BaseAcl
+ $now=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+ Need ($localTicket.active -eq $true -and !$localTicket.consumed -and !$localTicket.revoked -and
+  $localTicket.operation -ceq 'verifyInstallation' -and $localTicket.expires -is [long] -and
+  $localTicket.expires -gt ($now+20000) -and $localTicket.expires -le ($now+900000) -and
+  $localTicket.permitId -cmatch '^[0-9a-f-]{36}$' -and $localTicket.requestId -cmatch '^[0-9a-f-]{36}$' -and
+  $localTicket.permitId -cne $localTicket.requestId -and $localTicket.permitId -cne $d.permitId) 'LOCAL_MAINT_TICKET'
+ Need ($d.vmId -ceq $target -and $g.vmId -ceq $target -and
+  $proof.identity -ceq 'OS_PIPE' -and $proof.controllerPhase -ceq 'CONTROL_READY' -and
+  $proof.currentBlock -ceq 'ADMIN_PAUSED' -and !$proof.acceptsDevelopmentJobs -and !$proof.dispatchable -and
+  $proof.domain.storeId -ceq $d.storeId -and $proof.domain.release -ceq $d.release -and
+  $proof.domain.permitId -ceq $d.permitId -and $proof.occupied -eq $false -and $proof.queue -eq 0 -and
+  $proof.transport.guestBoot -cmatch '^[0-9a-f-]{36}$' -and $proof.transport.guestAgent -cmatch '^[0-9a-f-]{36}$' -and
+  $v.Name -ceq '@@VH_HOSTNAME_13@@' -and $v.State -eq 'Running' -and !@(Get-VMNetworkAdapter -VM $v).Count -and
+  $vmDrives.Count -eq 1 -and $vmDrives[0].Path -ieq $binding.path -and
+  [DrFile]::Id($binding.path) -ceq $d.file -and (Digest $pair).ToLowerInvariant() -ceq $d.pair -and
+  (Digest "$ar\dev-a1\active.sha256").ToLowerInvariant() -ceq $d.release -and
+  (Digest $permit).ToLowerInvariant() -ceq $d.permitHash -and (Digest $key).ToLowerInvariant() -ceq $d.maintenanceKey -and
+  (Test-Path -LiteralPath $lease) -and !(Test-Path -LiteralPath "$cf\dev.open.json") -and
+  !(Test-Path -LiteralPath "$ar\dev-a1\pending.json") -and !(Test-Path -LiteralPath "$ar\dev-a1\power.pending")) 'MAINT_CLOSED_PRECHECK'
+ $source='@@VH_ARCHIVE_14@@\release\Maintenance\MaintStatus.cs'
+ $channel='@@VH_HOST_ROOT_15@@\@@VH_NAMESPACE_16@@\A1C\Adapter\C1Channel.cs'
+ Need ((Digest $source) -ceq '@@VH_HEX_17@@') 'MAINT_SOURCE'
+ Private $channel
+ $hostManifest=[IO.File]::ReadAllLines("$ar\dev-a1\active.sha256")
+ Need ($hostManifest -ccontains ((Digest $channel)+'  A1C/Adapter/C1Channel.cs')) 'MAINT_FRAME_SOURCE'
+ $destination="$ar\maint-closed-$PID"
+ $null=[IO.Directory]::CreateDirectory($destination)
+ Private $destination
+ $actualNode=(Json "$cf\fresh-enrollment.json").prior.nodeId
+ Need ($actualNode -cmatch '^[0-9a-f-]{36}$') 'MAINT_NODE_ID'
+ $changed=[IO.File]::ReadAllText($source).Replace('0000c302-facb-11e6-bd58-64006a7986d3','0000c352-facb-11e6-bd58-64006a7986d3').
+  Replace('@@VH_GUID_18@@',$target).Replace('@@VH_GUID_19@@',$actualNode).
+  Replace('==49922','==50002')
+ SaveText "$destination\MaintStatus.cs" $changed
+ Private "$destination\MaintStatus.cs"
+ Add-Type -Path @($channel,"$destination\MaintStatus.cs")
+ [byte[]]$secret=[IO.File]::ReadAllBytes($key)
+ $replayDenied=$false
+ try{
+  Need ($secret.Length -eq 32) 'MAINT_KEY_LENGTH'
+  $operation=[VirtualHypo.Maintenance.Status]::new(9000)
+  $bytes=$operation.QueryDomain($secret,'verifyInstallation',[guid]$proof.transport.guestBoot,$g.maintImage,
+   [guid]$localTicket.permitId,[guid]$localTicket.requestId,$localTicket.expires,[guid]$d.deploymentId)
+  Need ($operation.Stage -ceq 'verified' -and $operation.Peer -ceq "$target/0000c352-facb-11e6-bd58-64006a7986d3") 'MAINT_PEER'
+  $replay=[VirtualHypo.Maintenance.Status]::new(6000)
+  try {
+   $null=$replay.QueryDomain($secret,'verifyInstallation',[guid]$proof.transport.guestBoot,$g.maintImage,
+    [guid]$localTicket.permitId,[guid]$localTicket.requestId,$localTicket.expires,[guid]$d.deploymentId)
+  }catch{
+   $rejection=$_.Exception.GetBaseException()
+   $replayDenied=$replay.Sent -gt 0 -and $replay.Peer -ceq $operation.Peer -and $rejection -is [IO.EndOfStreamException]
+  }
+  Need ($replayDenied) 'MAINT_REPLAY_REJECTION_UNCONFIRMED'
+ }finally{[Security.Cryptography.CryptographicOperations]::ZeroMemory($secret)}
+ BaseAcl
+ SaveBytes "$destination\verified-maintenance.json" ([byte[]]$bytes)
+ Check-WorkstationWindows "WORKSTATION-WINDOWS-MAINT-CLOSED-$PID.json"
+ Report 'MAINTENANCE_CLOSED_VERIFIED' @{maintenanceHash=(Hash ([byte[]]$bytes));release=$d.release;boot=$proof.transport.guestBoot;
+  agent=$proof.transport.guestAgent;controller=$proof.instanceId;epoch=$proof.epoch;operationalPause=$true;
+  replayDenied=$replayDenied;ticketConsumed=$localTicket.permitId}
+}catch{
+ Report 'MAINTENANCE_CLOSED_BLOCKED' @{reason=$_.Exception.GetBaseException().Message;line=$_.InvocationInfo.ScriptLineNumber}
+ throw
+}
+if($continueToOpen){
+ try{
+  $openSource="$work\publish-workstation-open-closed.ps1"
+  $openHash='@@VH_HEX_20@@'
+  $openScript="$destination\publish-workstation-open-closed.ps1"
+  $openBytes=[IO.File]::ReadAllBytes($openSource)
+  Need ((Hash $openBytes) -ceq $openHash) 'OPEN_HELPER_PIN'
+  SaveBytes $openScript $openBytes
+  Private $openScript
+  Need ((Digest $openScript) -ceq $openHash) 'OPEN_HELPER_STAGE_PIN'
+  & $openScript -MaintenanceProof "$destination\verified-maintenance.json"
+ }catch{
+  $failure="$work\open-blocked-$PID.tmp"
+  SaveText $failure (@{status='OPEN_BLOCKED';reason=$_.Exception.GetBaseException().Message;line=$_.InvocationInfo.ScriptLineNumber}|ConvertTo-Json -Compress)
+  [IO.File]::Move($failure,"$work\WORKSTATION-OPEN-BLOCKED.json",$true)
+  throw
+ }
+}
+'@
+$continued=if($OpenAfterVerification){'$true'}else{'$false'}
+$body="`$continueToOpen=$continued`n$body"
+$encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($body))
+$proc=Start-Process -FilePath '@@VH_HOST_ROOT_21@@\PowerShell\7\pwsh.exe' -Verb RunAs -WindowStyle Hidden -ArgumentList @('-NoProfile','-EncodedCommand',$encoded) -PassThru
+"LINUX_CLOSED_MAINT_PID=$($proc.Id)"
+$proc.WaitForExit()
+exit $proc.ExitCode

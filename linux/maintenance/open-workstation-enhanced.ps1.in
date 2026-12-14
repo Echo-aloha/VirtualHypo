@@ -1,0 +1,54 @@
+#requires -Version 7.5
+$ErrorActionPreference='Stop'
+$name='@@VH_HOSTNAME_1@@'
+$id='@@VH_GUID_2@@'
+$work='@@VH_ARCHIVE_3@@'
+$handover=Get-Content -LiteralPath (Join-Path $work 'WORKSTATION-NAME-HANDOVER.json') -Raw | ConvertFrom-Json
+if($handover.name -cne $name -or $handover.newVmId -cne $id -or $handover.transport -cne 'HvSocket' -or $handover.dispatchable -ne $false){throw 'VM_HANDOVER'}
+$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+if($sid -cne '@@VH_SID_4@@'){throw 'OPERATOR'}
+$configRoot=Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Microsoft\Windows\Hyper-V\Client\1.0'
+for($item=Get-Item -LiteralPath $configRoot;$item;$item=$item.Parent){
+ if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'CONFIG_REPARSE_POINT'}
+}
+$configFile=Join-Path $configRoot "vmconnect.rdp.$id.config"
+$flags=[ordered]@{
+ AudioCaptureRedirectionMode=$false
+ EnablePrinterRedirection=$false
+ SmartCardsRedirection=$false
+ ClipboardRedirection=$false
+ WebAuthnRedirection=$false
+ PrinterRedirection=$false
+ FullScreen=$false
+ UseAllMonitors=$false
+ SavedConfigExists=$true
+ SaveButtonChecked=$true
+}
+$values=[ordered]@{VmServerName='localhost';VmName=$name;RedirectedPnpDevices='';RedirectedUsbDevices='';RedirectedDrives='';DesktopSize='1366, 768'}
+if(Test-Path -LiteralPath $configFile){
+ if((Get-Item -LiteralPath $configFile).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'CONFIG_REPARSE_POINT'}
+ [xml]$current=Get-Content -LiteralPath $configFile -Raw
+ foreach($key in 'EnablePrinterRedirection','SmartCardsRedirection','ClipboardRedirection','WebAuthnRedirection','PrinterRedirection','RedirectedPnpDevices','RedirectedUsbDevices','RedirectedDrives'){
+  $node=$current.SelectSingleNode("//setting[@name='$key']/value")
+  $expected=if($flags.Contains($key)){'False'}else{''}
+  if(!$node -or $node.InnerText -cne $expected){throw 'EXISTING_PROFILE_HAS_REDIRECTION'}
+ }
+}else{
+ $content=[xml]'<?xml version="1.0" encoding="utf-8"?><configuration><Microsoft.Virtualization.Client.RdpOptions /></configuration>'
+ $options=$content.DocumentElement.FirstChild
+ foreach($key in @($flags.Keys)+@($values.Keys)){
+  $isFlag=$flags.Contains($key)
+  $setting=$content.CreateElement('setting')
+  $setting.SetAttribute('name',$key)
+  $setting.SetAttribute('type',$(if($isFlag){'System.Boolean'}elseif($key -ceq 'DesktopSize'){'System.Drawing.Size'}else{'System.String'}))
+  $value=$content.CreateElement('value')
+  $value.InnerText=if($isFlag){[string]$flags[$key]}else{$values[$key]}
+  [void]$setting.AppendChild($value)
+  [void]$options.AppendChild($setting)
+ }
+ $create=[IO.File]::Open($configFile,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+ try{$content.Save($create);$create.Flush($true)}finally{$create.Dispose()}
+}
+$app=Join-Path $env:SystemRoot 'System32\vmconnect.exe'
+$gui=Start-Process -FilePath $app -ArgumentList @('localhost',$name) -PassThru -WindowStyle Normal
+[pscustomobject]@{VM=$name;VMId=$id;Process=$gui.Id;Clipboard=$false;ProfilesChanged=1}|ConvertTo-Json -Compress

@@ -1,0 +1,71 @@
+"""Run only in the independent maintenance boot. No live system drive may be the destination."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import time
+import subprocess
+import sys
+
+def need(ok, why):
+    if not ok:
+        raise RuntimeError(why)
+
+def call(*args, data=None):
+    return subprocess.check_output(args,input=data,timeout=120,text=True).strip()
+
+def checksum(path):
+    with open(path,'rb',buffering=0) as f:
+        return hashlib.file_digest(f,'sha256').hexdigest()
+
+def main():
+    op,approved=sys.argv[1:]
+    ticket=Path('/mnt/dr-kit/media.json')
+    need(os.geteuid()==0 and checksum(ticket)==approved and
+         'ro' in call('findmnt','-no','OPTIONS','-M',ticket.parent).split(','),'OWNER_PIN')
+    t=json.loads(ticket.read_bytes())
+    need(op==t['action'] and op in ('layout','copy-clean') and checksum(__file__)==t['program'] and
+         t['vmId']=='@@VH_GUID_1@@' and call('systemd-detect-virt')=='microsoft'
+         and sorted(os.listdir('/sys/class/net'))==['lo'],'SCOPE')
+    a,b='/dev/sdb','/dev/sdc'
+    need(call('findmnt','-no','SOURCE','/').startswith('/dev/sda') and
+         call('blockdev','--getro',a)=='1' and call('blockdev','--getro',b)=='0','OFFLINE')
+    need(t['scratchSerial'] and t['expires']>int(time.time()*1000),'EXPIRED')
+    info=json.loads(call('lsblk','-Jbp','--tree','-o','PATH,TYPE,SIZE,MOUNTPOINTS,SERIAL',a,b))['blockdevices']
+    need([d['path'] for d in info]==[a,b] and
+         all(d['type']=='disk' and int(d['size'])==32*1024**3 and
+             not any(m for p in [d,*d.get('children',[])] for m in p['mountpoints']) for d in info)
+         and info[1]['serial'] and info[1]['serial']==t['scratchSerial']!=info[0]['serial'],'SCRATCH')
+    need(checksum(a)==t['sourceRaw'] and checksum(b)==t['scratchRaw'],'PIN')
+    if op=='copy-clean':
+        # Host must have disconnected the original and attached a separate, approved
+        # disposable container copy at 0:2. Preserve its native VHDX disk identifier.
+        need(t['originalDetached'] is True and t['sealedSource'] is True and
+             t['sourceRaw']!=t['scratchRaw'],'COPY_ONLY')
+        subprocess.run(['dd','if='+a,'of='+b,'bs=4M','conv=fsync,notrunc','status=none'],check=True,timeout=1800)
+        need(checksum(b)==t['sourceRaw'],'READBACK')
+    else:
+        need(not info[1].get('children') and not call('wipefs','-n','--noheadings',b),'NEW_ONLY')
+        with open(b,'rb') as f:
+            while chunk:=f.read(4*1024**2):
+                need(not chunk.strip(b'\x00'),'NOT_BLANK')
+        layout=call('sfdisk','--dump',a)
+        need('label: gpt' in layout and {d['path'] for d in info[0]['children']}==
+             {a+i for i in ('1','14','15','16')},'GPT')
+        call('sfdisk',b,data=layout.replace(a,b)+'\n')
+        call('udevadm','settle','--timeout=15')
+        for i in ('1','16','15'):
+            src,dst=a+i,b+i
+            fs=call('blkid','-s','TYPE','-o','value',src)
+            need(fs==('vfat' if i=='15' else 'ext4'),'FS')
+            uid=call('blkid','-s','UUID','-o','value',src)
+            label=call('lsblk','-ndo','LABEL',src)
+            if fs=='ext4':
+                call('mkfs.ext4','-U',uid,'-L',label,dst)
+            else:
+                call('mkfs.fat','-F','32','-i',uid.replace('-',''),'-n',label,dst)
+        os.sync()
+    print('DR_MEDIA_OK',op)
+
+if __name__=='__main__':
+    main()

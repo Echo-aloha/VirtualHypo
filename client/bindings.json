@@ -1,0 +1,890 @@
+[
+  {
+    "path": "base/src/access.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 11
+  },
+  {
+    "path": "base/src/access.mjs",
+    "token": "@@VH_NAMESPACE_2@@",
+    "category": "NAMESPACE",
+    "line": 11
+  },
+  {
+    "path": "base/src/access.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "base/src/access.mjs",
+    "token": "@@VH_HOST_ROOT_4@@",
+    "category": "HOST_ROOT",
+    "line": 18
+  },
+  {
+    "path": "base/src/c1-controller.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 8
+  },
+  {
+    "path": "base/src/c1-controller.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 9
+  },
+  {
+    "path": "base/src/c1-controller.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 22
+  },
+  {
+    "path": "base/src/c1-controller.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 22
+  },
+  {
+    "path": "base/src/d-transport.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 59
+  },
+  {
+    "path": "base/src/d-transport.mjs",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 147
+  },
+  {
+    "path": "base/src/dev-demand.mjs",
+    "token": "@@VH_SYSTEM_ROOT_1@@",
+    "category": "SYSTEM_ROOT",
+    "line": 11
+  },
+  {
+    "path": "base/src/dev-demand.mjs",
+    "token": "@@VH_SYSTEM_ROOT_2@@",
+    "category": "SYSTEM_ROOT",
+    "line": 111
+  },
+  {
+    "path": "base/src/dev-demand.mjs",
+    "token": "@@VH_HOSTNAME_3@@",
+    "category": "HOSTNAME",
+    "line": 111
+  },
+  {
+    "path": "base/src/dev-entry.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 16
+  },
+  {
+    "path": "base/src/dev-entry.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 20
+  },
+  {
+    "path": "base/src/dev-policy.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 7
+  },
+  {
+    "path": "base/src/dev-policy.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 8
+  },
+  {
+    "path": "base/src/dev-policy.mjs",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 9
+  },
+  {
+    "path": "base/src/dev-service.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 21
+  },
+  {
+    "path": "base/src/dev-service.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 22
+  },
+  {
+    "path": "base/src/dev-service.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 23
+  },
+  {
+    "path": "base/src/dev-service.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 90
+  },
+  {
+    "path": "base/src/dev-service.mjs",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 91
+  },
+  {
+    "path": "base/src/dev-service.mjs",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 121
+  },
+  {
+    "path": "base/src/dev-service.mjs",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 122
+  },
+  {
+    "path": "base/src/dev-service.mjs",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 128
+  },
+  {
+    "path": "base/src/e-profile.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 4
+  },
+  {
+    "path": "base/src/e-profile.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 5
+  },
+  {
+    "path": "base/src/e-profile.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 6
+  },
+  {
+    "path": "base/src/e-profile.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 7
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 13
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 14
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 23
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 41
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_GUID_5@@",
+    "category": "GUID",
+    "line": 93
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 94
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_GUID_7@@",
+    "category": "GUID",
+    "line": 94
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 95
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_GUID_9@@",
+    "category": "GUID",
+    "line": 96
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_GUID_10@@",
+    "category": "GUID",
+    "line": 101
+  },
+  {
+    "path": "base/src/e-transport.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 69
+  },
+  {
+    "path": "base/src/e-transport.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 70
+  },
+  {
+    "path": "base/src/e-transport.mjs",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 71
+  },
+  {
+    "path": "base/src/e-transport.mjs",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 72
+  },
+  {
+    "path": "base/src/er-lifecycle.mjs",
+    "token": "@@VH_SYSTEM_ROOT_1@@",
+    "category": "SYSTEM_ROOT",
+    "line": 13
+  },
+  {
+    "path": "base/src/maint-audit-review.mjs",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 7
+  },
+  {
+    "path": "base/src/node-entry.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 18
+  },
+  {
+    "path": "base/src/node-entry.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 23
+  },
+  {
+    "path": "base/src/node-entry.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 24
+  },
+  {
+    "path": "base/src/node-entry.mjs",
+    "token": "@@VH_HOST_ROOT_4@@",
+    "category": "HOST_ROOT",
+    "line": 33
+  },
+  {
+    "path": "base/src/project-client.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 29
+  },
+  {
+    "path": "base/src/project-client.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 97
+  },
+  {
+    "path": "base/src/service-config.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 1088
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 1089
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 1089
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 1090
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 1091
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 1097
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 1124
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_GUID_8@@",
+    "category": "GUID",
+    "line": 1125
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_GUID_9@@",
+    "category": "GUID",
+    "line": 1125
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_GUID_10@@",
+    "category": "GUID",
+    "line": 1126
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_GUID_11@@",
+    "category": "GUID",
+    "line": 1131
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 1135
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_HEX_13@@",
+    "category": "HEX",
+    "line": 1136
+  },
+  {
+    "path": "base/src/windows-authority.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 9
+  },
+  {
+    "path": "base/src/windows-authority.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 10
+  },
+  {
+    "path": "base/src/windows-authority.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 11
+  },
+  {
+    "path": "base/src/windows-demand.mjs",
+    "token": "@@VH_HOSTNAME_1@@",
+    "category": "HOSTNAME",
+    "line": 9
+  },
+  {
+    "path": "base/src/windows-demand.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 10
+  },
+  {
+    "path": "base/src/windows-demand.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 16
+  },
+  {
+    "path": "base/src/windows-demand.mjs",
+    "token": "@@VH_SYSTEM_ROOT_4@@",
+    "category": "SYSTEM_ROOT",
+    "line": 25
+  },
+  {
+    "path": "base/src/windows-service.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 8
+  },
+  {
+    "path": "base/src/windows-service.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 9
+  },
+  {
+    "path": "base/src/windows-service.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 10
+  },
+  {
+    "path": "base/src/windows-service.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 11
+  },
+  {
+    "path": "base/test/client-route.test.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 21
+  },
+  {
+    "path": "base/test/client-route.test.mjs",
+    "token": "@@VH_NAMESPACE_2@@",
+    "category": "NAMESPACE",
+    "line": 21
+  },
+  {
+    "path": "base/test/client-route.test.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 22
+  },
+  {
+    "path": "base/test/path-checks.mjs",
+    "token": "@@VH_HISTORY_9001@@",
+    "category": "HISTORY",
+    "line": 1
+  },
+  {
+    "path": "base/test/path-checks.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 52
+  },
+  {
+    "path": "base/tools.json",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 3
+  },
+  {
+    "path": "base/tools.json",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 4
+  },
+  {
+    "path": "base/tools.json",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 5
+  },
+  {
+    "path": "image/src/access.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 11
+  },
+  {
+    "path": "image/src/access.mjs",
+    "token": "@@VH_NAMESPACE_2@@",
+    "category": "NAMESPACE",
+    "line": 11
+  },
+  {
+    "path": "image/src/access.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "image/src/access.mjs",
+    "token": "@@VH_HOST_ROOT_4@@",
+    "category": "HOST_ROOT",
+    "line": 18
+  },
+  {
+    "path": "image/src/c1-controller.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 8
+  },
+  {
+    "path": "image/src/c1-controller.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 9
+  },
+  {
+    "path": "image/src/c1-controller.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 22
+  },
+  {
+    "path": "image/src/c1-controller.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 22
+  },
+  {
+    "path": "image/src/d-transport.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 59
+  },
+  {
+    "path": "image/src/d-transport.mjs",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 147
+  },
+  {
+    "path": "image/src/dev-demand.mjs",
+    "token": "@@VH_SYSTEM_ROOT_1@@",
+    "category": "SYSTEM_ROOT",
+    "line": 11
+  },
+  {
+    "path": "image/src/dev-demand.mjs",
+    "token": "@@VH_SYSTEM_ROOT_2@@",
+    "category": "SYSTEM_ROOT",
+    "line": 111
+  },
+  {
+    "path": "image/src/dev-demand.mjs",
+    "token": "@@VH_HOSTNAME_3@@",
+    "category": "HOSTNAME",
+    "line": 111
+  },
+  {
+    "path": "image/src/dev-policy.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 7
+  },
+  {
+    "path": "image/src/dev-policy.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 8
+  },
+  {
+    "path": "image/src/dev-policy.mjs",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 9
+  },
+  {
+    "path": "image/src/dev-service.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 21
+  },
+  {
+    "path": "image/src/dev-service.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 22
+  },
+  {
+    "path": "image/src/dev-service.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 23
+  },
+  {
+    "path": "image/src/dev-service.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 90
+  },
+  {
+    "path": "image/src/dev-service.mjs",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 91
+  },
+  {
+    "path": "image/src/dev-service.mjs",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 117
+  },
+  {
+    "path": "image/src/dev-service.mjs",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 118
+  },
+  {
+    "path": "image/src/dev-service.mjs",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 124
+  },
+  {
+    "path": "image/src/e-profile.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 4
+  },
+  {
+    "path": "image/src/e-profile.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 5
+  },
+  {
+    "path": "image/src/e-profile.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 6
+  },
+  {
+    "path": "image/src/e-profile.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 7
+  },
+  {
+    "path": "image/src/e-transport.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 69
+  },
+  {
+    "path": "image/src/e-transport.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 70
+  },
+  {
+    "path": "image/src/e-transport.mjs",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 71
+  },
+  {
+    "path": "image/src/e-transport.mjs",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 72
+  },
+  {
+    "path": "image/src/er-lifecycle.mjs",
+    "token": "@@VH_SYSTEM_ROOT_1@@",
+    "category": "SYSTEM_ROOT",
+    "line": 13
+  },
+  {
+    "path": "image/src/node-entry.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 16
+  },
+  {
+    "path": "image/src/node-entry.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 20
+  },
+  {
+    "path": "image/src/project-client.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 29
+  },
+  {
+    "path": "image/src/project-client.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 97
+  },
+  {
+    "path": "image/src/service-config.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 949
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 950
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 950
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 951
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 952
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 958
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 985
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_GUID_8@@",
+    "category": "GUID",
+    "line": 986
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_GUID_9@@",
+    "category": "GUID",
+    "line": 986
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_GUID_10@@",
+    "category": "GUID",
+    "line": 987
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_GUID_11@@",
+    "category": "GUID",
+    "line": 992
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 996
+  },
+  {
+    "path": "image/src/task-store.mjs",
+    "token": "@@VH_HEX_13@@",
+    "category": "HEX",
+    "line": 997
+  },
+  {
+    "path": "image/tools.json",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 3
+  },
+  {
+    "path": "image/tools.json",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 4
+  },
+  {
+    "path": "image/tools.json",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 5
+  },
+  {
+    "path": "maintenance/build.ps1",
+    "token": "@@VH_ARCHIVE_1@@",
+    "category": "ARCHIVE",
+    "line": 3
+  },
+  {
+    "path": "maintenance/build.ps1",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 5
+  },
+  {
+    "path": "maintenance/build.ps1",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 6
+  },
+  {
+    "path": "maintenance/build.ps1",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 7
+  },
+  {
+    "path": "maintenance/build.ps1",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 8
+  },
+  {
+    "path": "maintenance/build.ps1",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 9
+  },
+  {
+    "path": "maintenance/build.ps1",
+    "token": "@@VH_HISTORY_9001@@",
+    "category": "HISTORY",
+    "line": 41
+  },
+  {
+    "path": "maintenance/build.ps1",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 41
+  },
+  {
+    "path": "maintenance/build.ps1",
+    "token": "@@VH_HISTORY_9002@@",
+    "category": "HISTORY",
+    "line": 41
+  }
+]

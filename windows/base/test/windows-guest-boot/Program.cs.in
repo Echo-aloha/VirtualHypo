@@ -1,0 +1,171 @@
+using System.Reflection;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
+
+if (args is ["--package-process-test"])
+{
+    Console.WriteLine("ready");
+    await Console.In.ReadLineAsync();
+    return;
+}
+
+await WindowsPackageTests.Run();
+var candidate = Assembly.Load("VirtualHypo.Windows");
+var matches = Bind<Func<RawSecurityDescriptor, SecurityIdentifier, bool, bool>>("WindowsWorkspaceAcl", "Matches");
+const string taskSid = "@@VH_SID_1@@";
+var task = new SecurityIdentifier(taskSid);
+const string systemAce = "(A;OICI;FA;;;SY)";
+const string administratorsAce = "(A;OICI;FA;;;BA)";
+
+foreach (var job in new[] { false, true })
+{
+    var taskAce = job ? $"(A;OICI;0x1301bf;;;{taskSid})" : $"(A;;0x1200a9;;;{taskSid})";
+    var entries = systemAce + administratorsAce + taskAce;
+    var name = job ? "job" : "volume root";
+    Check(matches(new RawSecurityDescriptor("O:BAD:P" + entries), task, job), name + " protected");
+    Check(matches(new RawSecurityDescriptor("O:BAD:PAI" + entries), task, job), name + " actual NTFS DACL");
+    Check(matches(new RawSecurityDescriptor("O:BAD:PAI" + taskAce + administratorsAce + systemAce), task, job),
+        name + " reordered allow ACEs");
+    Check(!matches(new RawSecurityDescriptor("O:NSD:PAI" + entries), task, job), name + " owner");
+    Check(!matches(new RawSecurityDescriptor("O:BAD:AI" + entries), task, job), name + " unprotected");
+    Check(!matches(new RawSecurityDescriptor("O:BAD:PARAI" + entries), task, job), name + " propagation control");
+    Check(!matches(new RawSecurityDescriptor("O:BAD:NO_ACCESS_CONTROL"), task, job), name + " null DACL");
+    Check(!matches(new RawSecurityDescriptor("O:BAD:P" + entries + "(A;;FR;;;WD)"), task, job), name + " extra ACE");
+    Check(!matches(new RawSecurityDescriptor("O:BAD:P" + systemAce + systemAce + taskAce), task, job),
+        name + " duplicate trustee");
+    Check(!matches(new RawSecurityDescriptor("O:BAD:P" + entries.Replace(";;;BA)", ";;;WD)")), task, job),
+        name + " unknown trustee");
+    Check(!matches(new RawSecurityDescriptor("O:BAD:P" + entries.Replace("(A;", "(D;")), task, job),
+        name + " ACE type");
+    Check(!matches(new RawSecurityDescriptor("O:BAD:P" + entries.Replace("OICI", "OICINP")), task, job),
+        name + " ACE propagation");
+    Check(!matches(new RawSecurityDescriptor("O:BAD:P" + entries.Replace("OICI", "OICIID")), task, job),
+        name + " inherited ACE");
+    Check(!matches(new RawSecurityDescriptor("O:BAD:P" + entries.Replace(job ? "0x1301bf" : "0x1200a9", "FA")), task, job),
+        name + " excessive rights");
+}
+
+var codes = Bind<Func<Exception, (int, int)>>("WindowsService", "FailureCodes");
+var exceptionType = candidate.GetType("VirtualHypo.Windows.WindowsColdBoot+StartupException", throwOnError: true)!;
+var prepareFailureStage = Bind<Func<int, int>>("WindowsColdBoot", "PrepareFailureStage");
+foreach (var stage in Enumerable.Range(20, 7).Concat(Enumerable.Range(31, 6)))
+{
+    var error = (Exception)Activator.CreateInstance(exceptionType,
+        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, binder: null,
+        args: [stage, null], culture: null)!;
+    Check(codes(error) == (1066, stage), $"SCM preserves startup stage {stage}");
+}
+Check(codes(new IOException()) == (1064, 0), "ordinary error leaves service-specific code clear");
+foreach (var stage in new[] { 20, 21, 22, 23, 26, 31, 32, 33, 34, 35, 36 })
+    Check(prepareFailureStage(stage) == stage, $"PowerShell preserves startup stage {stage}");
+Check(prepareFailureStage(37) == 20 && prepareFailureStage(-1) == 20, "unexpected child status is classified");
+
+var timingType = candidate.GetType("VirtualHypo.Windows.WindowsBootTiming", throwOnError: true)!;
+var decodeTiming = timingType.GetMethod("Decode", BindingFlags.Static | BindingFlags.NonPublic)!;
+object? DecodeTiming(string encoded) => decodeTiming.Invoke(null, new object[] { encoded });
+string TimingEnvelope(string json) => Convert.ToBase64String(Encoding.UTF8.GetBytes(json));
+var sideband = TimingEnvelope("""[{"Stage":4,"Milliseconds":123},{"Stage":25,"Milliseconds":4}]""");
+Check(DecodeTiming(sideband) is Array {Length: 2}, "bounded numeric boot timing");
+Check(DecodeTiming(sideband + " ") is null, "noncanonical timing");
+Check(DecodeTiming(TimingEnvelope("""[{"Stage":4,"Milliseconds":-1}]""")) is null, "negative timing");
+Check(DecodeTiming(TimingEnvelope("""[{"Stage":26,"Milliseconds":2}]""")) is null, "unknown timing stage");
+Check(DecodeTiming(TimingEnvelope("""[{"Stage":4,"Milliseconds":1},{"Stage":4,"Milliseconds":2}]""")) is null, "duplicate timing stage");
+Check(DecodeTiming(TimingEnvelope("""[{"Stage":2,"Milliseconds":0,"Count":1},{"Stage":21,"Milliseconds":3}]""")) is Array {Length:2},
+    "single PowerShell process and final volume timing");
+Check(DecodeTiming(TimingEnvelope("""[{"Stage":2,"Milliseconds":0,"Count":2}]""")) is null, "unexpected process count");
+Check(DecodeTiming(TimingEnvelope("""[{"Stage":21,"Milliseconds":3,"Count":1}]""")) is null, "timing cannot be used as a count");
+var envelope = JsonSerializer.SerializeToUtf8Bytes(new { EvidenceBase64 = "dG9vbC10ZXN0", GuestTiming = sideband });
+Check(VirtualHypo.C1.Channel.Pack(new byte[32], envelope, "guest").Length > envelope.Length, "object-only timing envelope");
+var readBoot = Bind<Func<byte[], Guid, Guid?, JsonElement>>("Program", "ReadBootEvidence");
+var challenge = Guid.NewGuid();
+var environment = Guid.NewGuid();
+var boot = Guid.NewGuid();
+var legacy = JsonSerializer.SerializeToUtf8Bytes(new { Challenge = challenge });
+Check(readBoot(legacy, challenge, null).GetProperty("Challenge").GetGuid() == challenge, "legacy challenge");
+RejectEvidence(() => readBoot(legacy, Guid.NewGuid(), null), "stale challenge");
+var persistent = JsonSerializer.SerializeToUtf8Bytes(new { EnvironmentId = environment, BootId = boot });
+Check(readBoot(persistent, challenge, environment).GetProperty("BootId").GetGuid() == boot, "persistent boot identity");
+RejectEvidence(() => readBoot(persistent, challenge, Guid.NewGuid()), "wrong environment");
+RejectEvidence(() => readBoot(JsonSerializer.SerializeToUtf8Bytes(new { EnvironmentId = environment, BootId = Guid.Empty }),
+    challenge, environment), "missing boot identity");
+RejectEvidence(() => readBoot(JsonSerializer.SerializeToUtf8Bytes(new { EnvironmentId = environment, BootId = boot, Challenge = challenge }),
+    challenge, environment), "challenge embedded in persistent receipt");
+RejectEvidence(() => readBoot(Encoding.UTF8.GetBytes($$"""{"EnvironmentId":"{{environment}}","BootId":"{{boot}}","bootId":"{{boot}}"}"""),
+    challenge, environment), "ambiguous startup identity");
+
+if (args is ["--ntfs", var path])
+    VerifyNtfs(path);
+else if (args.Length != 0)
+    throw new ArgumentException("Expected --ntfs <scratch-directory>.");
+
+Console.WriteLine("WINDOWS_GUEST_BOOT_TEST_PASS");
+
+T Bind<T>(string type, string method) where T : Delegate =>
+    candidate.GetType($"VirtualHypo.Windows.{type}", throwOnError: true)!
+        .GetMethod(method, BindingFlags.Static | BindingFlags.NonPublic)!.CreateDelegate<T>();
+
+static void Check(bool condition, string name)
+{
+    if (!condition) throw new InvalidOperationException(name);
+}
+
+static void RejectEvidence(Func<JsonElement> action, string name)
+{
+    try { _ = action(); }
+    catch (InvalidDataException) { return; }
+    throw new InvalidOperationException(name);
+}
+
+void VerifyNtfs(string parent)
+{
+    var readDirectory = Bind<Func<string, RawSecurityDescriptor>>("WindowsWorkspaceAcl", "ReadDirectory");
+    using var identity = WindowsIdentity.GetCurrent();
+    var administrator = new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+    var owner = administrator ? new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null) : identity.User!;
+    var parentPath = Path.GetFullPath(parent);
+    Check(new DriveInfo(Path.GetPathRoot(parentPath)!).DriveFormat == "NTFS", "test requires NTFS");
+    var isolated = Directory.CreateDirectory(Path.Combine(parentPath, "vh3-acl-" + Guid.NewGuid().ToString("N")));
+    try
+    {
+        foreach (var job in new[] { false, true })
+        {
+            var item = isolated.CreateSubdirectory(job ? "job" : "root-policy");
+            const AccessControlSections sections = AccessControlSections.Access | AccessControlSections.Owner;
+            var original = item.GetAccessControl(sections);
+            try
+            {
+                var expectedTaskAce = job ? $"(A;OICI;0x1301bf;;;{taskSid})" : $"(A;;0x1200a9;;;{taskSid})";
+                var acl = item.GetAccessControl(sections);
+                acl.SetSecurityDescriptorSddlForm("D:P" + systemAce + administratorsAce + expectedTaskAce,
+                    AccessControlSections.Access);
+                if (administrator) acl.SetOwner(owner);
+                item.SetAccessControl(acl);
+                var persisted = readDirectory(item.FullName);
+                Check(persisted.Owner?.Equals(owner) == true, item.Name + " persisted owner");
+                Check(persisted.ControlFlags.HasFlag(ControlFlags.DiscretionaryAclProtected), item.Name + " persisted protection");
+                Check(matches(persisted, task, job) == administrator, item.Name + " production owner decision on disk");
+
+                // The unelevated test deliberately uses its existing, untrusted owner.
+                // Normalize only the in-memory copy to verify that the persisted ACEs are exact.
+                persisted.Owner = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+                Check(matches(persisted, task, job), item.Name + " persisted ACEs");
+            }
+            finally
+            {
+                var restore = new DirectorySecurity();
+                restore.SetSecurityDescriptorSddlForm(original.GetSecurityDescriptorSddlForm(AccessControlSections.Access),
+                    AccessControlSections.Access);
+                item.SetAccessControl(restore);
+                item.Delete();
+            }
+        }
+    }
+    finally
+    {
+        isolated.Delete();
+    }
+
+    Console.WriteLine(administrator ? "WINDOWS_WORKSPACE_NTFS_ADMIN_OWNER_PASS" : "WINDOWS_WORKSPACE_NTFS_UNPRIVILEGED_OWNER_PASS");
+}

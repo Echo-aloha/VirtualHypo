@@ -1,0 +1,194 @@
+#requires -Version 5.1
+#requires -RunAsAdministrator
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][System.Management.Automation.Runspaces.PSSession]$GuestSession,
+    [Parameter(Mandatory)][string]$BuildDirectory,
+    [Parameter(Mandatory)][string]$EvidenceRoot
+)
+
+$ErrorActionPreference = 'Stop'
+$vmId = [guid]'@@VH_GUID_1@@'
+$root = '@@VH_HOST_ROOT_2@@\VirtualHypoV3-Windows03\windows'
+$app = '@@VH_HOST_ROOT_3@@\VirtualHypoV3-Windows03\Controller'
+$controller = 'VirtualHypoV3-A2-Windows'
+$adapter = 'VirtualHypoV3-Windows03-Adapter'
+$guestApp = '@@VH_HOST_ROOT_4@@\VirtualHypoV3-Windows\Agent'
+$guestState = '@@VH_HOST_ROOT_5@@\VirtualHypoV3-Windows\supervisor'
+$source = Split-Path -Parent $PSScriptRoot
+$r1 = '@@VH_HEX_6@@'
+$proof = Get-Content -LiteralPath (Join-Path $root 'security\g1.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$business = Join-Path $root 'security\business.json'
+$status = Join-Path $root 'status\guest.json'
+$node = Join-Path $app 'build\node.exe'
+$native = Join-Path $app 'build\VhController-R1.exe'
+$supervisor = 'VirtualHypoV3-WindowsSupervisor'
+
+function Require([bool]$ok,[string]$message) { if (-not $ok) { throw $message } }
+function Digest([string]$file) { (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash }
+function Release-Digest([string]$file) {
+    $entry = Get-Item -LiteralPath $file -Force
+    Require ($entry -is [IO.FileInfo] -and $entry.FullName -ieq $file -and $entry.Length -gt 0) 'Windows release file missing or redirected.'
+    while ($entry) {
+        Require (-not ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Windows release path is redirected.'
+        $entry=if($entry -is [IO.FileInfo]){$entry.Directory}else{$entry.Parent}
+    }
+    Digest $file
+}
+function Copy-Verified([string]$from,[string]$to,[string]$expected) {
+    Require ((Release-Digest $from) -ceq $expected) 'Windows release changed after preflight.'
+    if ($from -ine $to) { Copy-Item -LiteralPath $from -Destination $to -Force }
+    Require ((Release-Digest $to) -ceq $expected) 'Windows release digest mismatch.'
+}
+
+$vm = Get-VM -Id $vmId
+Require ($proof.VmId -ieq "$vmId" -and $proof.G1 -ceq 'PASS' -and $proof.Admission -ceq 'CLOSED' -and
+    $proof.SessionId -cmatch '^[a-f0-9]{32}$' -and $vm.State -eq 'Running' -and
+    (@(Get-VMHardDiskDrive -VM $vm).Path -join ',') -ieq $proof.Child -and
+    -not @(Get-VMNetworkAdapter -VM $vm).Count -and -not (Test-Path -LiteralPath $business) -and
+    (Digest $native) -ceq $r1) 'An active Windows G1 with closed admission is required.'
+$artifacts = @('VirtualHypo.Windows.dll','VirtualHypo.Windows.runtimeconfig.json','VirtualHypo.Windows.deps.json')
+$modules = 'local-protocol.mjs','service-core.mjs','service-storage.mjs','task-model.mjs','task-schema.mjs',
+    'task-store.mjs','scheduler.mjs','recovery-manager.mjs','request.mjs','project-model.mjs','project-store.mjs',
+    'access.mjs','windows-authority.mjs','windows-service.mjs','windows-business.mjs','windows-task-link.mjs','windows-file-stream.mjs','windows-package-acceptance.mjs'
+$hostFiles = @('cli.mjs','mcp.mjs','deploy\initialize.mjs','deploy\windows-job-state.mjs') +
+    @($modules | ForEach-Object { 'src\' + $_ })
+$manifest = [ordered]@{}
+foreach ($artifact in $artifacts) { $manifest[$artifact] = Release-Digest (Join-Path $BuildDirectory $artifact) }
+$hostManifest = [ordered]@{}
+foreach ($relative in $hostFiles) { $hostManifest[$relative] = Release-Digest (Join-Path $source $relative) }
+$channel = Get-Content -LiteralPath (Join-Path $root 'config\channel.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$generation = [guid]::ParseExact($proof.SessionId,'N')
+
+Invoke-Command -Session $GuestSession -ArgumentList $proof.BootAtMs,$guestApp,$guestState,$supervisor,$channel.accountSid -ScriptBlock {
+    param($bootAt,$app,$state,$supervisor,$agentSid)
+    $ErrorActionPreference='Stop'
+    $actualBoot = [DateTimeOffset]::new((Get-CimInstance Win32_OperatingSystem).LastBootUpTime).ToUnixTimeMilliseconds()
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $task = Get-LocalUser -Name vh3task
+    if ($identity -ine '@@VH_HOSTNAME_7@@\@@VH_SERVICE_ACCOUNT_8@@' -or $actualBoot -ne $bootAt -or -not $task.Enabled -or
+        @(Get-LocalGroupMember -SID ([Security.Principal.SecurityIdentifier]'S-1-5-32-544') | Where-Object SID -EQ $task.SID).Count -or
+        (Get-Volume -DriveLetter @@VH_DRIVE_9@@ -ErrorAction SilentlyContinue) -or
+        (Get-Service -Name $supervisor -ErrorAction SilentlyContinue)) { throw 'Guest readiness verification failed.' }
+    foreach ($path in $app,(Split-Path -Parent $state)) {
+        $item = Get-Item -LiteralPath $path
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Guest directory is redirected.' }
+    }
+    Stop-Service -Name vh3agent
+    $null = New-Item -Path $state -ItemType Directory
+    $acl = Get-Acl -LiteralPath $state
+    $acl.SetSecurityDescriptorSddlForm("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;FRFX;;;$agentSid)",[Security.AccessControl.AccessControlSections]::Access)
+    Set-Acl -LiteralPath $state -AclObject $acl
+}
+foreach ($artifact in $artifacts) {
+    $file=Join-Path $BuildDirectory $artifact
+    Require ((Release-Digest $file) -ceq $manifest[$artifact]) 'Guest release changed after preflight.'
+    Copy-Item -LiteralPath $file -Destination $guestApp -ToSession $GuestSession -Force
+}
+$guestConfig = [ordered]@{generation="$generation"; bootId=$proof.BootChallenge; agentSid=$channel.accountSid}
+Invoke-Command -Session $GuestSession -ArgumentList $guestApp,$guestState,$supervisor,
+    ($guestConfig | ConvertTo-Json -Compress),($manifest | ConvertTo-Json -Compress) -ScriptBlock {
+    param($app,$state,$supervisor,$config,$manifestJson)
+    $ErrorActionPreference='Stop'
+    foreach ($entry in (ConvertFrom-Json $manifestJson).PSObject.Properties) {
+        if ((Get-FileHash -LiteralPath (Join-Path $app $entry.Name)).Hash -cne $entry.Value) { throw 'Guest release digest mismatch.' }
+    }
+    $settings = Join-Path $state 'session.json'
+    [IO.File]::WriteAllText($settings,$config)
+    $cfg = ConvertFrom-Json $config
+    & "$env:SystemRoot\System32\icacls.exe" $settings /inheritance:r /grant:r '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' ('*'+$cfg.agentSid+':(R)') | Out-Null
+    if ($LASTEXITCODE) { throw 'Guest session configuration ACL failed.' }
+    $image = Join-Path $state 'workspace.vhdx'
+    $inputFile = Join-Path $state 'diskpart.txt'
+    $task = (Get-LocalUser -Name vh3task).SID.Value
+    "create vdisk file=`"$image`" maximum=128 type=expandable" | Set-Content -LiteralPath $inputFile -Encoding ASCII
+    & "$env:SystemRoot\System32\diskpart.exe" /s $inputFile | Out-Null
+    if ($LASTEXITCODE -or -not (Test-Path -LiteralPath $image -PathType Leaf)) { throw 'Guest work disk creation failed.' }
+    $deviceAcl = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x1301BF;;;$task)"
+    @("select vdisk file=`"$image`"","attach vdisk sd=$deviceAcl") | Set-Content -LiteralPath $inputFile -Encoding ASCII
+    & "$env:SystemRoot\System32\diskpart.exe" /s $inputFile | Out-Null
+    if ($LASTEXITCODE) { throw 'Guest temporary device security setup failed.' }
+    $disk = @(Get-DiskImage -ImagePath $image | Get-Disk)
+    if ($disk.Count -ne 1 -or $disk[0].IsBoot -or $disk[0].IsSystem -or $disk[0].Size -ne 128MB -or
+        $disk[0].PartitionStyle -ne 'RAW') { throw 'Guest work disk identity mismatch.' }
+    Initialize-Disk -InputObject $disk[0] -PartitionStyle GPT -Confirm:$false
+    $null = New-Partition -DiskNumber $disk[0].Number -UseMaximumSize -DriveLetter @@VH_DRIVE_10@@
+    if ((Get-Partition -DriveLetter @@VH_DRIVE_11@@).DiskNumber -ne $disk[0].Number) { throw 'Guest work drive identity mismatch.' }
+    Format-Volume -DriveLetter @@VH_DRIVE_12@@ -FileSystem NTFS -NewFileSystemLabel 'VH3Work' -Confirm:$false | Out-Null
+    Remove-Item -LiteralPath $inputFile
+    $acl = Get-Acl -LiteralPath '@@VH_WORKDIR_13@@\'
+    $acl.SetSecurityDescriptorSddlForm('D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)',[Security.AccessControl.AccessControlSections]::Access)
+    Set-Acl -LiteralPath '@@VH_WORKDIR_14@@\' -AclObject $acl
+    & "$env:SystemRoot\System32\icacls.exe" '@@VH_WORKDIR_15@@\' /grant ('*'+$task+':(RX)') | Out-Null
+    if ($LASTEXITCODE) { throw 'Guest work volume ACL failed.' }
+    $null = New-Item -Path '@@VH_WORKDIR_16@@\job','@@VH_WORKDIR_17@@\job\project','@@VH_WORKDIR_18@@\job\scratch' -ItemType Directory
+    $acl = Get-Acl -LiteralPath '@@VH_WORKDIR_19@@\job'
+    $acl.SetSecurityDescriptorSddlForm("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;$task)",
+        [Security.AccessControl.AccessControlSections]::Access)
+    Set-Acl -LiteralPath '@@VH_WORKDIR_20@@\job' -AclObject $acl
+    $dotnet = '@@VH_HOST_ROOT_21@@\VirtualHypoV3-Windows\Tools\dotnet\dotnet.exe'
+    $imageCommand = '"{0}" "{1}" supervisor-service "{2}"' -f $dotnet,(Join-Path $app 'VirtualHypo.Windows.dll'),$settings
+    $null = New-Service -Name $supervisor -BinaryPathName $imageCommand -StartupType Manual
+    if ((Get-CimInstance Win32_Service -Filter "Name='$supervisor'").StartName -ine 'LocalSystem') {
+        throw 'Unexpected Guest Supervisor identity.'
+    }
+    Start-Service -Name $supervisor
+    Start-Service -Name vh3agent
+}
+
+# Update the isolated Windows installation while both listeners are stopped.
+# The local R1 executable, SCM identity and HvSocket registration stay in place.
+Stop-Service -Name $controller
+Stop-Service -Name $adapter
+$deployRoot = Join-Path $app 'deploy'
+if (-not (Test-Path -LiteralPath $deployRoot)) { $null = New-Item -Path $deployRoot -ItemType Directory }
+foreach ($relative in $hostFiles) {
+    Copy-Verified (Join-Path $source $relative) (Join-Path $app $relative) $hostManifest[$relative]
+}
+foreach ($leaf in $artifacts) {
+    Copy-Verified (Join-Path $BuildDirectory $leaf) (Join-Path $app ('adapter\'+$leaf)) $manifest[$leaf]
+}
+$controllerSid = ([Security.Principal.NTAccount]::new('NT SERVICE',$controller)).Translate([Security.Principal.SecurityIdentifier]).Value
+$state = Join-Path $root 'state'
+$taskConfig=Join-Path $root 'config\service.json'
+if (-not (Test-Path -LiteralPath $state)) {
+    $null = New-Item -Path $state -ItemType Directory
+    $acl = Get-Acl -LiteralPath $state
+    $acl.SetSecurityDescriptorSddlForm("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;$controllerSid)",
+        [Security.AccessControl.AccessControlSections]::Access)
+    Set-Acl -LiteralPath $state -AclObject $acl
+}
+if(-not (Test-Path -LiteralPath $taskConfig)){
+    Require (-not @(Get-ChildItem -LiteralPath $state -Force).Count -and
+        (Get-Acl -LiteralPath $state).AreAccessRulesProtected) 'The new Windows job store is not empty or protected.'
+    $initialized = & $node (Join-Path $deployRoot 'windows-job-state.mjs') initialize $proof.SessionId
+    Require ($LASTEXITCODE -eq 0 -and $initialized) 'Windows task state initialization failed.'
+} else {
+    $config = Get-Content -LiteralPath $taskConfig -Raw -Encoding UTF8 | ConvertFrom-Json
+    Require ($config.purpose -ceq 'WINDOWS_DEV' -and $config.deployment.vmId -ieq "$vmId" -and
+        $config.deployment.nodeId -ceq $channel.binding.nodeId -and
+        (Get-Acl -LiteralPath $state).AreAccessRulesProtected) 'The existing Windows task store identity changed.'
+}
+& "$env:SystemRoot\System32\icacls.exe" $taskConfig /grant:r ('*'+$controllerSid+':(R)') | Out-Null
+Require ($LASTEXITCODE -eq 0) 'Windows task configuration access setup failed.'
+Start-Service -Name $adapter
+$deadline = [DateTimeOffset]::UtcNow.AddSeconds(30)
+do {
+    Start-Sleep -Seconds 1
+    if (Test-Path -LiteralPath $status) {
+        $outer = Get-Content -LiteralPath $status -Raw | ConvertFrom-Json
+        $observation = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($outer.body)) | ConvertFrom-Json
+        if ($observation.state -ceq 'AUTHENTICATED' -and $observation.guest.vmId -ieq "$vmId") { break }
+    }
+    Require ([DateTimeOffset]::UtcNow -lt $deadline) 'Windows Adapter did not observe the new Guest.'
+} while ($true)
+# The Windows Controller independently authenticates this observation and the
+# boot challenge before permitting any request.
+[IO.File]::WriteAllText($business,([ordered]@{sessionId=$proof.SessionId;agentInstanceId=$observation.guest.agentInstanceId} |
+    ConvertTo-Json -Compress))
+Start-Service -Name $controller
+Require ((Digest $native) -ceq $r1 -and -not @(Get-VMNetworkAdapter -VM $vm).Count) 'Windows deployment check failed.'
+[IO.File]::WriteAllText((Join-Path $EvidenceRoot 'windows-business-installed.json'),
+    ([ordered]@{VmId="$vmId";SessionId=$proof.SessionId;AgentInstanceId=$observation.guest.agentInstanceId
+        WindowsDevelopmentAcceptance='PENDING'; Dispatchable=$false; StableR1SHA256=$r1
+        GuestBuild=$manifest; HostRelease=$hostManifest} | ConvertTo-Json -Depth 5))

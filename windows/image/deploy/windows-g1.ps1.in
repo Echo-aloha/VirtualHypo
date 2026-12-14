@@ -1,0 +1,599 @@
+#requires -Version 5.1
+#requires -RunAsAdministrator
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$Reference,
+    [Parameter(Mandatory)][string]$EvidenceRoot,
+    [string]$RetryReceipt,
+    [PSCredential]$Credential,
+    [switch]$Automatic,
+    [ValidatePattern('^[0-9a-f]{64}$')][string]$RuntimeTrustDomain,
+    [switch]$PreparedStorageStart,
+    [IO.FileStream]$HeldRuntimeLock
+)
+
+$ErrorActionPreference = 'Stop'
+if ($PreparedStorageStart -and (-not $RuntimeTrustDomain -or -not $Automatic)) { throw 'WINDOWS_RUNTIME_DIRECT_FIRST_START_FENCE' }
+if ($Automatic -and ($Credential -or $RetryReceipt)) { throw 'Automatic startup requires a new session and uses no Guest credentials.' }
+$id = [guid]'@@VH_GUID_1@@'
+$root = '@@VH_LOCATION_2@@\@@VH_HOSTNAME_3@@'
+$parent = Join-Path $root 'recovery\windows-base.vhdx'
+$diskRoot = Join-Path $root 'session-disks'
+$parentDigest = '@@VH_HEX_4@@'
+$approvedSigning = '@@VH_HEX_5@@'
+$approvedEncryption = '@@VH_HEX_6@@'
+$unadmitted = if ($RetryReceipt) { Get-Content -LiteralPath $RetryReceipt -Raw | ConvertFrom-Json }
+if ($RetryReceipt -and (-not $unadmitted -or $unadmitted.VmId -ine "$id" -or $unadmitted.G1 -cne 'BLOCKED' -or
+    $unadmitted.Admission -cne 'CLOSED' -or $unadmitted.Guest -or $unadmitted.SessionId -cnotmatch '^[0-9a-f]{32}$' -or
+    $unadmitted.ParentSha256 -cne $parentDigest)) { throw 'The requested retry is not the unadmitted G1 candidate.' }
+$generation = if ($unadmitted) { [guid]::ParseExact($unadmitted.SessionId,'N') } else { [guid]::NewGuid() }
+$child = Join-Path $diskRoot ('run-' + $generation.ToString('N') + '.vhdx')
+$runtimeDirectory = '@@VH_HOST_ROOT_7@@\VirtualHypoV3-Windows03\windows\security\automatic'
+$runtime = $null
+$localRelease=Join-Path $PSScriptRoot 'windows-release.json'
+if ((Test-Path -LiteralPath $localRelease) -and
+    (Get-Content -LiteralPath $localRelease -Raw | ConvertFrom-Json).PersistentRuntime -eq $true -and -not $RuntimeTrustDomain) {
+    throw 'WINDOWS_RUNTIME_LOCK_REQUIRED'
+}
+$reuse = $false
+if ($RuntimeTrustDomain -and (-not $Automatic -or $PSVersionTable.PSVersion.Major -lt 7 -or
+    -not [Security.Principal.WindowsIdentity]::GetCurrent().IsSystem)) { throw 'WINDOWS_RUNTIME_IDENTITY' }
+if ($unadmitted -and $unadmitted.Child -ine $child) { throw 'Unexpected retry disk.' }
+$receipt = Join-Path $EvidenceRoot 'windows-g1.json'
+$log = Join-Path $EvidenceRoot 'windows-g1.log'
+$proof = [ordered]@{VmId="$id"; SessionId=$generation.ToString('N'); Parent=$parent; Child=$child
+    ParentSha256=$parentDigest; G1='PENDING'; Admission='CLOSED'}
+$bound = $false
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$timing = [ordered]@{}
+$proof.TimingMs = $timing
+$bootChallenge = [guid]::NewGuid()
+$session = $null
+
+function Start-WindowsBootProbe([string]$Dotnet,[string[]]$ProbeArguments) {
+    $info=[Diagnostics.ProcessStartInfo]::new($Dotnet)
+    $info.UseShellExecute=$false
+    $info.CreateNoWindow=$true
+    $info.RedirectStandardOutput=$true
+    $info.RedirectStandardError=$true
+    foreach($argument in $ProbeArguments){$info.ArgumentList.Add($argument)}
+    foreach($name in @($info.Environment.Keys)){
+        if($name -ieq 'VH3_WINDOWS_DOMAIN_TOKEN'){ $null=$info.Environment.Remove($name) }
+    }
+    $process=[Diagnostics.Process]::Start($info)
+    try {
+        @{Process=$process;Output=$process.StandardOutput.ReadToEndAsync();ErrorOutput=$process.StandardError.ReadToEndAsync()}
+    } catch {
+        if ($process) { Stop-WindowsBootProbe @{Process=$process} }
+
+        throw
+    }
+}
+
+function Stop-WindowsBootProbe($Probe) {
+    try {
+        if (-not $Probe.Process.HasExited) {
+            try { $Probe.Process.Kill($true) }
+            catch [InvalidOperationException] { if (-not $Probe.Process.HasExited) { throw } }
+        }
+        if (-not $Probe.Process.WaitForExit(5000)) { throw 'WINDOWS_BOOT_PROBE_CLEANUP' }
+    } finally { $Probe.Process.Dispose() }
+}
+
+function Read-WindowsBootChannelTiming([string[]]$Lines) {
+    $listed='socket','connect','peer','send','header','response','end','verify','authenticated'
+    $line=@($Lines | Where-Object { $_.StartsWith('VH3_PROBE_TIMING ') -and $_.Length -le 1536 })
+    if($line.Count -ne 1){return}
+    try { $data=$line[0].Substring(17) | ConvertFrom-Json -ErrorAction Stop } catch { return }
+    if ($data.lastStage -cnotin (@('prepare')+$listed) -or $data.elapsedMs -isnot [long] -or
+        $data.elapsedMs -lt 0 -or $data.elapsedMs -gt 20000 -or @($data.spans).Count -gt $listed.Count) { return }
+    $stages=@{}
+    $last=-1
+    foreach($span in $data.spans) {
+        if($span.stage -cnotin $listed -or $stages.ContainsKey($span.stage) -or $span.ms -isnot [long] -or
+            $span.ms -lt $last -or $span.ms -lt 0 -or $span.ms -gt $data.elapsedMs){return}
+        $stages[$span.stage]=$true
+        $last=$span.ms
+    }
+    [ordered]@{LastStage=$data.lastStage;ElapsedMs=$data.elapsedMs;Spans=@($data.spans|ForEach-Object{@{Stage=$_.stage;AtMs=$_.ms}})}
+}
+
+function Read-WindowsBootProbe($Probe) {
+    if (-not $Probe.Process.HasExited -or -not $Probe.Output.IsCompleted -or -not $Probe.ErrorOutput.IsCompleted) { return }
+    $code=$Probe.Process.ExitCode
+    $lines=$Probe.ErrorOutput.GetAwaiter().GetResult() -split '\r?\n'
+    $timing=Read-WindowsBootChannelTiming $lines
+    if ($code -eq 0) {
+        return @{ExitCode=0; Trace=$timing; Evidence=($Probe.Output.GetAwaiter().GetResult() | ConvertFrom-Json -DateKind String -ErrorAction Stop)}
+    }
+    $category=$lines | Where-Object { $_ -cmatch '^(SOCKET:[0-9]+|[A-Za-z]+Exception)$' } | Select-Object -Last 1
+    if (-not $category) { $category='UNCLASSIFIED' }
+    @{ExitCode=$code;Category=$category;Trace=$timing}
+}
+function Wait-WindowsBootObservation($Io,[string]$Challenge,[guid]$Environment,$Timing) {
+    $at=& $Io.Now
+    $Timing.heartbeatObserveStartMs=$at
+    $Timing.probeAttempts=[Collections.Generic.List[object]]::new()
+    do {
+        if (& $Io.Heartbeat) { break }
+        if ((& $Io.Now)-$at -ge 180000) { throw 'WINDOWS_BOOT_HEARTBEAT_TIMEOUT' }
+        $null=& $Io.Pause 3000
+    } while ($true)
+
+    $heartAt=& $Io.Now
+    $Timing.heartbeatObservedAtMs=$heartAt
+    $pending=$null
+    try {
+        do {
+            $now=& $Io.Now
+            if ($now-$heartAt -ge 120000) { throw 'WINDOWS_BOOT_AUTHENTICATION_TIMEOUT' }
+            $prior=if($Timing.probeAttempts.Count){$Timing.probeAttempts[$Timing.probeAttempts.Count-1]}
+            $attempt=[ordered]@{StartMs=$now;RetryGapMs=$(if($prior){$now-$prior.EndMs}else{0})}
+            $Timing.probeAttempts.Add($attempt)
+            $pending=& $Io.StartProbe
+            $attempt.ProcessOpenedAtMs=& $Io.Now
+            do {
+                $response=& $Io.ReadProbe $pending
+                if ($response -or (& $Io.Now)-$now -ge 20000) { break }
+                $null=& $Io.Pause 100
+            } while ($true)
+            $attempt.EndMs=& $Io.Now
+            $attempt.ExitCode=if($response){$response.ExitCode}else{$null}
+            $attempt.Category=if(!$response){'PROCESS_TIMEOUT'}elseif($response.ExitCode -eq 0){'AUTHENTICATED'}else{$response.Category}
+            if($response.Trace){$attempt.Channel=$response.Trace}
+            $done=$pending
+            $pending=$null
+            $null=& $Io.StopProbe $done
+            if ($response -and $response.ExitCode -eq 0) {
+                $evidence=$response.Evidence
+                if ($evidence.agentInstanceId -cnotmatch '^[a-f0-9-]{36}$' -or
+                    $evidence.guest.Challenge -cne $Challenge -or
+                    $evidence.guest.EnvironmentId -ine $Environment.ToString('D') -or
+                    $evidence.guest.BootId -cnotmatch '^[a-f0-9-]{36}$' -or $evidence.guest.BootId -ceq $Challenge) {
+                    throw 'WINDOWS_BOOT_IDENTITY'
+                }
+                $null=& $Io.ConfirmVm
+                $Timing.authenticationObservedAtMs=$attempt.EndMs
+                $Timing.bootObservationsCompleteAtMs=& $Io.Now
+                return $evidence
+            }
+            $null=& $Io.Pause 2000
+        } while ($true)
+    } finally {
+        if ($pending) {
+            $attempt.EndMs=& $Io.Now
+            $attempt.ExitCode=$null
+            $attempt.Category='CANCELLED'
+            $null=& $Io.StopProbe $pending
+        }
+    }
+}
+
+function Confirm-Condition([bool]$condition,[string]$message) { if (-not $condition) { throw $message } }
+function Report([string]$message) { Add-Content -LiteralPath $log -Value ('{0:o} {1}' -f [DateTimeOffset]::Now,$message) }
+function Save-Evidence { $proof | ConvertTo-Json -Depth 11 | Set-Content -LiteralPath $receipt -Encoding UTF8 }
+function File-Sha([string]$path) {
+    # Keep the complete SHA-256 gate. Rebuffer the sequential read on PowerShell 7.
+    $stream=[IO.FileStream]::new($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read,1MB,[IO.FileOptions]::SequentialScan)
+    try { (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
+    finally { $stream.Dispose() }
+}
+function Assert-PlainPath([string]$path) {
+    $item = Get-Item -LiteralPath $path -Force
+    while ($null -ne $item) {
+        Confirm-Condition (-not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Unexpected reparse point.'
+        $item = if ($item -is [IO.FileInfo]) { $item.Directory } else { $item.Parent }
+    }
+}
+function Bytes-Sha([byte[]]$bytes) {
+    Confirm-Condition ($bytes.Length -gt 0) 'Empty key protector or certificate.'
+    $hash = [Security.Cryptography.SHA256]::Create()
+    try { [BitConverter]::ToString($hash.ComputeHash($bytes)).Replace('-','') }
+    finally { $hash.Dispose() }
+}
+function Certificate-Sha($value) {
+    Confirm-Condition ($null -ne $value) 'An Owner certificate is missing.'
+    $cert = if ($value -is [Security.Cryptography.X509Certificates.X509Certificate2]) { $value }
+        elseif ($value.RawData) { [Security.Cryptography.X509Certificates.X509Certificate2]::new([byte[]]$value.RawData) }
+        else { [Security.Cryptography.X509Certificates.X509Certificate2]::new([byte[]]$value) }
+    Confirm-Condition ($cert.NotBefore -le (Get-Date) -and $cert.NotAfter -gt (Get-Date)) 'An Owner certificate is outside its validity period.'
+    Bytes-Sha $cert.RawData
+}
+function Get-Protection($vm) {
+    $raw = Get-VMKeyProtector -VM $vm
+    Confirm-Condition ($raw -is [byte[]]) 'Unexpected Hyper-V Key Protector return type.'
+    $parsed = ConvertTo-HgsKeyProtector -Bytes $raw -ErrorAction Stop
+    $signing = Certificate-Sha $parsed.Owner.SigningCertificate
+    $encryption = Certificate-Sha $parsed.Owner.EncryptionCertificate
+    $guardians = @($parsed.Guardians | Where-Object {$null -ne $_})
+    Confirm-Condition ($signing -ceq $approvedSigning -and $encryption -ceq $approvedEncryption -and $guardians.Count -eq 0) 'Unapproved protector authorization properties.'
+    $approved = @($approvedSigning,$approvedEncryption)
+    $local = @(Get-ChildItem -LiteralPath 'Cert:\LocalMachine\Shielded VM Local Certificates' | Where-Object {
+        (Bytes-Sha $_.RawData) -cin $approved -and $_.HasPrivateKey
+    })
+    Confirm-Condition ($local.Count -eq 2) 'The approved protector certificates do not match the local store.'
+    $digest = Bytes-Sha $raw
+    Confirm-Condition ((Bytes-Sha ([byte[]]$parsed.RawData)) -ceq $digest) 'The official parser returned different protector bytes.'
+    [ordered]@{Sha256=$digest; SigningCertificate=$signing; EncryptionCertificate=$encryption; Guardians=@()}
+}
+function Get-Target {
+    $vm = Get-VM -Id $id
+    $security = Get-VMSecurity -VM $vm
+    $firmware = Get-VMFirmware -VM $vm
+    $hgs = Get-HgsClientConfiguration
+    Confirm-Condition ($vm.Name -ceq '@@VH_HOSTNAME_8@@' -and $vm.Generation -eq 2 -and [string]$vm.Version -ceq '12.0' -and
+        $vm.ConfigurationLocation -ieq (Join-Path $root 'vm\@@VH_HOSTNAME_9@@') -and
+        $vm.AutomaticStartAction -eq 'Nothing' -and -not $vm.AutomaticCheckpointsEnabled -and
+        @(Get-VMSnapshot -VM $vm).Count -eq 0 -and @(Get-VMNetworkAdapter -VM $vm).Count -eq 0 -and
+        -not @(Get-VMDvdDrive -VM $vm | Where-Object Path).Count -and
+        $security.TpmEnabled -and -not $security.Shielded -and -not $security.EncryptStateAndVmMigrationTraffic -and
+        $firmware.SecureBoot -eq 'On' -and $firmware.SecureBootTemplateId -eq [guid]'1734c6e8-3154-4dda-ba5f-a874cc483422' -and
+        -not @($firmware.BootOrder | Where-Object { $_.BootType -notin 'File','Drive' }).Count -and
+        $hgs.Mode -eq 'Local' -and -not $hgs.IsHostGuarded) 'Windows platform baseline differs.'
+    $vm
+}
+
+function Test-SealedAcl($acl, [string]$vmSid) {
+    $fixed = @('S-1-5-18','S-1-5-32-544')
+    $provider = @('S-1-5-83-0','@@VH_CAPABILITY_9001@@')
+    $rules = @($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+    $seen = ($rules | ForEach-Object {$_.IdentityReference.Value} | Sort-Object) -join ','
+    Confirm-Condition ($acl.AreAccessRulesProtected -and (Get-Item -LiteralPath $parent).IsReadOnly -and
+        -not @($rules | Where-Object {$_.AccessControlType -ne 'Allow' -or [int]$_.FileSystemRights -ne 1179785}).Count) 'Unexpected sealed parent ACL or attributes.'
+    if ($seen -ceq (($fixed + @($vmSid) | Sort-Object) -join ',')) { return $true }
+    Confirm-Condition ($seen -ceq (($fixed + $provider | Sort-Object) -join ',') -or
+        $seen -ceq (($fixed + $provider + @($vmSid) | Sort-Object) -join ',')) 'Unexpected readers on the sealed parent.'
+    return $false
+}
+
+function Restore-SealedAcl([string]$vmSid) {
+    $current = Get-Acl -LiteralPath $parent
+    if (Test-SealedAcl $current $vmSid) { return }
+    $current.SetSecurityDescriptorSddlForm("D:P(A;;FR;;;SY)(A;;FR;;;BA)(A;;FR;;;$vmSid)",[Security.AccessControl.AccessControlSections]::Access)
+    Set-Acl -LiteralPath $parent -AclObject $current
+    Confirm-Condition (Test-SealedAcl (Get-Acl -LiteralPath $parent) $vmSid) 'Could not restore the approved parent ACL.'
+    $proof.ParentAclRestored = $true
+}
+
+try {
+    Confirm-Condition ((File-Sha $Reference) -ceq '@@VH_HEX_10@@') 'Unexpected approved Guest reference.'
+    $referenceGuest = (Get-Content -LiteralPath $Reference -Raw | ConvertFrom-Json).Guest
+    $vm = Get-Target
+    if ($RuntimeTrustDomain) {
+        . (Join-Path $PSScriptRoot 'windows-runtime-state.ps1')
+        Assert-WindowsRuntimeLock $HeldRuntimeLock $runtimeDirectory
+        $policy=Read-WindowsRuntimePolicy $runtimeDirectory
+        Confirm-Condition ($policy.DomainSha256 -ceq $RuntimeTrustDomain) 'WINDOWS_DOMAIN_POLICY'
+        $budget=Get-WindowsRuntimeBudget $policy
+        $diskRoot=$budget.Root
+        $runtime = Read-WindowsRuntimeState $runtimeDirectory
+        $release = File-Sha (Join-Path $PSScriptRoot 'windows-release.json')
+        if ($runtime) {
+            $expectedPhase=if($PreparedStorageStart){'ACTIVE'}else{'REUSABLE'}
+            Confirm-Condition ($runtime.Phase -ceq $expectedPhase -and $runtime.VmId -ieq "$id" -and
+                $runtime.TrustDomain -ceq $RuntimeTrustDomain -and $runtime.ReleaseSha256 -ceq $release -and
+                $runtime.ParentSha256 -ceq $parentDigest -and $runtime.BudgetPin -ceq $budget.Pin) 'WINDOWS_RUNTIME_RESET_REQUIRED'
+            if ($PreparedStorageStart) {
+                Confirm-Condition ($policy.Version -eq 3) 'WINDOWS_RUNTIME_DIRECT_FIRST_START_FENCE'
+                $pin=Read-WindowsRuntimeDirectFirstStart $runtimeDirectory $runtime $budget $release
+                $claim=Read-WindowsRuntimeJson (Join-Path $runtimeDirectory 'package-acceptance-claimed.json')
+                Confirm-Condition ($pin.Phase -ceq 'CLAIMED' -and $pin.Invocation -ceq (Split-Path -Leaf $EvidenceRoot) -and
+                    $claim.Invocation -ceq $pin.Invocation -and $claim.RunId -ceq $pin.RunId -and
+                    -not (Read-WindowsPowerEvidence $runtimeDirectory $runtime $runtime.SessionId 'START' $HeldRuntimeLock)) 'WINDOWS_RUNTIME_DIRECT_FIRST_START_FENCE'
+                $proof.SessionId=$runtime.SessionId
+                $proof.OfflinePreparationReused=$true
+            }
+            $reuse = -not $PreparedStorageStart -or $pin.ResumeInitialized -eq $true
+        } else {
+            Confirm-Condition (-not $PreparedStorageStart) 'WINDOWS_RUNTIME_DIRECT_FIRST_START_FENCE'
+            $runtime = New-WindowsRuntimeState $id $RuntimeTrustDomain $release $parentDigest $budget.Pin
+        }
+        $child = Get-WindowsRuntimeDiskPath $diskRoot $runtime
+        $proof.Child = $child
+        $proof.EnvironmentId = $runtime.EnvironmentId
+        $proof.RuntimeReused = $reuse
+    }
+    if ($runtime) {
+        $memory=Get-VMMemory -VM $vm
+        Confirm-Condition ($vm.ProcessorCount -eq 4 -and -not $memory.DynamicMemoryEnabled -and
+            $memory.Startup -eq 8GB) 'WINDOWS_RUNTIME_RESOURCE_POLICY'
+    }
+    $startingDisks = @(Get-VMHardDiskDrive -VM $vm)
+    Confirm-Condition ($vm.State -eq 'Off' -and
+        ((-not $unadmitted -and -not $reuse -and -not $PreparedStorageStart -and $startingDisks.Count -eq 0) -or
+         (($unadmitted -or $reuse -or $PreparedStorageStart) -and $startingDisks.Count -eq 1 -and $startingDisks[0].Path -ieq $child -and
+          $startingDisks[0].ControllerType -eq 'SCSI' -and $startingDisks[0].ControllerNumber -eq 0 -and
+          $startingDisks[0].ControllerLocation -eq 0))) 'The VM is not off with the expected disk topology.'
+    Assert-PlainPath $parent
+    if ($RuntimeTrustDomain) { $null=Get-WindowsRuntimePlainItem $diskRoot $budget } else { Assert-PlainPath $diskRoot }
+    $baseItem = Get-Item -LiteralPath $parent
+    $baseVhd = Get-VHD -Path $parent
+    $acl = Get-Acl -LiteralPath $parent
+    $vmSid = ([Security.Principal.NTAccount]::new('NT VIRTUAL MACHINE',"$id")).Translate([Security.Principal.SecurityIdentifier]).Value
+    $rules = @($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+    $proof.ParentPreflight = [ordered]@{ReadOnly=$baseItem.IsReadOnly; Sddl=$acl.Sddl
+        Rules=@($rules | ForEach-Object {[ordered]@{Sid=$_.IdentityReference.Value; Access=[string]$_.AccessControlType; Mask=[int]$_.FileSystemRights}})
+        DiskId=[string]$baseVhd.DiskIdentifier; Size=$baseVhd.Size; Attached=$baseVhd.Attached; Parent=$baseVhd.ParentPath
+        Free=(Get-Volume -DriveLetter @@VH_DRIVE_11@@).SizeRemaining}
+    if ($runtime) {
+        Assert-WindowsRuntimeAcl $parent 'Parent' $vmSid
+        $repairNeeded=$false
+    } else { $repairNeeded = -not (Test-SealedAcl $acl $vmSid) }
+    Confirm-Condition ($baseVhd.DiskIdentifier -eq [guid]'@@VH_GUID_12@@' -and
+        $baseVhd.Size -eq 96GB -and -not $baseVhd.ParentPath -and ($runtime -or -not $baseVhd.Attached)) 'The sealed parent VHDX identity differs.'
+    if ($runtime) { Assert-WindowsRuntimeParentUse $parent $runtime $child }
+    $minimumHostReserve=if($runtime){32GB}else{129GB}
+    Confirm-Condition ($proof.ParentPreflight.Free -ge $minimumHostReserve) 'The host has insufficient @@VH_HOST_DRIVE_9002@@: reserve for a session.'
+    if($runtime){
+        $childBytes=if($reuse -or $PreparedStorageStart){(Get-Item -LiteralPath $child -Force).Length}else{0L}
+        if ($policy.Version -eq 3) { Assert-WindowsRuntimeDirectReserve $budget.Free $childBytes -FirstStart:(-not $reuse) }
+        else { Assert-WindowsRuntimeStorageReserve $budget.Free $childBytes }
+    }
+    $proof.BeforeProtector = Get-Protection $vm
+    $timing.parentIdentityAclMs = $clock.ElapsedMilliseconds
+    $proof.ParentFullReads=0
+    $proof.ParentVerification='PinnedIdentity'
+    $timing.parentSha256Ms=0
+    if ($reuse -or $PreparedStorageStart) {
+        Confirm-Condition (-not $repairNeeded) 'WINDOWS_RUNTIME_PARENT_IDENTITY'
+        $parentSeal=Read-WindowsRuntimeParentSeal $runtimeDirectory $runtime $parent $HeldRuntimeLock $child $budget
+        $proof.ParentSealHashedAtMs=$parentSeal.HashedAtMs
+    } else {
+        if ($runtime) { $beforeHash=Get-WindowsRuntimeParentIdentity $parent }
+        Report 'Verifying the sealed parent digest.'
+        $hashAt=$clock.ElapsedMilliseconds
+        $proof.ParentFullReads=1
+        Confirm-Condition ((File-Sha $parent) -ceq $parentDigest) 'The parent digest differs from the approved seal.'
+        $timing.parentSha256Ms=$clock.ElapsedMilliseconds-$hashAt
+        $proof.ParentVerification='FullSha256'
+        $proof.ParentSealHashedAtMs=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        if ($runtime) {
+            Confirm-Condition (Test-WindowsRuntimeParentIdentity $beforeHash (Get-WindowsRuntimeParentIdentity $parent)) 'WINDOWS_RUNTIME_PARENT_IDENTITY'
+        }
+    }
+    if ($repairNeeded) {
+        Confirm-Condition ((Get-Target).State -eq 'Off' -and
+            (@(Get-VMHardDiskDrive -VM $vm).Path -join ',') -ceq ($startingDisks.Path -join ',') -and
+            (Get-Acl -LiteralPath $parent).Sddl -ceq $proof.ParentPreflight.Sddl) 'Parent ACL or VM state changed before restoration.'
+        Restore-SealedAcl $vmSid
+    }
+    if ($runtime -and -not $reuse -and -not $PreparedStorageStart) {
+        $parentIdentity=Get-WindowsRuntimeParentIdentity $parent
+
+        Confirm-Condition (Test-WindowsRuntimeParentIdentity $beforeHash $parentIdentity) 'WINDOWS_RUNTIME_PARENT_IDENTITY'
+        $sealPath=Join-Path $runtimeDirectory ('parent-'+$runtime.EnvironmentId+'.json')
+        Write-WindowsRuntimeJson $sealPath ([ordered]@{EnvironmentId=$runtime.EnvironmentId;ApprovedSha256=$parentDigest;
+            HashedAtMs=$proof.ParentSealHashedAtMs;Identity=$parentIdentity})
+    }
+    Report 'The parent protection checks passed. Preparing the Windows session disk.'
+    $diskAt = $clock.ElapsedMilliseconds
+    if (-not $unadmitted -and -not $reuse -and -not $PreparedStorageStart) {
+        if ($runtime) { Write-WindowsRuntimeState $runtimeDirectory $runtime }
+        New-VHD -Path $child -ParentPath $parent -Differencing | Out-Null
+    }
+    if ($RuntimeTrustDomain) { $null=Get-WindowsRuntimePlainItem $child $budget } else { Assert-PlainPath $child }
+    $childAcl = Get-Acl -LiteralPath $child
+    $expectedChildAccess = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFW;;;$vmSid)"
+    if (-not $reuse -and -not $PreparedStorageStart) {
+        $childAcl.SetSecurityDescriptorSddlForm($expectedChildAccess,[Security.AccessControl.AccessControlSections]::Access)
+        Set-Acl -LiteralPath $child -AclObject $childAcl
+    }
+    if ($runtime) { Assert-WindowsRuntimeAcl $child 'Child' $vmSid }
+    $new = Get-VHD -Path $child
+    Confirm-Condition ($new.ParentPath -ieq $parent -and $new.Size -eq 96GB -and $new.VhdType -eq 'Differencing' -and
+        (Test-VHD -Path $child)) 'Unexpected new differencing disk.'
+    $fileIdOutput = & "$env:SystemRoot\System32\fsutil.exe" file queryfileid $child
+    $fileId = [regex]::Match(($fileIdOutput -join ' '),'(?i)\b0x[0-9a-f]{16,32}\b')
+    Confirm-Condition ($LASTEXITCODE -eq 0 -and $fileId.Success -and
+        $new.DiskIdentifier -ne [guid]::Empty) 'The session disk file identity could not be read.'
+    $proof.ChildFileId = $fileId.Value.ToLowerInvariant()
+    $proof.ChildDiskId = [string]$new.DiskIdentifier
+    if ($reuse -or $PreparedStorageStart) {
+        Confirm-Condition ($proof.ChildFileId -ceq $runtime.FileId -and $proof.ChildDiskId -ieq $runtime.VhdId) 'WINDOWS_RUNTIME_DISK_IDENTITY'
+    }
+    if ($PreparedStorageStart) {
+        Confirm-Condition ((File-Sha $child) -ceq $pin.ChildSha256) 'WINDOWS_RUNTIME_DIRECT_FIRST_START_FENCE'
+    }
+    if ($Automatic) {
+        if (-not $reuse -and -not $PreparedStorageStart) {
+            Save-Evidence
+            $proof.OfflinePreparationAt = [DateTimeOffset]::UtcNow.ToString('o')
+            $stage = @{Child=$child; Session=$generation; Challenge=$bootChallenge; EvidenceRoot=$EvidenceRoot}
+            if ($runtime) {
+                $stage.Session = [guid]::ParseExact($runtime.EnvironmentId,'N')
+                $stage.Persistent = $true
+                $stage.HeldRuntimeLock = $HeldRuntimeLock
+            }
+            if ($runtime) {
+                $runtime = Set-WindowsRuntimePhase $runtime 'STAGED' -FileId $proof.ChildFileId -VhdId $proof.ChildDiskId
+                Write-WindowsRuntimeState $runtimeDirectory $runtime
+            }
+            & (Join-Path $PSScriptRoot 'windows-stage-cold-boot.ps1') @stage
+            Confirm-Condition (-not (Get-VHD -Path $child).Attached) 'The staged Windows session remains attached to the host.'
+        }
+        $proof.Automatic = $true
+        $proof.BootChallenge = "$bootChallenge"
+    }
+    if ($runtime -and -not $PreparedStorageStart) {
+        $runtime = Set-WindowsRuntimePhase $runtime 'ACTIVE' -SessionId $proof.SessionId
+        Write-WindowsRuntimeState $runtimeDirectory $runtime
+    }
+    if (-not $unadmitted -and -not $reuse -and -not $PreparedStorageStart) { Add-VMHardDiskDrive -VM $vm -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 0 -Path $child }
+    $bound = $true
+    $drive = @(Get-VMHardDiskDrive -VM (Get-Target))
+    Confirm-Condition ($drive.Count -eq 1 -and $drive[0].Path -ieq $child -and $drive[0].ControllerLocation -eq 0) 'Unexpected disk binding.'
+    if (-not $reuse -and -not $PreparedStorageStart) { Set-VMFirmware -VM (Get-Target) -FirstBootDevice $drive[0] }
+    $first = (Get-VMFirmware -VM (Get-Target)).BootOrder | Select-Object -First 1
+    Confirm-Condition ($first.BootType -eq 'Drive' -and $first.Device.Path -ieq $child) 'Firmware now points to an unexpected first boot device.'
+    $timing.differencingDiskMs = $clock.ElapsedMilliseconds - $diskAt
+    Save-Evidence
+    Report 'Cold starting the approved new Windows session.'
+    $started = [DateTimeOffset]::UtcNow
+    $bootAt = $clock.ElapsedMilliseconds
+    if ($runtime) {
+        $null=Read-WindowsRuntimeParentSeal $runtimeDirectory $runtime $parent $HeldRuntimeLock $child $budget
+        $null=Get-WindowsRuntimeBudget $policy
+        Assert-WindowsRuntimeAcl $child 'Child' $vmSid
+        $timing.startPrerequisitesMs=$clock.ElapsedMilliseconds-$bootAt
+        $running=$null
+        Wait-WindowsRuntimePower $runtimeDirectory $runtime $proof.SessionId 'START' $child $parent $HeldRuntimeLock -Timing $timing -RunningObservation ([ref]$running)
+    } else { Start-VM -VM $vm | Out-Null }
+    $startDone = $clock.ElapsedMilliseconds
+    $timing.vmStartMs = $startDone - $bootAt
+    if ($runtime) {
+        $io=@{
+            Now={ $clock.ElapsedMilliseconds }
+            Pause={ param($ms) Start-Sleep -Milliseconds $ms }
+            Heartbeat={
+                $vm=Get-VM -Id $id -ErrorAction Stop
+                Confirm-Condition ($vm.Id -eq $id -and $vm.State -eq 'Running') 'WINDOWS_BOOT_VM_CHANGED'
+                $vm.Heartbeat -match '^Ok'
+            }
+            StartProbe={
+                $app='@@VH_HOST_ROOT_13@@\VirtualHypoV3-Windows03\Controller'
+                Start-WindowsBootProbe (Join-Path $app 'runtime\dotnet.exe') @(
+                    (Join-Path $app 'adapter\VirtualHypo.Windows.dll'),'boot-info',
+                    '@@VH_HOST_ROOT_14@@\VirtualHypoV3-Windows03\windows\config\channel.json',"$bootChallenge",$runtime.EnvironmentId,'--timing')
+            }
+            ReadProbe={ param($probe) Read-WindowsBootProbe $probe }
+            StopProbe={ param($probe) Stop-WindowsBootProbe $probe }
+            ConfirmVm={
+                $sample=Read-WindowsPowerObservation $id
+                Confirm-Condition ((Get-WindowsPowerVerdict $sample $true).Running -and
+                    $sample.WorkerId -eq $running.WorkerId) 'WINDOWS_BOOT_VM_CHANGED'
+            }
+        }
+        $authenticated=Wait-WindowsBootObservation $io "$bootChallenge" ([guid]$runtime.EnvironmentId) $timing
+        $heartbeatAt=$timing.heartbeatObservedAtMs
+        $timing.heartbeatMs=$heartbeatAt-$startDone
+        $timing.serialObservationsMs=$timing.bootObservationsCompleteAtMs-$startDone
+        $proof.GuestStartupTiming=$authenticated.guestTiming
+        $proof.AgentInstanceId=$authenticated.agentInstanceId
+        $guest=$authenticated.guest
+    } else {
+    $deadline = [DateTimeOffset]::UtcNow.AddMinutes(3)
+    do {
+        $heartbeat = (Get-VM -Id $id).Heartbeat
+        if ($heartbeat -match '^Ok') { break }
+        if ([DateTimeOffset]::UtcNow -ge $deadline) { throw "Windows heartbeat did not become ready: $heartbeat." }
+        Start-Sleep -Seconds 3
+    } while ($true)
+    $heartbeatAt = $clock.ElapsedMilliseconds
+    $timing.heartbeatMs = $heartbeatAt - $startDone
+    if ($Automatic) {
+        Report 'Windows heartbeat confirmed. Waiting for the authenticated Guest boot evidence.'
+        $app='@@VH_HOST_ROOT_15@@\VirtualHypoV3-Windows03\Controller'
+        $config='@@VH_HOST_ROOT_16@@\VirtualHypoV3-Windows03\windows\config\channel.json'
+        $dotnet=Join-Path $app 'runtime\dotnet.exe'
+        $program=Join-Path $app 'adapter\VirtualHypo.Windows.dll'
+        $until=[DateTimeOffset]::UtcNow.AddMinutes(2)
+        $probeLog=Join-Path $EvidenceRoot 'windows-guest-boot-probe.log'
+        $lastCode=$null
+        do {
+            $oldPreference=$ErrorActionPreference
+            try {
+                $ErrorActionPreference='Continue'
+                $probeArgs = @('boot-info',$config,"$bootChallenge")
+                if ($runtime) { $probeArgs += $runtime.EnvironmentId }
+                $response=& $dotnet $program @probeArgs 2>&1
+                $probeExit=$LASTEXITCODE
+            } finally { $ErrorActionPreference=$oldPreference }
+            if ($probeExit -eq 0 -and $response) { break }
+            $code=(@($response | ForEach-Object { [string]$_ } | Where-Object { $_ -cmatch '^(SOCKET:[0-9]+|[A-Za-z]+Exception)$' }) | Select-Object -Last 1)
+            $diagnostic='EXIT={0} {1}' -f $probeExit,$(if($code){$code}else{'NO_CLASSIFIED_ERROR'})
+            if($diagnostic -cne $lastCode) {
+                Add-Content -LiteralPath $probeLog -Value ('{0:o} {1}' -f [DateTimeOffset]::UtcNow,$diagnostic)
+                $lastCode=$diagnostic
+            }
+            Confirm-Condition ([DateTimeOffset]::UtcNow -lt $until) 'The new Guest did not return authenticated boot evidence.'
+            Start-Sleep -Seconds 2
+        } while ($true)
+        $authenticated=$response | ConvertFrom-Json -DateKind String
+        Confirm-Condition ($authenticated.agentInstanceId -cmatch '^[a-f0-9-]{36}$') 'Invalid automatic Guest instance.'
+        $proof.AgentInstanceId=$authenticated.agentInstanceId
+        $guest=$authenticated.guest
+    } else {
+    Report 'Windows heartbeat confirmed. Verifying the local @@VH_SERVICE_ACCOUNT_17@@ credential.'
+    if (-not $Credential) {
+        $Credential = Get-Credential -UserName '@@VH_HOSTNAME_18@@\@@VH_SERVICE_ACCOUNT_19@@' -Message 'Verify the approved cold start and the existing Windows Guest baseline.'
+    }
+    Confirm-Condition ($credential -and $credential.UserName -ieq '@@VH_HOSTNAME_20@@\@@VH_SERVICE_ACCOUNT_21@@') 'Expected the local Guest maintenance account.'
+    $deadline = [DateTimeOffset]::UtcNow.AddSeconds(20)
+    do {
+        try { $session = New-PSSession -VMId $id -Credential $Credential -ErrorAction Stop }
+        catch { if ([DateTimeOffset]::UtcNow -ge $deadline) { throw }; Start-Sleep -Seconds 3 }
+    } until ($session)
+    $guest = Invoke-Command -Session $session -ArgumentList "$bootChallenge" -ScriptBlock {
+        param($challenge)
+        $ErrorActionPreference='Stop'
+        $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+        if ($identity.Name -ine '@@VH_HOSTNAME_22@@\@@VH_SERVICE_ACCOUNT_23@@') { throw 'Unexpected Guest identity.' }
+        $os = Get-CimInstance Win32_OperatingSystem
+        $tpm = Get-Tpm
+        $ek = Get-TpmEndorsementKeyInfo -HashAlgorithm Sha256
+        $volume = Get-BitLockerVolume -MountPoint $env:SystemDrive
+        $activation = @(Get-CimInstance SoftwareLicensingProduct -Filter "ApplicationID='55c92734-d682-4d71-983e-d6ec3f16059f' AND PartialProductKey IS NOT NULL" | Select-Object Name,LicenseStatus)
+        $winRe = & "$env:SystemRoot\System32\reagentc.exe" /info
+        $winReCode = $LASTEXITCODE
+        if ((Get-Service vh3agent).Status -ne 'Running') { Start-Service vh3agent }
+        [ordered]@{Challenge=$challenge; BootAtUtc=$os.LastBootUpTime.ToUniversalTime().ToString('o')
+            SecureBoot=Confirm-SecureBootUEFI; TpmReady=$tpm.TpmReady; TpmEndorsementKeyDigest=[string]$ek.PublicKeyHash
+            Activation=$activation; WinRE=[ordered]@{ExitCode=$winReCode;Information=@($winRe)}
+            BitLocker=[ordered]@{VolumeStatus=[string]$volume.VolumeStatus; ProtectionStatus=[string]$volume.ProtectionStatus
+                EncryptionPercentage=$volume.EncryptionPercentage; LockStatus=[string]$volume.LockStatus
+                ProtectorTypes=@($volume.KeyProtector | ForEach-Object {[string]$_.KeyProtectorType})}}
+    }
+    }
+    }
+    $guestAt = $clock.ElapsedMilliseconds
+    $timing.guestEvidenceMs = $guestAt - $heartbeatAt
+    $proof.Guest = $guest
+    $proof.BootChallenge = "$bootChallenge"
+    $proof.BootAtMs = [DateTimeOffset]::Parse($guest.BootAtUtc).ToUnixTimeMilliseconds()
+    $proof.AfterProtector = Get-Protection (Get-Target)
+    if ($runtime) {
+        $null=Read-WindowsRuntimeParentSeal $runtimeDirectory $runtime $parent $HeldRuntimeLock $child $budget
+        Assert-WindowsRuntimeAcl $child 'Child' $vmSid
+    } else { Restore-SealedAcl $vmSid }
+    $proof.ProtectedParentAcl = (Get-Acl -LiteralPath $parent).Sddl
+    Confirm-Condition ($guest.Challenge -ceq "$bootChallenge" -and $proof.BootAtMs -ge $started.AddSeconds(-5).ToUnixTimeMilliseconds() -and
+        $guest.SecureBoot -and $guest.TpmReady -and $guest.TpmEndorsementKeyDigest -ieq $referenceGuest.TpmEndorsementKeyDigest -and
+
+        $guest.BitLocker.VolumeStatus -eq 'FullyEncrypted' -and $guest.BitLocker.ProtectionStatus -eq 'Off' -and
+        -not @($guest.BitLocker.ProtectorTypes | Where-Object { $_ }).Count) 'Guest startup security evidence differs.'
+    if (-not $reuse) {
+        Confirm-Condition (@($guest.Activation | Where-Object { $_.Name -eq 'Windows(R), Professional edition' -and $_.LicenseStatus -eq 1 }).Count -eq 1 -and
+            $guest.WinRE.ExitCode -eq 0 -and ($guest.WinRE.Information -join [char]10) -ceq
+            ($referenceGuest.WinRE.Information -join [char]10)) 'Initial Guest activation or recovery evidence differs.'
+    }
+    if ($runtime) {
+        Confirm-Condition ($guest.EnvironmentId -ieq ([guid]::ParseExact($runtime.EnvironmentId,'N').ToString('D')) -and
+            $guest.BootId -cmatch '^[0-9a-f-]{36}$' -and $guest.BootId -cne "$bootChallenge") 'WINDOWS_RUNTIME_BOOT_IDENTITY'
+    }
+    if ($PreparedStorageStart -and $pin.ResumeInitialized -eq $true) {
+        Confirm-Condition ($guest.BootId -cne $pin.PreviousBootId) 'WINDOWS_RUNTIME_BOOT_IDENTITY'
+    }
+    if ($runtime) { $null=& $io.ConfirmVm }
+    $proof.G1 = 'PASS'
+    $timing.finalVerificationMs = $clock.ElapsedMilliseconds - $guestAt
+    $proof.StartedAt = $started.ToString('o')
+    $proof.G1CompletedAt = [DateTimeOffset]::UtcNow.ToString('o')
+    Save-Evidence
+    Report 'G1 passed. The new VM session remains active with admission closed.'
+} catch {
+    $proof.G1 = 'BLOCKED'
+    $proof.Error = $_.Exception.Message
+    Report $proof.Error
+    if ($bound -and -not $RuntimeTrustDomain) {
+        try {
+            $vm = Get-VM -Id $id
+            if ($vm.State -eq 'Running' -and @(Get-VMHardDiskDrive -VM $vm | Where-Object Path -IEQ $child).Count -eq 1) {
+                Stop-VM -VM $vm -Confirm:$false
+            }
+        } catch { $proof.StopError = $_.Exception.Message }
+    }
+    Save-Evidence
+    throw
+} finally {
+    if ($session) { Remove-PSSession -Session $session -ErrorAction SilentlyContinue }
+}

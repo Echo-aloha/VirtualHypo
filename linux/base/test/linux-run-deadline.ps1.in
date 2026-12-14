@@ -1,0 +1,148 @@
+# Fixture loads only function declarations from the candidate. Fixed host, OS
+# identities, inventory and HvSocket are substituted on an isolated scratch path.
+$ErrorActionPreference='Stop'
+$tokens=$null;$errors=$null
+$source=Join-Path $PSScriptRoot '..\deploy\dev-adapter.ps1'
+$tree=[System.Management.Automation.Language.Parser]::ParseFile($source,[ref]$tokens,[ref]$errors)
+if($errors.Count){throw ($errors.Message -join ',')}
+$functions=$tree.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst]},$false)
+. ([scriptblock]::Create(($functions.Extent.Text -join "`n")))
+Add-Type -TypeDefinition @'
+namespace VirtualHypo.C1 {
+ public class Channel {
+  public static byte[] Reply;
+  public static bool Loss;
+  public static int Calls;
+  public static byte[] Packet;
+  public static string ExpectedPeer;
+  public string Peer => ExpectedPeer;
+  public int Sent => 20;
+  public string Stage => "verify";
+  public Channel(int timeout, bool bulk) {}
+  public static byte[] Pack(byte[] key, byte[] body, string role, bool bulk) { Packet=body; return body; }
+  public static byte[] Unpack(byte[] key, byte[] body, string role, bool bulk) => body;
+  public byte[] Exchange(System.Guid vm, byte[] body) {
+   Calls++;
+   if (Loss) throw new System.IO.IOException("simulated response loss");
+   return Reply;
+  }
+ }
+}
+'@
+function Need($ok,$reason){if(!$ok){throw $reason}}
+function Assert($ok,$reason){if(!$ok){throw "ASSERT $reason"}}
+function NowMs { return $script:stamp }
+function DemandGrant {}
+function Record($message){}
+function PermitRun($p){if($script:mode -ceq 'bad-permit'){throw 'DEV_SCOPE'}}
+function Private($p){Need (Test-Path -LiteralPath $p -PathType Leaf) 'FILE'}
+function Digest($p){(Get-FileHash -LiteralPath $p).Hash}
+function CheckPeer($id){
+ if($script:mode -ceq 'stale'){return 'replaced-worker'}
+ if($script:mode -ceq 'query-failed'){throw 'PEER_QUERY_FAILED'}
+ if($script:mode -cin 'WORKER_IDENTITY','SCM_NOT_RUNNING','REGISTRATION'){throw $script:mode}
+ if($script:mode -ceq 'post-intent-expired'){$script:stamp+=8000}
+ return 'original-worker'
+}
+function InventoryD($time){$script:stamp+=7800;if($script:mode -ceq 'inventory-failed'){throw 'VM'};return @{State='Running'}}
+function ValidateGuestBody($b,$q,$payload,$store,$high){Assert ($b.status -ceq 'ACCEPTED') 'fixture reply'}
+function SaveText($p,$body){
+ if($script:mode -ceq 'crash-before-send' -and $p -like '*\pending.json'){throw 'STORAGE_INTERRUPTED'}
+ if($script:mode -ceq 'lost-settlement' -and $p -like '*-not-sent.json'){throw 'STORAGE_INTERRUPTED'}
+ $f=[IO.File]::Open($p,'CreateNew','Write','None')
+ try{$bytes=$utf.GetBytes($body);$f.Write($bytes,0,$bytes.Length);$f.Flush($true)}finally{$f.Dispose()}
+}
+$utf=[Text.UTF8Encoding]::new($false,$true)
+$vmId=[Guid]::NewGuid();$svc=[Guid]::NewGuid().ToString();$client=[uint32]42;$identity='original-worker'
+$key=[byte[]]::new(32);$guestDb=[Guid]::NewGuid().ToString();$high=377
+$pin=@{vmId="$vmId";serviceId=$svc;nodeId=[Guid]::NewGuid().ToString();controllerEpoch=[long]49;
+ controllerInstanceId=[Guid]::NewGuid().ToString();deploymentId=[Guid]::NewGuid().ToString();configGeneration=[long]2}
+$prior=$pin.Clone();$boot=[Guid]::NewGuid().ToString();$agent=[Guid]::NewGuid().ToString()
+$session=$pin.Clone();$session.bootId=$boot;$session.agentInstanceId=$agent
+[VirtualHypo.C1.Channel]::ExpectedPeer="$vmId/$svc"
+$lab=Join-Path ([IO.Path]::GetTempPath()) ('vh-e48-adapter-'+[Guid]::NewGuid())
+foreach($case in 'accepted','tools-accepted','tools-mismatch','tools-missing','tools-invalid-scope',
+ 'paused-before-intent','bad-permit','expired-before-intent','post-intent-expired','stale','query-failed',
+ 'WORKER_IDENTITY','SCM_NOT_RUNNING','REGISTRATION','inventory-failed','crash-before-send','lost-response','lost-settlement'){
+ $script:mode=$case;$script:stamp=1000000;$script:idle=$true
+ $root=Join-Path $lab $case
+ [void][IO.Directory]::CreateDirectory((Join-Path $root 'attempts'))
+ $linux=$root;$app=$root;$active=Join-Path $root 'pending.json';$powerPending=Join-Path $root 'power.pending'
+ if($case -eq 'tools-mismatch'){SaveText (Join-Path $app 'tools.json') '{}'}
+ elseif($case -notin 'tools-missing','tools-invalid-scope'){
+  [IO.File]::Copy((Join-Path $PSScriptRoot '..\tools.json'),(Join-Path $app 'tools.json'))
+ }
+ if($case -eq 'paused-before-intent'){
+  [void][IO.Directory]::CreateDirectory((Join-Path $linux 'config'))
+  SaveText (Join-Path $linux 'config/dev.pause') 'fixture canonical pause'
+ }
+ $binding=$session.Clone();$binding.platform='linux';$binding.jobId=[Guid]::NewGuid().ToString()
+ $binding.attemptId=[Guid]::NewGuid().ToString();$binding.requestDigest='a'*64
+ $input=@{binding=$binding;input=@{request=@{profile='linux-python-offline';entrypoint='main.py';platform='linux';
+  network='offline';version=1;files=@('main.py');artifacts=@();timeoutSeconds=5}}}
+ if($case -like 'tools-*'){
+  $r=$input.input.request
+  $r.version=2;$r.profile='linux-tools-offline';$r.language='python';$r.resourceProfile='dev'
+  $r.project=@{count=1;size=50;sha256='b'*64}
+  $input.input.snapshot=@{requestDigest=$binding.requestDigest;uploadId=[Guid]::NewGuid().ToString()}
+  if($case -eq 'tools-invalid-scope'){$r.resourceProfile='build'}
+ }
+ $rid=[Guid]::NewGuid().ToString()
+ $deadline=$stamp+15000
+ if($case -eq 'expired-before-intent'){$deadline=$stamp-1}
+ $q=@{op='run';requestId=$rid;binding=$session;major=3;minor=0;deadlineUtc=$deadline;
+  payload=@{data=[Convert]::ToBase64String($utf.GetBytes(($input|ConvertTo-Json -Depth 12 -Compress)))}}
+ $reply=$q.Clone();$reply.deadlineUtc=$stamp+7800+9500
+ $reply.payload=@{data=[Convert]::ToBase64String($utf.GetBytes('{"status":"ACCEPTED","duplicate":false,"highWater":378}'))}
+ [VirtualHypo.C1.Channel]::Reply=$utf.GetBytes(($reply|ConvertTo-Json -Depth 12 -Compress))
+ [VirtualHypo.C1.Channel]::Calls=0
+ [VirtualHypo.C1.Channel]::Loss=$case -eq 'lost-response'
+ $context=@{prepareUntil=$deadline;rpcBudget=9500;runBinding=$null;crossed=$false;intentWritten=$false;timing=@{}}
+ if($case -eq 'lost-settlement'){$context.prepareUntil=$stamp+2000}
+ $answer=$null;$errorCode=$null
+ try{$answer=AnswerRequest $q $context}catch{$errorCode=$_.Exception.Message}
+ $evidence=Join-Path $root "attempts\$($binding.attemptId)-not-sent.json"
+ $run=Join-Path $root "attempts\$($binding.attemptId)-run.json"
+ switch($case){
+  {$_ -in 'accepted','tools-accepted'} {
+   Assert ($answer.ok -and [VirtualHypo.C1.Channel]::Calls -eq 1 -and $context.crossed) "$case $errorCode"
+   $packet=$utf.GetString([VirtualHypo.C1.Channel]::Packet)|ConvertFrom-Json
+   Assert ($packet.deadlineUtc -eq $reply.deadlineUtc -and $context.timing.ContainsKey('inventoryMs') -and
+    (Test-Path $active) -and !(Test-Path $evidence)) "$case packet"
+  }
+  'lost-response' {
+   Assert (!$answer.ok -and !$answer.notSent -and $context.crossed -and [VirtualHypo.C1.Channel]::Calls -eq 1 -and
+    (Test-Path $active) -and !(Test-Path $evidence)) $case
+  }
+  {$_ -in 'tools-invalid-scope','bad-permit'} {
+   $expected=if($case -eq 'bad-permit'){'DEV_SCOPE'}else{'RUN_SCOPE'}
+   Assert ($errorCode -ceq $expected -and !$answer -and !$context.runBinding -and !$context.crossed -and
+    [VirtualHypo.C1.Channel]::Calls -eq 0 -and !(Test-Path $evidence)) "$case $errorCode"
+  }
+  {$_ -in 'crash-before-send','lost-settlement'} {
+   Assert ($errorCode -eq 'STORAGE_INTERRUPTED' -and !$answer -and !$context.crossed -and
+    [VirtualHypo.C1.Channel]::Calls -eq 0 -and !(Test-Path $evidence)) "$case $errorCode"
+   if($case -eq 'crash-before-send'){Assert (Test-Path $run) 'protected original intent remains'}
+  }
+  default {
+   $expected=@{'expired-before-intent'='HOST_PREP_DEADLINE';'post-intent-expired'='HOST_PREP_DEADLINE';
+     stale='WORKER_STALE';'query-failed'='PEER_QUERY_FAILED';'tools-mismatch'='TOOLS';'tools-missing'='TOOLS';
+     'paused-before-intent'='ADMIN_PAUSED';'inventory-failed'='HOST_INVENTORY';
+     'WORKER_IDENTITY'='WORKER_IDENTITY';'SCM_NOT_RUNNING'='SCM_NOT_RUNNING';'REGISTRATION'='REGISTRATION'}[$case]
+   Assert ($answer.notSent.reason -ceq $expected -and $answer.notSent.requestId -ceq $rid -and
+    !$context.crossed -and [VirtualHypo.C1.Channel]::Calls -eq 0 -and !(Test-Path $active) -and (Test-Path $evidence)) "$case $errorCode"
+   if($case -in 'expired-before-intent','tools-mismatch','tools-missing','paused-before-intent','inventory-failed'){Assert (!(Test-Path $run)) 'no protected run intent'}
+   else{Assert ((Test-Path $run) -and (Test-Path ($evidence.Replace('.json','.pending.json')))) 'original intent preserved'}
+  }
+ }
+ "PASS $case"
+ if($case -in 'tools-mismatch','tools-missing'){
+  foreach($operation in 'inspect','ensure'){
+   $priorTime=NowMs
+   $checked=PowerRequest @{op=$operation;binding=$pin;requestId=$rid;deadlineUtc=$deadline}
+   Assert ($checked.ok -eq $false -and $checked.reason -ceq 'TOOLS' -and $checked.requestId -ceq $rid -and
+    (NowMs) -eq $priorTime) "$operation fails before inventory or a VM operation"
+  }
+  "PASS closed preflight $case"
+ }
+}

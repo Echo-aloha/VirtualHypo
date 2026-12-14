@@ -1,0 +1,253 @@
+#requires -Version 5.1
+#requires -RunAsAdministrator
+[CmdletBinding()]
+param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{32}$')][string]$SessionId,[IO.FileStream]$HeldRuntimeLock,[switch]$CompleteHandoff)
+
+$ErrorActionPreference = 'Stop'
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$timing = [ordered]@{}
+$vmId = [guid]'@@VH_GUID_1@@'
+$application = '@@VH_HOST_ROOT_2@@\VirtualHypoV3-Windows03\Controller'
+$security = '@@VH_HOST_ROOT_3@@\VirtualHypoV3-Windows03\windows\security'
+$root = '@@VH_LOCATION_4@@\@@VH_HOSTNAME_5@@'
+$parent = Join-Path $root 'recovery\windows-base.vhdx'
+$child = Join-Path $root ('session-disks\run-' + $SessionId + '.vhdx')
+$parentHash = '@@VH_HEX_6@@'
+$g1 = Get-Content -LiteralPath (Join-Path $security 'g1.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$node = Join-Path $application 'build\node.exe'
+$jobState = Join-Path $application 'deploy\windows-job-state.mjs'
+
+function Require([bool]$ok,[string]$message) { if (-not $ok) { throw $message } }
+function Read-PlainItem([string]$path) {
+    $item = Get-Item -LiteralPath $path -Force
+    $current = $item
+    while ($null -ne $current) {
+        Require (-not ($current.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Unexpected path redirection.'
+        $current = if ($current -is [IO.FileInfo]) { $current.Directory } else { $current.Parent }
+    }
+    $item
+}
+function File-Sha([string]$path) {
+    # Keep the complete SHA-256 gate. Rebuffer the sequential read on PowerShell 7.
+    $hashAt = $clock.ElapsedMilliseconds
+    $stream=[IO.FileStream]::new($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read,1MB,[IO.FileOptions]::SequentialScan)
+    try { (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
+    finally {
+        $stream.Dispose()
+        $timing.parentSha256Ms = $clock.ElapsedMilliseconds - $hashAt
+    }
+}
+function Read-DiskFileId {
+    $output = & "$env:SystemRoot\System32\fsutil.exe" file queryfileid $child
+    $match = [regex]::Match(($output -join ' '),'(?i)\b0x[0-9a-f]{16,32}\b')
+    Require ($LASTEXITCODE -eq 0 -and $match.Success) 'The disk file ID could not be read.'
+    $match.Value.ToLowerInvariant()
+}
+function Read-Target {
+    $vm = Get-VM -Id $vmId
+    $state = Get-VMSecurity -VM $vm
+    $firmware = Get-VMFirmware -VM $vm
+    Require ($vm.Name -ceq '@@VH_HOSTNAME_7@@' -and $vm.Generation -eq 2 -and
+        $vm.State -in 'Running','Off' -and -not $vm.AutomaticCheckpointsEnabled -and
+        -not @(Get-VMSnapshot -VM $vm).Count -and -not @(Get-VMNetworkAdapter -VM $vm).Count -and
+        $state.TpmEnabled -and -not $state.Shielded -and -not $state.EncryptStateAndVmMigrationTraffic -and
+        $firmware.SecureBoot -eq 'On' -and $firmware.SecureBootTemplateId -eq [guid]'1734c6e8-3154-4dda-ba5f-a874cc483422') 'Unexpected VM security or state.'
+    $vm
+}
+function Certificate-Digest($value) {
+    Require ($null -ne $value) 'The protector certificate is missing.'
+    $cert = if ($value -is [Security.Cryptography.X509Certificates.X509Certificate2]) { $value }
+        elseif ($value.RawData) { [Security.Cryptography.X509Certificates.X509Certificate2]::new([byte[]]$value.RawData) }
+        else { [Security.Cryptography.X509Certificates.X509Certificate2]::new([byte[]]$value) }
+    $hash = [Security.Cryptography.SHA256]::Create()
+    try { [BitConverter]::ToString($hash.ComputeHash($cert.RawData)).Replace('-','') }
+    finally { $hash.Dispose() }
+}
+function Read-Ledger([string]$operation,[string]$identity=$SessionId) {
+    $json = & $node $jobState $operation $identity
+    Require ($LASTEXITCODE -eq 0 -and $json) 'The host authority did not confirm session settlement.'
+    $json | ConvertFrom-Json
+}
+
+$runtime=$null
+$localRelease=Join-Path $PSScriptRoot 'windows-release.json'
+if ((Test-Path -LiteralPath $localRelease) -and
+    (Get-Content -LiteralPath $localRelease -Raw | ConvertFrom-Json).PersistentRuntime -eq $true -and -not $g1.EnvironmentId) {
+    throw 'WINDOWS_RUNTIME_LOCK_REQUIRED'
+}
+if ($g1.EnvironmentId) {
+    Require ($g1.Automatic -eq $true -and $PSVersionTable.PSVersion.Major -ge 7 -and
+        [Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) 'Unexpected runtime release identity.'
+    . (Join-Path $PSScriptRoot 'windows-runtime-state.ps1')
+    $runtimeDirectory=Join-Path $security 'automatic'
+    Assert-WindowsRuntimeLock $HeldRuntimeLock $runtimeDirectory
+    $runtime=Read-WindowsRuntimeState $runtimeDirectory
+    Require ((($runtime.Phase -ceq 'ACTIVE' -and $runtime.SessionId -ceq $SessionId) -or
+        ($CompleteHandoff -and $runtime.Phase -ceq 'REUSABLE')) -and $runtime.VmId -ieq "$vmId" -and
+        $runtime.EnvironmentId -ceq $g1.EnvironmentId -and
+        $runtime.FileId -ceq $g1.ChildFileId -and $runtime.VhdId -ieq $g1.ChildDiskId -and
+        $runtime.ParentSha256 -ceq $parentHash) 'The runtime state does not match release.'
+    $budget=Get-WindowsRuntimeBudget (Read-WindowsRuntimePolicy $runtimeDirectory)
+    Require ($runtime.BudgetPin -ceq $budget.Pin) 'WINDOWS_RUNTIME_BUDGET_VOLUME'
+    $child=Get-WindowsRuntimeDiskPath $budget.Root $runtime
+}
+Require ($g1.G1 -ceq 'PASS' -and $g1.Admission -ceq 'CLOSED' -and $g1.VmId -ieq "$vmId" -and
+    $g1.SessionId -ceq $SessionId -and $g1.Child -ieq $child -and $g1.Parent -ieq $parent -and
+    $g1.ParentSha256 -ceq $parentHash -and $g1.ChildFileId -cmatch '^0x[a-f0-9]{16,32}$' -and
+    $g1.ChildDiskId -and $g1.ProtectedParentAcl) 'A complete protected G1 record for this session is required.'
+$vm = Read-Target
+$drive = @(Get-VMHardDiskDrive -VM $vm)
+$image = Get-VHD -Path $child
+$file = if ($runtime) { Get-WindowsRuntimePlainItem $child $budget } else { Read-PlainItem $child }
+Require ($file -is [IO.FileInfo] -and (Read-DiskFileId) -ceq $g1.ChildFileId -and
+    $image.VhdType -eq 'Differencing' -and $image.ParentPath -ieq $parent -and
+    $image.DiskIdentifier -eq [guid]$g1.ChildDiskId -and $drive.Count -eq 1 -and
+    $drive[0].Path -ieq $child -and $drive[0].ControllerType -eq 'SCSI' -and
+    $drive[0].ControllerNumber -eq 0 -and $drive[0].ControllerLocation -eq 0) 'Unexpected session disk or slot.'
+if ($runtime) {
+    $vmSid=Get-WindowsRuntimeVmSid $vmId
+    Assert-WindowsRuntimeAcl $child 'Child' $vmSid
+    $null=Read-WindowsRuntimeParentSeal $runtimeDirectory $runtime $parent $HeldRuntimeLock $child $budget
+} else {
+    Require ((Read-PlainItem $parent).IsReadOnly -and (Get-Acl -LiteralPath $parent).Sddl -ceq $g1.ProtectedParentAcl) 'Unexpected parent protection.'
+}
+
+$timing.diskIdentityAclMs = $clock.ElapsedMilliseconds
+$controller = Get-Service -Name 'VirtualHypoV3-A2-Windows'
+if ($CompleteHandoff) {
+    Require ($runtime -and $vm.State -eq 'Off' -and $controller.Status -eq 'Stopped') 'WINDOWS_RUNTIME_HANDOFF_PLATFORM'
+    $null=Wait-WindowsRuntimePower $runtimeDirectory $runtime $SessionId 'VERIFY_RELEASE' $child $parent $HeldRuntimeLock
+} else {
+    $authorityAt = $clock.ElapsedMilliseconds
+    $settlement = Read-Ledger 'invalidate'
+    $timing.authorityInvalidationMs = $clock.ElapsedMilliseconds - $authorityAt
+    $controllerAt = $clock.ElapsedMilliseconds
+    if ($controller.Status -eq 'Running') { Stop-Service -Name $controller.Name }
+    Require ((Get-Service -Name $controller.Name).Status -eq 'Stopped') 'The invalidated Windows Controller did not stop.'
+    $timing.controllerStopMs = $clock.ElapsedMilliseconds - $controllerAt
+    $shutdownAt = $clock.ElapsedMilliseconds
+    if ($runtime) {
+        $null=Wait-WindowsRuntimePower $runtimeDirectory $runtime $SessionId 'RELEASE' $child $parent $HeldRuntimeLock
+    } elseif ($vm.State -eq 'Running') { Stop-VM -VM $vm -Confirm:$false }
+    $vm = Read-Target
+    Require ($vm.State -eq 'Off') 'A normal VM shutdown is required.'
+    $timing.shutdownMs = $clock.ElapsedMilliseconds - $shutdownAt
+}
+$detachAt = $clock.ElapsedMilliseconds
+$hgs = Get-HgsClientConfiguration
+$raw = Get-VMKeyProtector -VM $vm
+Require ($hgs.Mode -eq 'Local' -and -not $hgs.IsHostGuarded -and $raw -is [byte[]]) 'Unexpected G3 protector context.'
+$key = ConvertTo-HgsKeyProtector -Bytes $raw
+Require ((Certificate-Digest $key.Owner.SigningCertificate) -ceq $g1.AfterProtector.SigningCertificate -and
+    (Certificate-Digest $key.Owner.EncryptionCertificate) -ceq $g1.AfterProtector.EncryptionCertificate -and
+    -not @($key.Guardians | Where-Object { $null -ne $_ }).Count) 'Protector authorization changed before retirement.'
+$sha = [Security.Cryptography.SHA256]::Create()
+try { $protectorDigest = [BitConverter]::ToString($sha.ComputeHash($raw)).Replace('-','') }
+finally { $sha.Dispose() }
+if ($runtime) {
+    $offDisk=@(Get-VMHardDiskDrive -VM $vm)
+    $offImage=Get-VHD -Path $child
+    Require ($offDisk.Count -eq 1 -and $offDisk[0].Path -ieq $child -and $offDisk[0].ControllerType -eq 'SCSI' -and
+        $offDisk[0].ControllerNumber -eq 0 -and $offDisk[0].ControllerLocation -eq 0 -and
+        -not $offImage.Attached -and $offImage.VhdType -eq 'Differencing' -and $offImage.ParentPath -ieq $parent -and
+        $offImage.DiskIdentifier -eq [guid]$g1.ChildDiskId -and (Read-DiskFileId) -ceq $g1.ChildFileId) 'The retained disk identity changed.'
+    Assert-WindowsRuntimeAcl $child 'Child' $vmSid
+    $parentSeal=Read-WindowsRuntimeParentSeal $runtimeDirectory $runtime $parent $HeldRuntimeLock $child $budget
+    Require ($parentSeal.HashedAtMs -ceq $g1.ParentSealHashedAtMs) 'WINDOWS_RUNTIME_PARENT_IDENTITY'
+    $timing.parentSha256Ms=0
+    Require ((Read-Target).State -eq 'Off' -and (Read-DiskFileId) -ceq $g1.ChildFileId) 'The runtime changed during release.'
+    $g3Path=Join-Path $security 'g3.json'
+    if ($CompleteHandoff) {
+        $receipt=Read-WindowsRuntimeJson $g3Path
+        Require ($receipt.Child -ieq $child -and $receipt.ProtectorSha256 -ceq $protectorDigest -and
+            $receipt.ParentSealHashedAtMs -ceq $parentSeal.HashedAtMs -and $receipt.ParentFullReads -eq 0) 'WINDOWS_RUNTIME_HANDOFF_PROOF'
+    } else {
+        $receipt = [ordered]@{G3='PASS'; VmId="$vmId"; SessionId=$SessionId; RetirementId=[guid]::NewGuid().ToString('D')
+            EnvironmentId=$runtime.EnvironmentId; RuntimeRetained=$true; Power='Off'; Child=$child
+            ChildFileId=$g1.ChildFileId; ChildDiskId=$g1.ChildDiskId; DiskBytes=$file.Length
+            ParentSha256=$parentHash; ParentSealHashedAtMs=$parentSeal.HashedAtMs; ParentFullReads=0
+            ParentVerification='PinnedIdentity'; ProtectorSha256=$protectorDigest
+            CompletedAt=[DateTimeOffset]::UtcNow.ToString('o'); Settlement=$settlement; TimingMs=$timing}
+        Write-WindowsRuntimeJson $g3Path $receipt
+        $retired=Read-Ledger 'retired'
+    }
+    $handoff=Read-Ledger 'runtime-handoff' $runtime.EnvironmentId
+    Require (Test-WindowsRuntimeHandoff $runtime $receipt $handoff) 'WINDOWS_RUNTIME_HANDOFF_PROOF'
+    try {
+        $marker=Join-Path $security 'business.json'
+        if(Test-Path -LiteralPath $marker){Remove-Item -LiteralPath $marker}
+        if($runtime.Phase -ceq 'ACTIVE'){
+            Write-WindowsRuntimeState $runtimeDirectory (Set-WindowsRuntimePhase $runtime 'REUSABLE')
+        }
+    } catch [IO.IOException] {
+        if (($_.Exception.HResult -band 65535) -in 32,33) { throw 'WINDOWS_RUNTIME_HANDOFF_BUSY' }
+        throw
+    }
+    if($CompleteHandoff){$handoff}else{$retired}
+    return
+}
+Remove-VMHardDiskDrive -VMHardDiskDrive $drive[0]
+Require (-not @(Get-VMHardDiskDrive -VM (Read-Target)).Count) 'The session disk is still bound.'
+$parentAcl = Get-Acl -LiteralPath $parent
+if ($parentAcl.Sddl -cne $g1.ProtectedParentAcl) {
+    $vmSid = ([Security.Principal.NTAccount]::new('NT VIRTUAL MACHINE',"$vmId")).Translate([Security.Principal.SecurityIdentifier]).Value
+    $baseReaders = @('S-1-5-18','S-1-5-32-544')
+    $providerReaders = @('S-1-5-83-0','@@VH_CAPABILITY_9001@@')
+    $rules = @($parentAcl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+    $seen = ($rules | ForEach-Object {$_.IdentityReference.Value} | Sort-Object) -join ','
+    Require ($parentAcl.AreAccessRulesProtected -and (Read-PlainItem $parent).IsReadOnly -and
+        -not @($rules | Where-Object {$_.AccessControlType -ne 'Allow' -or [int]$_.FileSystemRights -ne 1179785}).Count -and
+        ($seen -ceq (($baseReaders + $providerReaders | Sort-Object) -join ',') -or
+         $seen -ceq (($baseReaders + $providerReaders + @($vmSid) | Sort-Object) -join ','))) 'Unknown ACL change during disk detachment.'
+    $parentAcl.SetSecurityDescriptorSddlForm($g1.ProtectedParentAcl,[Security.AccessControl.AccessControlSections]::Access)
+    Set-Acl -LiteralPath $parent -AclObject $parentAcl
+}
+
+# Check all registered runtime roots and checkpoint roots. The Windows session
+# directory also contains unregistered, retained diagnostics and pilot disks.
+$scanAt = $clock.ElapsedMilliseconds
+$timing.protectorAndDetachMs = $scanAt - $detachAt
+foreach ($other in Get-VM) {
+    $registrations = @(Get-VMHardDiskDrive -VM $other)
+    foreach ($snapshot in Get-VMSnapshot -VM $other) {
+        $registrations += @(Get-VMHardDiskDrive -VMSnapshot $snapshot)
+    }
+    foreach ($registration in $registrations) {
+        $next = $registration.Path
+        $visited = @{}
+        while ($next) {
+            Require ($next -ine $child -and -not $visited.ContainsKey($next)) 'A registered disk chain points to the session or is cyclic.'
+            $visited[$next] = $true
+            $next = (Get-VHD -Path $next).ParentPath
+        }
+    }
+}
+foreach ($sibling in Get-ChildItem -LiteralPath (Split-Path -Parent $child) -File -Force) {
+    if ($sibling.FullName -ine $child -and $sibling.Extension -in '.vhd','.vhdx','.avhd','.avhdx') {
+        $null = Read-PlainItem $sibling.FullName
+        Require ((Get-VHD -Path $sibling.FullName).ParentPath -ine $child) 'A retained Windows disk depends on this session.'
+    }
+}
+
+$timing.referencesMs = $clock.ElapsedMilliseconds - $scanAt
+$image = Get-VHD -Path $child
+Require (-not $image.Attached -and $image.DiskIdentifier -eq [guid]$g1.ChildDiskId -and
+    $image.ParentPath -ieq $parent -and (Read-DiskFileId) -ceq $g1.ChildFileId -and
+    (Read-PlainItem $parent).IsReadOnly -and (Get-Acl -LiteralPath $parent).Sddl -ceq $g1.ProtectedParentAcl -and
+    (File-Sha $parent) -ceq $parentHash) 'The detached disk or parent protection changed.'
+$exclusive = [IO.File]::Open($child,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::None)
+try { Require ((Read-Target).State -eq 'Off') 'The VM is no longer off.' }
+finally { $exclusive.Dispose() }
+Require ((Read-DiskFileId) -ceq $g1.ChildFileId) 'The session file was replaced.'
+$deleteAt = $clock.ElapsedMilliseconds
+Remove-Item -LiteralPath $child
+Require (-not (Test-Path -LiteralPath $child)) 'The retired disk still exists.'
+$timing.deleteMs = $clock.ElapsedMilliseconds - $deleteAt
+$receipt = [ordered]@{G3='PASS'; VmId="$vmId"; SessionId=$SessionId; RetirementId=[string][guid]::NewGuid()
+    Child=$child; ChildFileId=$g1.ChildFileId; ChildDiskId=$g1.ChildDiskId; DiskBytes=$file.Length
+    ParentSha256=$parentHash; ProtectorSha256=$protectorDigest
+    CompletedAt=[DateTimeOffset]::UtcNow.ToString('o'); Settlement=$settlement; TimingMs=$timing}
+[IO.File]::WriteAllText((Join-Path $security 'g3.json'),($receipt | ConvertTo-Json -Depth 4))
+$retired = Read-Ledger 'retired'
+Remove-Item -LiteralPath (Join-Path $security 'business.json')
+$retired

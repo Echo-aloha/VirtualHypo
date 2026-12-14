@@ -1,0 +1,34 @@
+# Snapshot preparation only. No service calls, no credentials, no execution of payloads.
+param([Parameter(Mandatory)][ValidateSet('guest','node')][string]$Kind)
+$ErrorActionPreference='Stop'
+Set-Location (Split-Path $PSScriptRoot)
+if(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'ordinary only'}
+$key='02d-'+$Kind+'-'+[guid]::NewGuid().ToString('N')
+$dir=Join-Path $pwd "test-output/$key"
+$src=Join-Path $dir 'src'
+if(Test-Path $dir){throw 'occupied'}
+if($Kind -eq 'node'){
+ $language='node'
+ $files=@('test/bootstrap_node.mjs','src/project-store.mjs','src/project-model.mjs','src/project-client.mjs','src/e-profile.mjs','src/request.mjs','src/task-model.mjs')
+}else{
+ $language='python'
+ $files=@('test/bootstrap_guest.py','test/maint_policy_test.py','guest/maint_permit.py','guest/project_store.py','guest/d_model.py')
+}
+foreach($p in $files){
+ if((Get-Item -LiteralPath $p).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'link'}
+ New-Item -ItemType Directory -Path (Split-Path "$src\$p") -Force|Out-Null
+ Copy-Item -LiteralPath $p -Destination "$src\$p"
+}
+if($Kind -eq 'node'){$prior='test-output/dev-@@VH_HEX_1@@/events.log'
+if((Get-FileHash $prior).Hash -cne '@@VH_HEX_2@@'){throw 'prior'}
+$lines=@(gc $prior |? {$_ -cmatch '^\S+ \S+ (ACCEPTED|CLEAN|LAUNCH) [a-z0-9= -]+$'} |% {($_ -split ' ',2)[1]})
+if($lines.Count -ne 31){throw 'rows'}
+$lines|Set-Content "$src\test\observations.txt" -Encoding utf8NoBOM
+$js=((gc deploy/make-window.ps1 -Raw).Replace("`r`n","`n") -split '// BEGIN launch audit')[1].Split('// END launch audit')[0]
+$js=$js.Substring($js.IndexOf('function auditWindow('))
+[IO.File]::WriteAllText("$src\test\launch-window.mjs","import assert from 'node:assert/strict'; export "+$js)
+}
+@{platform='linux';project=$true;language=$language;resourceProfile='dev';entrypoint=$files[0]
+ source=$src;idempotencyKey=$key;timeoutSeconds=45;arguments=@();artifacts=@('summary.json')
+}|ConvertTo-Json -Compress|Set-Content "$dir\job.json" -Encoding utf8NoBOM
+"$dir\job.json"

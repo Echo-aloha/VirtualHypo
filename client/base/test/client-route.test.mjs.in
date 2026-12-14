@@ -1,0 +1,52 @@
+// Offline Node 24 contract, no service or native process is started.
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+import {randomUUID} from 'node:crypto';
+
+const adapters = new Map([
+  ['node:child_process', "export const launches=[]; export function spawn(path,args){launches.push({path,args});throw Object.assign(Error('missing'),{code:'ENOENT'})}"],
+  ['./dev-demand.mjs', 'export const wake=(role,op,readStatus)=>readStatus();'],
+  ['./er-lifecycle.mjs', 'export async function requireRunning(){}'],
+  ['./windows-demand.mjs', 'export async function readWindowsLifecycle(){return null}']
+]);
+const hooks = registerHooks({resolve(name,context,next){
+  return adapters.has(name) ? {url:'data:text/javascript,'+encodeURIComponent(adapters.get(name)),shortCircuit:true}
+    : next(name,context);
+}});
+const previous=process.env.VH3_SCOPE;
+try {
+  const {launches}=await import('node:child_process');
+  const {call,runningLinuxStatus,submit}=await import('../src/access.mjs');
+  const expected={
+    linux:'@@VH_HOST_ROOT_1@@\\@@VH_NAMESPACE_2@@\\Controller\\build\\VhController-R1.exe',
+    windows:'@@VH_HOST_ROOT_3@@\\VirtualHypoV3-Windows03\\Controller\\build\\VhController-R1.exe'
+  };
+  for (const [scope,role] of [['linux-dev','linux'],['linux-dev','windows'],['windows-dev','windows'],['a2','linux'],['a2','windows'],['e1','windows']]) {
+    process.env.VH3_SCOPE=scope;
+    await assert.rejects(call(role,'nodeStatus'),{code:'NATIVE_CLIENT_UNAVAILABLE'});
+    assert.equal(launches.length,1); // a missing dedicated image must never trigger fallback
+    const {path,args}=launches.pop();
+    assert.equal(path,expected[role]);
+    assert.deepEqual(args.slice(0,3),['client','a2',role]);
+    assert.match(args[3],/^[a-f0-9-]{36}$/);
+  }
+  process.env.VH3_SCOPE='linux-dev';
+  await assert.rejects(runningLinuxStatus(),{code:'NATIVE_CLIENT_UNAVAILABLE'});
+  assert.equal(launches.pop().path,expected.linux);
+  for(const op of ['getResult','project','cancel','submit'])
+    await assert.rejects(call('windows',op),{code:'WINDOWS_GUEST_UNAVAILABLE'});
+  assert.throws(()=>submit({platform:'windows'}),{code:'UNSUPPORTED_PLATFORM_OR_ENTRY'});
+  process.env.VH3_SCOPE='windows-dev';
+  await assert.rejects(call('linux','nodeStatus'),{code:'WINDOWS_ADMISSION_CLOSED'});
+  assert.throws(()=>submit({platform:'linux'}),{code:'WINDOWS_ADMISSION_CLOSED'});
+  await assert.rejects(call('other','nodeStatus'),/INVALID_PLATFORM/);
+  assert.equal(launches.length,0);
+  process.env.VH3_SCOPE=randomUUID();
+  await assert.rejects(call('linux','nodeStatus'),{code:'NATIVE_CLIENT_UNAVAILABLE'});
+  assert.equal(launches.pop().args[1],process.env.VH3_SCOPE);
+  console.log('PASS role paths, no fallback, scope denials, maintenance and isolated fixture');
+} finally {
+  hooks.deregister();
+  if(previous===undefined)delete process.env.VH3_SCOPE;
+  else process.env.VH3_SCOPE=previous;
+}

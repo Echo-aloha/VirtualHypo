@@ -1,0 +1,428 @@
+import assert from 'node:assert/strict';
+import {createHash,generateKeyPairSync,randomUUID as id,sign} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
+import {mkdirSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import test from 'node:test';
+import {initialize} from '../deploy/initialize.mjs';
+import {Authority,files} from '../src/service-storage.mjs';
+import {TaskStore} from '../src/task-store.mjs';
+import {ProjectStore,provision} from '../src/project-store.mjs';
+import {target,storeId,deploymentId} from '../src/e-profile.mjs';
+import {uploadProject} from '../src/project-client.mjs';
+import {packet,unframe} from '../src/project-model.mjs';
+import {observation,peer} from './b1-fixture.mjs';
+import {canonical,digest} from '../src/task-model.mjs';
+import {RecoveryJournal,commitRecovery,recoveryReservation,verifyRecoveryAnchor,verifyRecoveryReady,withRecoveryWriter}
+  from '../src/linux-recovery.mjs';
+import {linuxTransport} from '../src/e-transport.mjs';
+
+async function fixture(artifacts=[]){
+  const root=mkdtempSync(path.join(os.tmpdir(),'vh-p0e-nosend-')),src=path.join(root,'project');
+  for(const p of [path.join(root,'linux','state'),path.join(root,'linux','config'),src])mkdirSync(p,{recursive:true});
+  writeFileSync(path.join(src,'main.py'),'# static input, never executed\n');
+  initialize(root,'linux',{controllerEpoch:47,deployment:target,storeId,highWater:377});
+  const {config,anchor}=files(root,'linux'),cfg=JSON.parse(readFileSync(config));
+  const sid='S-1-5-21-11-22-33-1001',key='verified-no-send';
+  const spool=path.join(root,'linux','state','project-v2.sqlite');
+  provision(spool);
+  function open(authorize){
+    const journal=new Authority(cfg,anchor);
+    const store=new TaskStore({...cfg,root,owner:journal.owner,checkpoint:journal.checkpoint,journal},x=>x,authorize);
+    const projects=new ProjectStore(spool,store,sid);
+    return {journal,store,projects,close(){projects.close();store.close();journal.close();}};
+  }
+  const current=open(),{store,journal,projects}=current;
+  assert.equal(store.takeover(true),'RECHECK');
+  const guest=peer(),writer={...journal.owner,...guest};
+  projects.bindBoot(guest.bootId);
+  const job=await uploadProject({platform:'linux',project:true,source:src,entrypoint:'main.py',
+    artifacts,idempotencyKey:key},data=>projects.local(data,true));
+  store.observeLinux(observation);
+  const claim=store.claim();store.prepare(claim);
+  const input=store.readInput(claim),project=input.request.project;
+  let transferred=0;
+  await projects.upload(job.jobId,input,writer,async action=>{
+    if(action.action==='put')transferred+=unframe(action.block,project.size).length;
+    return {status:'TRANSFER',meta:{offset:transferred,sealed:action.action==='seal',sha256:project.sha256}};
+  },()=>true);
+  const {token,binding}=store.intent(claim,guest);
+  const receipt={kind:'ADAPTER_RUN_NOT_SENT',requestId:id(),binding,reason:'HOST_PREP_DEADLINE',recordedAt:Date.now()};
+  const off=s=>s.observeLinux({...observation,power:'OFF',agentHealth:'UNKNOWN'});
+  return {current,open,sid,key,job,token,receipt,off,root,cfg,anchor,spool};
+}
+
+test('successor reclaims only a vacant same-session attempt and keeps the unknown verdict',async()=>{
+  const f=await fixture(),a=f.current,b=f.receipt.binding;
+  a.store.uncertain(f.token);a.store.exhaust(f.token);
+  const original=a.store.get(f.sid,f.job.jobId).job;
+  assert.throws(()=>a.store.recoverVacant(f.token,{},{}),/HOLD_ATTEMPT/);
+  a.close();
+  const x=f.open();
+  try{
+    assert.equal(x.store.takeover(true),'MAINTENANCE_REQUIRED');
+    const currentSession={...x.journal.owner,vmId:b.vmId,nodeId:b.nodeId,bootId:b.bootId,agentInstanceId:b.agentInstanceId};
+    const common={storeId,highWater:377,currentSession};
+    const absent={...common,requestId:id(),targetBinding:b,status:'ABSENT'};
+    const health={...common,requestId:id(),status:'ONLINE',writerConfirmed:true,zero:true,active:null,
+      workEmpty:true,fenced:false,network:{offline:true}};
+    for(const bad of [{active:id()},{zero:false},{workEmpty:false},{fenced:true},{writerConfirmed:false},
+      {network:{offline:false}},{highWater:378},{currentSession:{...currentSession,bootId:id()}},
+      {currentSession:{...currentSession,...f.token}}]){
+      assert.throws(()=>x.store.recoverVacant(f.token,absent,{...health,...bad}),/HOLD_SESSION/);
+    }
+    for(const bad of [{status:'UNKNOWN'},{status:'FINISHED'},{targetBinding:{...b,attemptId:id()}},{storeId:id()}]){
+      assert.throws(()=>x.store.recoverVacant(f.token,{...absent,...bad},health),/HOLD_SESSION/);
+    }
+    assert.equal(x.store.inspect().slot.attemptId,b.attemptId);
+    x.store.recoverVacant(f.token,absent,health);
+    assert.equal(x.store.inspect().slot,null);
+    assert.deepEqual(x.store.get(f.sid,f.job.jobId).job,original);
+    assert.equal(x.store.lookup(f.sid,f.key),f.job.jobId);
+    assert.equal(JSON.parse(x.projects.row(f.job.uploadId).meta).archivedAssociation.kind,'SESSION_RECOVERED');
+    assert.throws(()=>x.store.recoverVacant(f.token,absent,health),/STALE_CLAIM/);
+  }finally{x.close();}
+});
+
+test('a fenced cleanup intent retains its verdict, output and key without making a receipt',async()=>{
+  const f=await fixture(['checked.txt']),a=f.current,b=f.receipt.binding;
+  const bytes=Buffer.from('output from the original attempt');
+  const file={external:true,path:'checked.txt',size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')};
+  const empty={text:'',totalBytes:0,truncated:false};
+  const result={targetBinding:b,execution:'SUCCEEDED',exitCode:0,reason:'EXIT',stdout:empty,stderr:empty,files:[file]};
+  a.store.running(f.token);
+  await a.projects.receive(b,result.files,async()=>({status:'TRANSFER',meta:{sha256:file.sha256,block:packet(0,bytes)}}));
+  a.store.result(f.token,result);
+  a.store.cleanupIntent(f.token);
+  a.store.uncertain(f.token);
+  a.store.exhaust(f.token);
+  const original=a.store.get(f.sid,f.job.jobId);
+  assert.equal(original.job.verdict,'INDETERMINATE');
+  assert.equal(original.job.cleanup,'UNKNOWN');
+  a.close();
+  const x=f.open();
+  try{
+    assert.equal(x.store.takeover(true),'MAINTENANCE_REQUIRED');
+    const fresh={...x.journal.owner,vmId:b.vmId,nodeId:b.nodeId,bootId:id(),agentInstanceId:id()};
+    function recover(session,status='ABSENT',zero=true){
+      const base={currentSession:session,storeId,highWater:377};
+      x.store.recoverVacant(f.token,{...base,requestId:id(),targetBinding:b,status},
+        {...base,requestId:id(),status:'ONLINE',writerConfirmed:true,zero,active:null,
+          workEmpty:true,fenced:false,network:{offline:true},selftest:{storage:{sessionBoot:session.bootId}}});
+    }
+    assert.throws(()=>recover({...fresh,bootId:b.bootId}),/HOLD_CLEANUP/);
+    assert.throws(()=>recover({...fresh,agentInstanceId:b.agentInstanceId}),/HOLD_CLEANUP/);
+    assert.throws(()=>recover(fresh,'FINISHED'),/HOLD_SESSION/);
+    assert.throws(()=>recover(fresh,'ABSENT',false),/HOLD_SESSION/);
+    const outputId=digest([b,file]);
+    x.projects.run('UPDATE parts SET body=? WHERE id=?',Buffer.alloc(bytes.length),outputId);
+    assert.throws(()=>recover(fresh),/HOLD_OUTPUT/);
+    assert.equal(x.store.inspect().slot.attemptId,b.attemptId);
+    x.projects.run('UPDATE parts SET body=? WHERE id=?',bytes,outputId);
+    recover(fresh);
+    const after=x.store.get(f.sid,f.job.jobId);
+    assert.deepEqual(after.job,original.job);
+    assert.deepEqual(after.result,original.result);
+    assert.equal(after.receipt,null);
+    assert.equal(after.delivery,null);
+    assert.equal(x.store.inspect().slot,null);
+    assert.equal(x.projects.pendingSession(),false);
+    assert.equal(x.store.lookup(f.sid,f.key),f.job.jobId);
+    assert.deepEqual(x.projects.bytes(outputId,0,bytes.length),bytes);
+    assert.throws(()=>recover(fresh),/STALE_CLAIM/);
+  }finally{x.close();}
+});
+
+test('acknowledged UNKNOWN stays closed until a different authenticated boot and agent fence it',async()=>{
+  const f=await fixture(),a=f.current,b=f.receipt.binding;
+  a.store.running(f.token);a.store.uncertain(f.token);a.store.exhaust(f.token);
+  const original=a.store.get(f.sid,f.job.jobId).job;
+  a.close();
+  const x=f.open();
+  try{
+    assert.equal(x.store.takeover(true),'MAINTENANCE_REQUIRED');
+    const fresh={...x.journal.owner,vmId:b.vmId,nodeId:b.nodeId,bootId:id(),agentInstanceId:id()};
+    function recover(session,boot=session.bootId){
+      const base={currentSession:session,storeId,highWater:377};
+      x.store.recoverVacant(f.token,{...base,requestId:id(),targetBinding:b,status:'ABSENT'},
+        {...base,requestId:id(),status:'ONLINE',writerConfirmed:true,zero:true,active:null,
+          workEmpty:true,fenced:false,network:{offline:true},selftest:{storage:{sessionBoot:boot}}});
+    }
+    for(const stale of [{bootId:b.bootId},{agentInstanceId:b.agentInstanceId},
+      {bootId:b.bootId,agentInstanceId:b.agentInstanceId},{vmId:id()},{controllerEpoch:b.controllerEpoch}]){
+      assert.throws(()=>recover({...fresh,...stale}),/HOLD_(ATTEMPT|SESSION)/);
+    }
+    assert.throws(()=>recover(fresh,b.bootId),/HOLD_SESSION/);
+    assert.equal(x.store.inspect().slot.attemptId,b.attemptId);
+    recover(fresh);
+    assert.equal(x.store.inspect().slot,null);
+    assert.equal(x.projects.pendingSession(),false);
+    assert.deepEqual(x.store.get(f.sid,f.job.jobId).job,original);
+    assert.equal(x.store.lookup(f.sid,f.key),f.job.jobId);
+    assert.throws(()=>recover(fresh),/STALE_CLAIM/);
+  }finally{x.close();}
+});
+
+test('no-send job and original transfer survive cross-store shutdown, restart and idempotent replay',async()=>{
+  const f=await fixture(),a=f.current;
+  let saved;
+  try{
+    a.store.notSent(f.token,f.receipt);
+    saved=a.store.get(f.sid,f.job.jobId).job;
+    assert.equal(a.store.inspect().slot,null);
+  }finally{a.close();}
+  const b=f.open();
+  try{
+    assert.equal(b.store.takeover(true),'RECHECK');
+    f.off(b.store);
+    const before=b.projects.one('SELECT body FROM intents WHERE id=?',f.job.uploadId).body;
+    assert.equal(b.projects.endSession('OFF').archived,1);
+    assert.deepEqual(b.store.get(f.sid,f.job.jobId).job,saved);
+    assert.equal(b.store.lookup(f.sid,f.key),f.job.jobId);
+    assert.equal(b.projects.one('SELECT body FROM intents WHERE id=?',f.job.uploadId).body,before);
+    assert.ok(b.projects.one('SELECT 1 FROM parts WHERE id=?',f.job.uploadId));
+    const row=b.projects.row(f.job.uploadId),meta=JSON.parse(row.meta);
+    assert.equal(meta.session,undefined);
+    assert.equal(meta.archivedAssociation.attemptId,saved.attemptId);
+    assert.equal(meta.archivedAssociation.kind,'RUN_NOT_SENT');
+    assert.equal(b.projects.endSession('OFF').uploads,0);
+  }finally{b.close();}
+});
+
+test('no-send archival rejects an input bound to another transfer writer and preserves the original row',async()=>{
+  const f=await fixture(),{store,projects}=f.current;
+  try{
+    store.notSent(f.token,f.receipt);
+    const row=projects.one('SELECT body FROM intents WHERE id=?',f.job.uploadId);
+    const i=JSON.parse(row.body);i.writer.controllerInstanceId=id();
+    projects.run('UPDATE intents SET body=? WHERE id=?',JSON.stringify(i),f.job.uploadId);
+    const before=projects.row(f.job.uploadId).meta;
+    f.off(store);
+    assert.throws(()=>projects.endSession('OFF'),/ARCHIVE_TRANSFER/);
+    assert.equal(projects.row(f.job.uploadId).meta,before);
+  }finally{f.current.close();}
+});
+
+test('unknown executions and an active input cannot use no-send archival',async()=>{
+  const f=await fixture(),{store,projects}=f.current;
+  try{
+    assert.throws(()=>store.notSent(f.token,{...f.receipt,binding:{...f.receipt.binding,attemptId:id()}}),/NOT_SENT_EVIDENCE/);
+    store.uncertain(f.token);store.exhaust(f.token);f.off(store);
+    assert.equal(store.hasNoSendSettlement(f.sid,f.job.jobId,f.receipt.binding.bootId),false);
+    assert.throws(()=>projects.endSession('OFF'),/SESSION_BUSY/);
+    assert.equal(store.inspect().slot.attemptId,f.token.attemptId);
+  }finally{f.current.close();}
+});
+
+test('protected TOOLS retirement archives the exact input without rewriting the historical verdict',async()=>{
+  const f=await fixture(),a=f.current;
+  const binding=f.receipt.binding;
+  const row=a.projects.row(f.job.uploadId),meta=JSON.parse(row.meta);
+  const transfer={uploadId:row.id,session:meta.session,boot:meta.boot,metadataDigest:digest(meta),
+    intentDigest:digest(JSON.parse(a.projects.one('SELECT body FROM intents WHERE id=?',row.id).body))};
+  a.store.uncertain(f.token);
+  a.store.exhaust(f.token);
+  const original=a.store.get(f.sid,f.job.jobId).job;
+  a.close();
+  const data=new DatabaseSync(path.join(f.root,'linux','state','jobs.sqlite'),{readOnly:true});
+  const immutable=digest(data.prepare('SELECT * FROM jobs JOIN verdicts USING(jobId) ORDER BY jobs.seq').all());
+  data.close();
+  const expected=digest('fixture protected artifact');
+  const admin='S-1-5-21-111-222-333-1001';
+  let permit;
+  const b=f.open((context,op)=>context===admin&&op==='AR_NO_START'?permit:false);
+  try{
+    assert.equal(b.store.takeover(true),'MAINTENANCE_REQUIRED');
+    const operationId=id(),dbId=f.cfg.dbId,writer=b.journal.owner,requestId=id();
+    const proof={kind:'AR_NO_START',mode:'ADAPTER_TOOLS_PRE_INTENT',operationId,dbId,claim:f.token.workerClaimId,
+      bindingDigest:digest(binding),oldBoot:binding.bootId,newBoot:id(),writerEpoch:writer.controllerEpoch,originalRequest:requestId,
+      storeId,high:377,priorHigh:377,chainVerified:true,runIntents:1,auditRows:0,launchWitness:false,launchGateVerified:true,
+      starts:0,workEmpty:true,zero:true,fenceIntact:true,historicalAbsent:2,hostResults:0,cleanupIntents:0,
+      immutable,hostCapture:expected,guestCapture:expected,dbHash:expected,offlineCapture:expected,originalCapture:expected,witnessDigest:expected,
+      adapterRefusal:{reason:'TOOLS',requestId,attemptId:binding.attemptId,jobId:binding.jobId,bindingDigest:digest(binding),
+        adapterIntentAbsent:true,boundary:'BEFORE_ADAPTER_INTENT',release:expected,adapterSha256:expected,
+        controllerLogSha256:expected,adapterLogSha256:expected},transfer};
+    const authorize=(evidence)=>({action:'AR_NO_START',operationId,dbId,expires:Date.now()+60000,writer,jobId:binding.jobId,
+      attemptId:binding.attemptId,bootId:binding.bootId,bindingDigest:digest(binding),proof:evidence,
+      proofDigest:digest(evidence),approvedDigest:digest(evidence)});
+    for(const denied of [{...proof,pendingHash:expected},{...proof,adapterRefusal:{...proof.adapterRefusal,requestId:id()}},
+      {...proof,transfer:{...transfer,intentDigest:expected}}]){
+      permit=authorize(denied);
+      assert.throws(()=>b.store.retireUnstarted(admin));
+      assert.equal(b.store.inspect().slot.attemptId,binding.attemptId);
+      assert.equal(b.projects.row(row.id).meta,row.meta);
+    }
+    permit=authorize(proof);
+    assert.equal(b.store.retireUnstarted(admin).cleanup,'PENDING');
+    assert.equal(b.store.inspect().slot,null);
+    assert.equal(b.store.inspect().node.eligibility,'CLOSED');
+    assert.deepEqual(b.store.get(f.sid,binding.jobId).job,original);
+    assert.equal(b.store.lookup(f.sid,f.key),binding.jobId);
+    const archived=JSON.parse(b.projects.row(row.id).meta);
+    assert.equal(archived.session,undefined);
+    assert.equal(archived.archivedAssociation.intentDigest,transfer.intentDigest);
+    assert.equal(archived.archivedAssociation.kind,'AR_NO_START');
+    assert.throws(()=>b.store.retireUnstarted(admin));
+  }finally{b.close();}
+});
+
+function recoverySetup(f){
+  const {store,projects,journal}=f.current;
+  store.uncertain(f.token);store.exhaust(f.token);
+  const history=store.get(f.sid,f.job.jobId).job;
+  const expected=store.inspect().checkpoint, b=f.receipt.binding;
+  const intent=JSON.parse(projects.one('SELECT body FROM intents WHERE id=?',f.job.uploadId).body);
+  const metadata=JSON.parse(projects.row(f.job.uploadId).meta);
+  const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+  const pub=publicKey.export({format:'der',type:'spki'});
+  const pack=body=>({body,publicKey:pub.toString('base64'),
+    signature:sign(null,Buffer.from(canonical(body)),privateKey).toString('base64')});
+  const old=journal.owner,method=id();
+  const anchorBody={vmId:target.vmId,dbId:f.cfg.dbId,storeId,writer:old,boot:b.bootId,high:377,chain:digest('trusted chain'),
+    policy:digest('permit'),files:Object.fromEntries(['session.head','writer.json','store.id','decisions.sqlite',
+      'shadow','gshadow','binding.json','dev-permit.json','tools.json','task-admission.json',
+      'spent-'+id(),'task-revoked-'+id()].map(x=>[x,digest(x)]))};
+  const plan={operationId:method,operatorSid:f.sid,vmId:target.vmId,dbId:f.cfg.dbId,storeId,expected,
+    expires:Date.now()+240000,oldFile:'@@VH_TRACE_1@@',oldDisk:digest('old child'),baseline:digest('parent'),
+    policy:anchorBody.policy,security:{keyPin:createHash('sha256').update(pub).digest('hex'),anchorDigest:digest(anchorBody),
+      oldWriter:old,high:377,chain:anchorBody.chain,taskKey:digest('old task key'),maintenanceKey:digest('old maint key')},
+    proof:{jobId:f.job.jobId,attemptId:b.attemptId,claim:f.token.workerClaimId,bindingDigest:digest(b),oldBoot:b.bootId,
+      pendingHash:digest('pending bytes'),transfer:{uploadId:f.job.uploadId,sid:f.sid,session:metadata.session,boot:b.bootId,
+        intentDigest:digest(intent),metadataDigest:digest(metadata)}}};
+  f.current.close();
+  const approval=digest(plan),envelope=pack(anchorBody),file=path.join(f.root,'stages.sqlite');
+  const open=()=>new RecoveryJournal(file,plan,approval,envelope);
+  const fence={vmId:plan.vmId,off:true,workers:0,controller:'DISABLED',adapter:'DISABLED',powerPending:false,exclusive:true,admission:false};
+  const isolated={file:plan.oldFile,disk:plan.oldDisk,parent:plan.baseline,references:0,detached:true,retained:true};
+  const bound={vmId:plan.vmId,file:'@@VH_TRACE_2@@',parent:plan.baseline,depth:1,acl:true,slot:'SCSI0:0',
+    image:digest('measured child'),pair:digest('running pin'),binding:digest('measured binding'),high:377,
+    chain:anchorBody.chain,floorEpoch:old.controllerEpoch+1,taskKey:digest('fresh task key'),maintenanceKey:digest('fresh maint key')};
+  return {plan,approval,envelope,file,open,fence,isolated,bound,history,pack};
+}
+
+test('Path B rejects live writers, references, nonmatching chain, writer, key and competing recovery',async()=>{
+  const f=await fixture(),x=recoverySetup(f);
+  assert.deepEqual(RecoveryJournal.observe(x.file,x.plan,x.approval,x.envelope),{});
+  const j=x.open();
+  try{
+    assert.throws(()=>j.record('FENCED',{...x.fence,workers:1}),/RECOVERY_FENCE/);
+    j.record('FENCED',x.fence);
+    assert.throws(()=>j.record('OLD_ISOLATED',{...x.isolated,detached:false}),/RECOVERY_OLD_DISK/);
+    assert.throws(()=>j.record('OLD_ISOLATED',{...x.isolated,references:1}),/RECOVERY_OLD_DISK/);
+    j.record('OLD_ISOLATED',x.isolated);
+    for(const bad of [{high:376},{chain:digest(1)},{floorEpoch:48},{taskKey:x.plan.security.taskKey},{depth:2}]){
+      assert.throws(()=>j.record('TARGET_BOUND',{...x.bound,...bad}),/RECOVERY_TARGET/);
+    }
+    j.record('TARGET_BOUND',x.bound);
+    assert.throws(()=>j.record('TARGET_BOUND',{...x.bound,file:x.plan.oldFile}),/RECOVERY_CONFLICT/);
+    assert.deepEqual(j.record('TARGET_BOUND',x.bound),x.bound);
+    const other={...x.plan,operationId:id()};
+    assert.throws(()=>new RecoveryJournal(x.file,other,digest(other),x.envelope),/RECOVERY_CONFLICT/);
+    const corrupted={...x.envelope,body:{...x.envelope.body,chain:digest(2)}};
+    assert.throws(()=>verifyRecoveryAnchor(x.plan,corrupted),/RECOVERY_ANCHOR/);
+    const {['decisions.sqlite']:missing,...incomplete}=x.envelope.body.files;
+    const incompleteBody={...x.envelope.body,files:incomplete};
+    assert.throws(()=>verifyRecoveryAnchor({...x.plan,security:{...x.plan.security,anchorDigest:digest(incompleteBody)}},
+      x.pack(incompleteBody)),/RECOVERY_SECURITY/);
+  }finally{j.close();}
+});
+
+test('Path B resumes the same Authority writer after committed DR_RESET, archives once and preserves old inputs',async()=>{
+  const f=await fixture(),x=recoverySetup(f),state=x.open();
+  state.record('FENCED',x.fence);state.record('OLD_ISOLATED',x.isolated);state.record('TARGET_BOUND',x.bound);
+  let writer;
+  const run=fn=>withRecoveryWriter(f.cfg,f.anchor,f.root,x.plan,x.approval,fn);
+  try{
+    // Crash before takeover, after the Authority reservation is durable.
+    assert.throws(()=>run(({journal})=>{writer=journal.owner;throw Error('before takeover');}),/before takeover/);
+    assert.throws(()=>new Authority(f.cfg,f.anchor),/RECOVERY_RESERVED/);
+    assert.equal(recoveryReservation(f.anchor,x.plan.operationId).epoch,writer.controllerEpoch);
+    assert.throws(()=>run(ctx=>{
+      assert.deepEqual(ctx.journal.owner,writer);
+      const ordinary=ctx.journal.publish.bind(ctx.journal);let publications=0;
+      ctx.journal.publish=next=>++publications===2?(()=>{throw Error('after jobs commit');})():ordinary(next);
+      commitRecovery(state,ctx);
+    }));
+    assert.equal(state.read('RETIRED'),null);
+    run(ctx=>{
+      assert.deepEqual(ctx.journal.owner,writer);
+      const {permit,facts}=commitRecovery(state,ctx);
+      assert.equal(facts.epoch,writer.controllerEpoch);
+      assert.equal(ctx.store.inspect().slot,null);
+      const before=ctx.store.get(permit,f.job.jobId);
+      assert.deepEqual(before.job,x.history);
+      assert.equal(before.receipt,null);
+      ctx.store.archiveResetInput(permit,f.spool);
+    });
+    run(ctx=>{
+      const {permit}=commitRecovery(state,ctx);
+      const head=ctx.store.inspect().checkpoint;
+      ctx.store.archiveResetInput(permit,f.spool);
+      assert.deepEqual(ctx.store.inspect().checkpoint,head);
+      const rows=new ProjectStore(f.spool,ctx.store,f.sid);
+      try{
+        assert.ok(rows.one('SELECT body FROM intents WHERE id=?',f.job.uploadId));
+        assert.ok(rows.one('SELECT body FROM parts WHERE id=?',f.job.uploadId));
+        const meta=JSON.parse(rows.row(f.job.uploadId).meta);
+        assert.equal(meta.session,undefined);
+        assert.equal(meta.archivedAssociation.kind,'DR_RESET');
+        assert.equal(ctx.store.lookup(permit,f.key),f.job.jobId);
+      }finally{rows.close();}
+      const archived={pendingHash:x.plan.proof.pendingHash,transferDigest:x.plan.proof.transfer.intentDigest,
+        file:x.bound.file,pair:x.bound.pair,taskKey:x.bound.taskKey,maintenanceKey:x.bound.maintenanceKey};
+      state.record('ARCHIVED',archived);
+      ctx.journal.releaseRecovery(x.plan.operationId,x.approval);
+      const boot=id();
+      const ready={vmId:x.plan.vmId,file:x.bound.file,pair:x.bound.pair,storeId,boot,challenge:boot,agentInstanceId:id(),
+        writer:id(),epoch:writer.controllerEpoch+1,high:x.bound.high,chain:x.bound.chain,taskKey:x.bound.taskKey,
+        maintenanceKey:x.bound.maintenanceKey,oldCredentialRejected:true,oldWriterRejected:true,spentRejected:true,
+        revokedRejected:true,expiredRejected:true,r1Authenticated:true,adapterAuthenticated:true,guestAuthenticated:true,
+        admission:false,dispatchable:false};
+      for(const bad of [{oldCredentialRejected:false},{spentRejected:false},{revokedRejected:false},{expiredRejected:false},
+        {boot:x.plan.proof.oldBoot},{epoch:writer.controllerEpoch},{admission:true}]){
+        assert.throws(()=>state.record('READY_CLOSED',{...ready,...bad}),/RECOVERY_READY/);
+      }
+      const signed=x.pack({operationId:x.plan.operationId,approval:x.approval,archivedDigest:digest(archived),
+        observedAt:Date.now(),facts:ready});
+      state.record('READY_CLOSED',verifyRecoveryReady(x.plan,x.approval,archived,signed));
+    });
+    assert.throws(()=>run(()=>{}),/RECOVERY_CONFLICT/);
+    const next=new Authority(f.cfg,f.anchor);
+    try{assert.equal(next.owner.controllerEpoch,writer.controllerEpoch+1);}finally{next.close();}
+  }finally{state.close();}
+});
+
+test('closed recovery boot uses inspect and authenticates the Guest without authorizing run',async()=>{
+  const pin={nodeId:target.nodeId,vmId:target.vmId,controllerEpoch:50,controllerInstanceId:id(),deploymentId,
+    serviceId:'0000c301-facb-11e6-bd58-64006a7986d3',configGeneration:2};
+  const session={...pin,bootId:id(),agentInstanceId:id()},ops=[],audits=[];
+  const body={status:'ONLINE',storeId,highWater:377,writerConfirmed:true,active:null,fenced:false,zero:true,
+    workEmpty:true,cgroupV2:true,runner:38102,freeBytes:1,selftest:{oldAgentMasked:true,c1Disabled:true,sudoCheck:'EXPLICIT_DENIAL'},
+    uid:38101,gid:38101,pid:2,network:{offline:true,loopback:true,nonLoopback:0,externalRoutes:0},python:'3',
+    machineDigest:'@@VH_HEX_3@@',
+    port:49921,dispatchable:false,operations:[]};
+  body.selftest.storage={sessionBoot:session.bootId,sessionRows:0};
+  const bound=[];
+  const projects={boot:id(),bindBoot:boot=>bound.push(boot)};
+  const rpc=linuxTransport({pin,prior:{controllerEpoch:49},development:{splitDeadlines:true,projects},
+    journal:{update(){}},audit:x=>audits.push(x),exchange:async q=>{
+      ops.push(q.op);
+      if(q.op==='inspect')return {ok:true,requestId:q.requestId,power:'RUNNING',offline:true,capacity:true,exclusive:true};
+      const {rpcBudgetMs,...wire}=q;
+      const rpcDeadlineUtc=Date.now()+rpcBudgetMs;
+      return {ok:true,requestId:q.requestId,rpcDeadlineUtc,sent:100,stage:'verify',peer:pin.vmId+'/'+pin.serviceId,
+        reply:{...wire,binding:session,deadlineUtc:rpcDeadlineUtc,payload:{data:Buffer.from(canonical(body)).toString('base64')}}};
+    }});
+  const vacancy=await rpc.probeVacancy();
+  assert.equal(vacancy.identity.bootId,session.bootId);
+  assert.deepEqual(bound,[]);
+  await assert.rejects(rpc('run',{binding:session}),/STALE_GRANT/);
+  assert.deepEqual(ops.splice(0),['inspect','hello','health']);
+  const result=await rpc.probeRunning();
+  assert.deepEqual(bound,[session.bootId]);
+  assert.equal(result.identity.bootId,session.bootId);
+  assert.equal(audits.find(x=>x.event==='BOUND').session.bootId,session.bootId);
+  await assert.rejects(rpc('run',{binding:session}),/STALE_GRANT/);
+  assert.deepEqual(ops,['inspect','hello','health']);
+});

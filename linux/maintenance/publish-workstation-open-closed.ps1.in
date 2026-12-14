@@ -1,0 +1,113 @@
+#requires -Version 7.5
+#requires -RunAsAdministrator
+param([Parameter(Mandatory)][string]$MaintenanceProof)
+$ErrorActionPreference='Stop'
+$work='@@VH_ARCHIVE_1@@'
+$fresh='@@VH_HOST_ROOT_2@@\@@VH_NAMESPACE_3@@'
+$newProgram='@@VH_HOST_ROOT_4@@\@@VH_NAMESPACE_5@@\Controller'
+$targetVm=[guid]'@@VH_GUID_6@@'
+$secure="$fresh\admin"
+$config="$fresh\linux\config"
+$pauseDoc="$config\dev.pause"
+$gateDoc="$config\dev.open.json"
+$closedInfo="$secure\dev-a1"
+$manifestPath="$closedInfo\active.sha256"
+$commonPath='@@VH_HOST_ROOT_7@@\@@VH_NAMESPACE_8@@\Adapter\dev-common.ps1'
+$expectedActive='@@VH_HEX_9@@'
+if(!([IO.File]::ReadAllLines($manifestPath) -ccontains ((Get-FileHash -LiteralPath $commonPath).Hash+'  Adapter/dev-common.ps1')) -or
+  (Get-FileHash -LiteralPath $manifestPath).Hash -cne $expectedActive){throw 'OPEN_RUNTIME_PIN'}
+. $commonPath
+$windowsGuard='@@VH_HOST_ROOT_10@@\VirtualHypoV3-E1\admin\dr-02\fresh-deploy-@@VH_PERIOD_11@@\@@VH_NAMESPACE_12@@-initial-install\protect-workstation-boundary.ps1'
+Private $windowsGuard
+Need ((Digest $windowsGuard) -ceq '@@VH_HEX_13@@') 'WINDOWS_OPEN_GUARD'
+. $windowsGuard
+
+function VerifyClosedBeforeOpen {
+ BaseAcl
+ $v=Offline
+ $drive=@(Get-VMHardDiskDrive -VM $v)
+ $s=Get-CimInstance -ClassName Win32_Service -Filter "Name='VirtualHypoV3-A2-Linux'"
+ Need ($v.Id -eq $targetVm -and $v.State -eq 'Running' -and $drive.Count -eq 1 -and
+   $drive[0].Path -ieq $disk -and $drive[0].ControllerNumber -eq 0 -and $drive[0].ControllerLocation -eq 0 -and
+   [DrFile]::Id($disk) -ceq '@@VH_TRACE_14@@' -and
+   [DrFile]::Id($drBase) -ceq '@@VH_TRACE_15@@' -and (Get-Item -LiteralPath $drBase).IsReadOnly -and
+   (Test-Path -LiteralPath $pauseDoc -PathType Leaf) -and !(Test-Path -LiteralPath "$closedInfo\pending.json") -and
+   !(Test-Path -LiteralPath "$closedInfo\power.pending") -and $s.State -eq 'Running' -and
+   $s.PathName -ceq ('"'+$newProgram+'\build\VhController-R1.exe" scm a2 linux')) 'OPEN_INTERLOCK'
+}
+
+$operatorSid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+Need ($operatorSid -ceq '@@VH_SID_16@@' -and $vmId -eq $targetVm -and
+  $MaintenanceProof -cmatch ('^'+[regex]::Escape($secure)+'\\maint-closed-[0-9]+\\verified-maintenance\.json$')) 'OPEN_OWNER_SCOPE'
+Private $MaintenanceProof
+VerifyClosedBeforeOpen
+Need (!(Test-Path -LiteralPath $gateDoc)) 'OPEN_ALREADY_PUBLISHED'
+$proofDoc=Json "$work\WORKSTATION-MAINT-CLOSED.json"
+$wireProof=Json $MaintenanceProof
+$proofAge=([DateTimeOffset]::UtcNow - (Get-Item -LiteralPath $MaintenanceProof).LastWriteTimeUtc).TotalSeconds
+$enrollPath="$secure\seed\enrollment\enrollment.json"
+Private $enrollPath
+Need ((Digest $enrollPath).ToLowerInvariant() -ceq [IO.File]::ReadAllText("$secure\seed\enrollment.sha256")) 'ENROLLMENT_ANCHOR'
+$enrollment=Json $enrollPath
+$enrolledVm=Json "$secure\fresh-guest-initialized.json"
+$domain=Json "$closedInfo\domain.current.json"
+$policyTest=Json "$work\WORKSTATION-MAINT-POLICY-SIMULATED.json"
+Need ($policyTest.mode -ceq 'WSL_TEST' -and $policyTest.decision -ceq 'PASS' -and
+ $policyTest.moduleSha256.ToLowerInvariant() -ceq $enrollment.files['guest/maint_permit.py'] -and
+ @('consumed','revoked','expired','otherDomain','oldBoot','expiredRequest'|Where-Object {$_ -cnotin $policyTest.cases}).Count -eq 0 -and
+ $proofDoc.status -ceq 'MAINTENANCE_CLOSED_VERIFIED' -and $proofDoc.detail.replayDenied -eq $true -and
+ $proofDoc.detail.maintenanceHash -ceq (Digest $MaintenanceProof) -and $proofAge -ge 0 -and $proofAge -lt 100 -and
+ $wireProof.protocol -ceq 'VH3-MAINT-2' -and $wireProof.op -ceq 'verifyInstallation' -and $wireProof.offline -eq $true -and
+ $wireProof.dispatchable -eq $false -and $wireProof.bootId -ceq $proofDoc.detail.boot -and
+ $wireProof.expectedBoot -ceq $proofDoc.detail.boot -and $wireProof.target.vmId -ceq "$targetVm" -and
+ $wireProof.target.deploymentId -ceq $domain.deploymentId -and $wireProof.imageDigest -ceq $enrolledVm.maintImage -and
+ $domain.storeId -ceq $enrolledVm.storeId -and $domain.initialHigh -eq @@VH_HISTORIC_17@@ -and
+ $domain.release -ceq $expectedActive.ToLowerInvariant()) 'VERIFIED_CLOSED_EVIDENCE'
+Need ($enrollment.retiredKeys.Count -eq 4 -and $domain.taskKey -cnotin $enrollment.retiredKeys -and
+  $domain.maintenanceKey -cnotin $enrollment.retiredKeys -and $domain.taskKey -cne $domain.maintenanceKey -and
+  $domain.taskKey -ceq (Digest "$secure\channel.key").ToLowerInvariant() -and
+  $domain.maintenanceKey -ceq (Digest "$secure\er2-02\maintenance.key").ToLowerInvariant()) 'DISTINCT_SECURITY_ROOT'
+foreach($oldId in '@@VH_GUID_18@@','@@VH_GUID_19@@'){
+ $oldVm=Get-VM -Id ([guid]$oldId)
+ Need ($oldVm.State -eq 'Off' -and !@(Get-VMHardDiskDrive -VM $oldVm).Count -and
+  $oldVm.Id -ne $targetVm) 'RETIRED_EXECUTION'
+}
+foreach($leaf in '@@VH_HOST_ROOT_20@@\VirtualHypoV3-E1\linux\config\dev.revoked','@@VH_HOST_ROOT_21@@\VirtualHypoV3-Linux-Fresh-@@VH_PERIOD_22@@\linux\config\dev.revoked'){
+ Need (Test-Path -LiteralPath $leaf -PathType Leaf) 'RETIRED_PERMIT'
+}
+Check-WorkstationWindows "WORKSTATION-WINDOWS-OPEN-BEFORE-$PID.json"
+$staging="$secure\closed-open-$PID"
+$null=[IO.Directory]::CreateDirectory($staging)
+Private $staging
+$src="$work\prepare-workstation-open.mjs"
+Need ((Digest $src) -ceq '@@VH_HEX_23@@') 'OPEN_SOURCE_PIN'
+[IO.File]::Copy($src,"$staging\prepare-workstation-open.mjs",$false)
+Private "$staging\prepare-workstation-open.mjs"
+Need ((Digest "$staging\prepare-workstation-open.mjs") -ceq (Digest $src)) 'OPEN_STAGE_PIN'
+$facts=[ordered]@{release=$domain.release;oldDomainsBlocked=$true;keysIndependent=$true;replayDenied=$true;policyDecisionTest=$true;
+ maintenance=$true;epoch=$proofDoc.detail.epoch;controller=$proofDoc.detail.controller;boot=$proofDoc.detail.boot;
+ agent=$proofDoc.detail.agent;observedAt=[DateTimeOffset]::new((Get-Item -LiteralPath $MaintenanceProof).LastWriteTimeUtc).ToUnixTimeMilliseconds()}
+SaveText "$staging\authorization-facts.json" ($facts|ConvertTo-Json -Compress)
+$nodeExe="$newProgram\build\node.exe"
+Need ((Digest $nodeExe) -ceq '@@VH_HEX_24@@') 'OPEN_NODE_PIN'
+$openMeta=& $nodeExe --disable-warning=ExperimentalWarning "$staging\prepare-workstation-open.mjs" --verify-closed-and-prepare-open
+Need (!$LASTEXITCODE -and $openMeta) 'OPEN_TICKET_PREPARE'
+$summary=$openMeta|ConvertFrom-Json -AsHashtable
+$prepared="$staging\dev.open.prepared.json"
+Private $prepared
+VerifyClosedBeforeOpen
+$pending=Json $prepared
+Need ($pending.authorization.body.expires -gt [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() -and
+ $pending.authorization.body.operationId -ceq $domain.operationId -and !$pending.ready.dispatchable -and
+ $pending.ready.file -ceq [DrFile]::Id($disk)) 'OPEN_PREPARED_SCOPE'
+$nodeSid=[Security.Principal.NTAccount]::new('NT SERVICE\VirtualHypoV3-A2-Linux').Translate([Security.Principal.SecurityIdentifier])
+Need ($nodeSid.Value -ceq $linuxSid) 'OPEN_SERVICE_SID'
+$pAcl=Get-Acl -LiteralPath $prepared
+$pAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($nodeSid,'Read','Allow'))
+Set-Acl -LiteralPath $prepared -AclObject $pAcl
+[IO.File]::Move($prepared,$gateDoc)
+VerifyClosedBeforeOpen
+[IO.File]::Move($pauseDoc,"$staging\dev.pause.released")
+$output=@{status='AUTHORIZED_LINUX_DEV_OPEN';vmId="$targetVm";boot=$summary.boot;epoch=$summary.epoch;
+ release=$summary.release;readyDigest=$summary.readyDigest;dispatchable=$false;businessSubmitted=$false}
+SaveText "$work\WORKSTATION-LINUX-OPEN.json" ($output|ConvertTo-Json -Compress)

@@ -1,0 +1,122 @@
+#requires -Version 7.5
+# Only AST-selected functions; no privileged top level, native ACLs, VM, services or clients.
+$ErrorActionPreference='Stop'
+if(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or
+ !$PSScriptRoot.StartsWith([IO.Path]::GetTempPath(),[StringComparison]::OrdinalIgnoreCase)){throw 'TEMP_ONLY'}
+function Need($ok,$code){if(!$ok){throw $code}}
+function Reject($code,$work){try{& $work}catch{if($_.Exception.Message -ceq $code){return};throw};throw "missed $code"}
+$dir=Split-Path $PSScriptRoot
+foreach($f in 'dr-launch','dr-window','dr-trial','dr-flow','dr-coordinator'){
+ $err=$null
+ $ast=[Management.Automation.Language.Parser]::ParseFile("$dir\deploy\$f.ps1",[ref]$null,[ref]$err)
+ Need (!$err) "$f $err"
+ foreach($fn in $ast.FindAll({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst]},$true)){
+  if($fn.Name -cin 'Step','NewStepTicket','Lower','InvokeGate','CheckLegacy','ReturnOriginal','CheckTrialEvidence','ContinueReturn','ResumePath'){
+   . ([scriptblock]::Create($fn.Extent.Text))
+  }
+ }
+}
+function Digest($p){(Get-FileHash -LiteralPath $p).Hash}
+function SaveText($p,$s){Need (!(Test-Path $p)) 'overwrite';[IO.File]::WriteAllText($p,$s)}
+function NowMs {1700000000000L}
+function Hash($bytes){[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))}
+function Record {}
+function Idle($held){Need ($held -eq $model.held) 'held'}
+function StableDb {return $dbPins}
+function OffDrive($path){Need ($model.slot -ceq $path) 'slot'}
+function OwnVm {$script:lease=[IO.MemoryStream]::new()}
+function CloseTraversal($stage,$path){Idle $true;OffDrive $path;$trace.Add("acl-$stage")}
+function CheckHelper($count){Need ($count -eq 3) 'media'}
+function ReceivePhase($phase,$timeout,$confirm='-'){
+ $trace.Add($phase)
+ if($phase -eq 'bind_go'){Need ($confirm -ceq $lower) 'confirmation';return 'OK'}
+ if($phase -eq 'bind_ok'){
+  $message="DR-PAIR-1|$($scope.op)|$vmId|$jobDb|$guestDb|33|321|$lower|$lower|$lower|$lower"
+  return "BOUND $($scope.op) 321 33 $((Hash $utf.GetBytes($message)).ToLowerInvariant())|DR_OK bind"
+ }
+ return $lower
+}
+function Helper($role){Need ($role -ceq 'bind') 'capture';InvokeGate bind;$scope.image=$lower}
+function ReleaseDemand {Idle $true;$model.held=$false;$trace.Add('release')}
+function Hold {Idle $false;$model.held=$true;$trace.Add('hold')}
+function Normal($i){Idle $false;Need ($i -eq $scope.sessions+1) 'sequence';$scope.sessions++;$trace.Add("job$i")}
+function FinalCheck {Idle $false;$trace.Add('final')}
+class DrFile {
+ static [string] Id($p){if($p.EndsWith('trial.txt')){return '@@VH_TRACE_1@@'};return '@@VH_TRACE_2@@'}
+}
+function Offline {@{State='Off'}}
+function Get-VMHardDiskDrive($VM){@{Path=$model.slot;ControllerType='SCSI';ControllerLocation=0;ControllerNumber=0}}
+function Get-VMDvdDrive($VM){}
+function Set-VMHardDiskDrive($VMHardDiskDrive,$Path){Need ($model.slot -ceq $child -and $Path -ceq $disk) 'wrong move';$model.slot=$Path;$model.moves++}
+function Get-VHD($p){
+ if($p -ceq $child){return @{VhdType='Differencing';ParentPath=$model.parent;Attached=$false}}
+ @{VhdType='Dynamic';DiskIdentifier=$diskId;VhdFormat='VHDX';Size=32GB}
+}
+function Get-Acl($LiteralPath){@{Sddl=$model.detached;mounted=($model.slot -ceq $LiteralPath -and !$model.badAcl)}}
+function CheckDiskAcl($a){Need $a.mounted 'DISK_ACL'}
+function SimulatedChild {
+ $Action=$args[5];$approval=$args[7]
+ Need ($args.Count -eq 8 -and $args[3] -ceq "$resume\dr-window.ps1" -and (Digest "$kit\window.json") -ceq $approval) 'program'
+ $t=Get-Content "$kit\window.json" -Raw|ConvertFrom-Json -AsHashtable
+ Need ($t.operationId -ceq $scope.op -and $t.action -ceq $Action -and $t.expires -gt (NowMs) -and
+  $t.program -ceq $hash -and $t.disk -ceq $hash -and $t.databases.Count -eq 3 -and $t.trialPassed -and $t.guestVerified) 'ticket'
+ $trace.Add($Action)
+ if($Action -ceq 'Return'){CheckLegacy;ReturnOriginal}
+ if($Action -ceq 'Stage'){SaveText "$kit\reset.child" 'sample';$model.original=$t.disk}
+ if($Action -ceq 'Activate'){Need ($t.floorEpoch -is [long] -and $t.bound -and $t.pair -ceq $lower -and $t.disk -ceq $model.original) 'bound'}
+ if($Action -ceq 'CommitReset'){
+  $r=Get-Content "$kit\reset.json" -Raw|ConvertFrom-Json
+  Need ($t.proof -ceq (Lower "$kit\reset.json") -and $r.guestBindingDigest -ceq $scope.binding -and $r.operationId -ceq $scope.op) 'reset'
+ }
+ if($Action -ceq 'Finish'){Need ($t.original -ceq $model.original -and $t.resetFile -ceq $scope.proof -and $scope.sessions -eq 2) 'finish'}
+ SaveText "$kit\$Action-$($scope.op).once" $approval
+ $global:LASTEXITCODE=0
+}
+
+$kit="$dir\mock";$null=New-Item -ItemType Directory $kit
+$utf=[Text.UTF8Encoding]::new($false)
+$disk="$kit\system.txt";$trial=$child="$kit\trial.txt";$parent='base';$diskId='sample-id'
+SaveText $disk 'sample';SaveText $child 'sample'
+$hash=Digest $disk;$lower=$hash.ToLowerInvariant()
+$vmId=[guid]::NewGuid().ToString();$jobDb='jobs';$guestDb='guest';$user=@{Value='test'}
+$proofReg="$kit\absent";$pwshPath='SimulatedChild'
+$stopped=[guid]::NewGuid().ToString()
+$initial=@{seq=416;epoch=32;eventId='mock';history='history';high=321}
+$originalPins=@{'deploy/dr-window.ps1'='previous'};$sourceHash=$baseHash=$hash
+$dbPins=@{'jobs.sqlite'=$hash;'project-v2.sqlite'=$hash;'authority.sqlite'=$hash}
+$scope=@{op=[guid]::NewGuid().ToString();vm=$vmId;program=$hash;policy=$lower;source=$hash;end=(NowMs)+3600000
+  baseline=$lower;clean=$true;trial=$hash;booted=$true;floorEpoch=33L;high=321;chain=$lower;sessions=0;active=$hash;adapter=$hash;resetTool=$hash}
+$resume=ResumePath $scope.op
+$null=New-Item -ItemType Directory $resume
+SaveText "$resume\dr-window.ps1" 'sample'
+$past=@{op=$stopped;state=$initial;db=$dbPins}
+$accepted=@{action='Trial';vmId=$vmId;operationId=$stopped;program='previous';disk=$hash;baseline=$lower}
+$old=$accepted.Clone();$old.action='Return';$old.policy=$lower;$old.floorEpoch=33;$old.databases=$dbPins
+$old.trialPassed=$old.guestVerified=$old.cleanVerified=$true
+$old.trial='@@VH_HEX_3@@'
+CheckTrialEvidence $old $past $accepted
+$old.trialPassed=$false;Reject ORIGIN {CheckTrialEvidence $old $past $accepted}
+'PASS original Trial evidence required; missing boot proof rejected'
+$model=@{slot=$trial;parent=$parent;moves=0;held=$true;detached='drift'}
+$Action='Return'
+Reject DETACHED_ACL {CheckLegacy}
+# Substitute only the measured fingerprint with a synthetic descriptor digest.
+$definition=(Get-Command CheckLegacy).Definition
+$fixture=Hash $utf.GetBytes('mock-four')
+Set-Item Function:CheckLegacy ([scriptblock]::Create($definition.Replace('@@VH_HEX_4@@',$fixture)))
+$model.detached='mock-four'
+CheckLegacy
+$Action='Seal';Reject DISK_ACL {CheckLegacy}
+$t=@{disk=$hash;trial=$hash;trialPassed=$true;guestVerified=$true}
+$model.slot=$disk;Reject RETURN_SLOT {ReturnOriginal}
+$model.slot=$trial;$model.parent='wrong';Reject CHILD {ReturnOriginal}
+Need (!$model.moves) 'unexpected move'
+$model.parent=$parent
+'PASS detached ACL drift, attached-only Seal, already returned and different parent rejected before switch'
+$trace=[Collections.Generic.List[string]]::new()
+ContinueReturn
+Need (($trace -join ' ') -ceq 'Return Seal Switch Stage bind bind_go bind_ok acl-Activate Activate CommitReset release job1 job2 hold acl-Finish Finish release final' -and $model.moves -eq 1) 'order'
+foreach($step in 'Return','Seal','Switch','Stage','Activate','CommitReset','Finish'){
+ Need ((Digest "$kit\$step.ticket") -ceq [IO.File]::ReadAllText("$kit\$step-$($scope.op).once")) 'consumption'
+}
+'PASS Return through Finish: 7 fresh tickets, 1 simulated reattach, 2 simulated sessions, no Trial or capture'

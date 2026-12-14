@@ -1,0 +1,211 @@
+#define UNICODE
+#define _UNICODE
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <sddl.h>
+#include <winsvc.h>
+#include <ntsecapi.h>
+#include <stdio.h>
+#include <wchar.h>
+
+static void output(const char *name, const wchar_t *value)
+{
+    char utf8[4096];
+    int length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, utf8, sizeof(utf8), NULL, NULL);
+    printf("%s=%s\n", name, length ? utf8 : "<conversion-error>");
+}
+
+static DWORD open_file(const wchar_t *name, DWORD access, DWORD mode, BOOL write_byte)
+{
+    HANDLE file = CreateFileW(name, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        NULL, mode, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (file == INVALID_HANDLE_VALUE) return GetLastError();
+    DWORD result = ERROR_SUCCESS;
+    if (write_byte) {
+        const char marker = 'v';
+        DWORD written = 0;
+        if (!WriteFile(file, &marker, 1, &written, NULL) || written != 1) result = GetLastError();
+    }
+    CloseHandle(file);
+    return result;
+}
+
+static LONG check_registry(HKEY root, const wchar_t *name, REGSAM access)
+{
+    HKEY key;
+    LONG result = RegOpenKeyExW(root, name, 0, access, &key);
+    if (result == ERROR_SUCCESS) RegCloseKey(key);
+    return result;
+}
+
+static void check_profile_directory(const char *name, const wchar_t *variable)
+{
+    wchar_t path[1024];
+    DWORD length = GetEnvironmentVariableW(variable, path, ARRAYSIZE(path));
+    DWORD result = ERROR_ENVVAR_NOT_FOUND;
+    if (length >= ARRAYSIZE(path)) result = ERROR_INSUFFICIENT_BUFFER;
+    if (length && length < ARRAYSIZE(path)) {
+        HANDLE directory = CreateFileW(path, FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+        result = directory == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+        if (directory != INVALID_HANDLE_VALUE) CloseHandle(directory);
+    }
+    printf("%s=%lu\n", name, result);
+}
+
+static DWORD named_object(HANDLE handle)
+{
+    if (!handle) return GetLastError();
+    CloseHandle(handle);
+    return ERROR_SUCCESS;
+}
+
+static DWORD service_control(const wchar_t *name)
+{
+    SC_HANDLE manager = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
+    if (!manager) return GetLastError();
+    SC_HANDLE service = OpenServiceW(manager, name, SERVICE_CHANGE_CONFIG | SERVICE_STOP | WRITE_DAC);
+    DWORD result = service ? ERROR_SUCCESS : GetLastError();
+    if (service) CloseServiceHandle(service);
+    CloseServiceHandle(manager);
+    return result;
+}
+
+static ULONG private_policy_access(void)
+{
+    LSA_OBJECT_ATTRIBUTES attributes = {0};
+    LSA_HANDLE policy;
+    attributes.Length = sizeof(attributes);
+    NTSTATUS status = LsaOpenPolicy(NULL, &attributes, POLICY_GET_PRIVATE_INFORMATION, &policy);
+    if (!status) LsaClose(policy);
+    return LsaNtStatusToWinError(status);
+}
+
+static int check_capacity(void)
+{
+    static char block[1024 * 1024];
+    HANDLE file = CreateFileW(L"@@VH_WORKDIR_1@@\\job\\scratch\\capacity-probe.bin", GENERIC_WRITE, 0, NULL, CREATE_NEW,
+        FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (file == INVALID_HANDLE_VALUE) {
+        printf("capacityOpen=%lu\n", GetLastError());
+        return 24;
+    }
+    int status = 25;
+    for (int index = 0; index < 128; ++index) {
+        DWORD count;
+        BOOL wrote = WriteFile(file, block, sizeof(block), &count, NULL);
+        if (wrote && count == sizeof(block)) continue;
+        if (!wrote && GetLastError() == ERROR_DISK_FULL) {
+            puts("VOLUME_LIMIT_REACHED");
+            status = 0;
+        } else if (!wrote) {
+            printf("capacityWrite=%lu\n", GetLastError());
+        }
+        break;
+    }
+    CloseHandle(file);
+    return status;
+}
+
+static int check_child_timeout(void)
+{
+    wchar_t executable[MAX_PATH], command[MAX_PATH + 24];
+    DWORD length = GetModuleFileNameW(NULL, executable, ARRAYSIZE(executable));
+    if (!length || length >= ARRAYSIZE(executable)) return 26;
+    if (swprintf_s(command, ARRAYSIZE(command), L"\"%ls\" --wait-child", executable) < 0) return 27;
+    STARTUPINFOW startup = {0};
+    PROCESS_INFORMATION child = {0};
+    startup.cb = sizeof(startup);
+    if (!CreateProcessW(executable, command, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &startup, &child)) return 28;
+    CloseHandle(child.hThread);
+    puts("CHILD_STARTED");
+    fflush(stdout);
+    WaitForSingleObject(child.hProcess, 30000);
+    CloseHandle(child.hProcess);
+    return 29;
+}
+
+int wmain(int argc, wchar_t **argv)
+{
+    if (argc == 2 && wcscmp(argv[1], L"--capacity") == 0) return check_capacity();
+    if (argc == 2 && wcscmp(argv[1], L"--child-timeout") == 0) return check_child_timeout();
+    if (argc == 2 && wcscmp(argv[1], L"--wait-child") == 0) { Sleep(30000); return 0; }
+    if (argc != 1) return 30;
+    static const wchar_t *vars[] = {L"USERNAME", L"USERDOMAIN", L"USERPROFILE", L"APPDATA",
+        L"LOCALAPPDATA", L"TEMP", L"TMP", L"HOMEDRIVE", L"HOMEPATH"};
+    static const char *names[] = {"USERNAME", "USERDOMAIN", "USERPROFILE", "APPDATA",
+        "LOCALAPPDATA", "TEMP", "TMP", "HOMEDRIVE", "HOMEPATH"};
+    wchar_t value[1024];
+    HANDLE token;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return 20;
+    DWORD length = 0;
+    GetTokenInformation(token, TokenUser, NULL, 0, &length);
+    PTOKEN_USER user = LocalAlloc(LPTR, length);
+    if (!user || !GetTokenInformation(token, TokenUser, user, length, &length)) return 21;
+    LPWSTR sid = NULL;
+    if (!ConvertSidToStringSidW(user->User.Sid, &sid)) return 22;
+    output("sid", sid);
+    printf("restricted=%d\n", IsTokenRestricted(token));
+    printf("hkuSidQuery=%ld\n", check_registry(HKEY_USERS, sid, KEY_QUERY_VALUE));
+    printf("hkcuSoftwareRead=%ld\n", check_registry(HKEY_CURRENT_USER, L"Software", KEY_READ));
+    printf("hkcuSoftwareWrite=%ld\n", check_registry(HKEY_CURRENT_USER, L"Software", KEY_SET_VALUE | KEY_CREATE_SUB_KEY));
+    DWORD session;
+    length = 0;
+    if (GetTokenInformation(token, TokenSessionId, &session, sizeof(session), &length))
+        printf("session=%lu\n", session);
+    LocalFree(sid);
+    LocalFree(user);
+    CloseHandle(token);
+
+    for (size_t i = 0; i < sizeof(vars) / sizeof(vars[0]); ++i) {
+        DWORD size = GetEnvironmentVariableW(vars[i], value, ARRAYSIZE(value));
+        output(names[i], size && size < ARRAYSIZE(value) ? value : L"<unset>");
+    }
+    DWORD size = GetCurrentDirectoryW(ARRAYSIZE(value), value);
+    output("cwd", size && size < ARRAYSIZE(value) ? value : L"<error>");
+    check_profile_directory("realProfileWrite", L"VH3_REAL_USERPROFILE");
+    check_profile_directory("realAppDataWrite", L"VH3_REAL_APPDATA");
+    check_profile_directory("realLocalAppDataWrite", L"VH3_REAL_LOCALAPPDATA");
+    check_profile_directory("containerStorageWrite", L"VH3_REAL_CONTAINER");
+    check_profile_directory("boundedAppDataWrite", L"APPDATA");
+    const wchar_t *paths[] = { L"@@VH_WORKDIR_2@@\\", L"@@VH_WORKDIR_3@@\\job", L"@@VH_WORKDIR_4@@\\job\\scratch", L"@@VH_WORKDIR_5@@\\job\\data\\sample.bin" };
+    const char *path_names[] = { "driveAttrs", "jobAttrs", "scratchAttrs", "inputAttrs" };
+    for (size_t i = 0; i < ARRAYSIZE(paths); ++i) {
+        DWORD attributes = GetFileAttributesW(paths[i]);
+        printf("%s=%lu\n", path_names[i], attributes == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_SUCCESS);
+    }
+    DWORD read_result = open_file(L"@@VH_WORKDIR_6@@\\job\\data\\sample.bin", GENERIC_READ, OPEN_EXISTING, FALSE);
+    DWORD write_result = open_file(L"@@VH_WORKDIR_7@@\\job\\scratch\\native-marker.txt", GENERIC_WRITE, CREATE_ALWAYS, TRUE);
+    DWORD protected_result = open_file(L"@@VH_HOST_ROOT_8@@\\VirtualHypoV3-Windows\\SupervisorProbe\\VirtualHypo.Windows.dll",
+        GENERIC_WRITE, OPEN_EXISTING, FALSE);
+    printf("workspaceRead=%lu\nworkspaceWrite=%lu\nprotectedWrite=%lu\n", read_result, write_result, protected_result);
+    DWORD key_read = open_file(L"@@VH_HOST_ROOT_9@@\\VirtualHypoV3-Windows\\Agent\\channel.key",
+        GENERIC_READ, OPEN_EXISTING, FALSE);
+    printf("agentKeyRead=%lu\n", key_read);
+    DWORD agent_control = service_control(L"vh3agent");
+    DWORD direct_control = service_control(L"vmicvmsession");
+    printf("agentServiceControl=%lu\npsDirectServiceControl=%lu\n", agent_control, direct_control);
+    ULONG lsa_access = private_policy_access();
+    printf("lsaPrivateAccess=%lu\n", lsa_access);
+    HANDLE raw = CreateFileW(L"\\\\.\\@@VH_WORK_DRIVE_9001@@:", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+        NULL, OPEN_EXISTING, 0, NULL);
+    DWORD raw_write = raw == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+    if (raw != INVALID_HANDLE_VALUE) CloseHandle(raw);
+    printf("rawVolumeWrite=%lu\n", raw_write);
+    wchar_t object_name[128];
+    swprintf_s(object_name, ARRAYSIZE(object_name), L"Local\\VH3FixedEvent.%lu", GetCurrentProcessId());
+    printf("localEvent=%lu\n", named_object(CreateEventW(NULL, FALSE, FALSE, object_name)));
+    swprintf_s(object_name, ARRAYSIZE(object_name), L"Local\\VH3FixedSection.%lu", GetCurrentProcessId());
+    printf("localSection=%lu\n", named_object(CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 4096, object_name)));
+    printf("anonymousSection=%lu\n", named_object(CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 4096, NULL)));
+    printf("clrRead=%lu\n", open_file(L"@@VH_SYSTEM_ROOT_10@@\\Microsoft.NET\\Framework64\\v4.0.30319\\clr.dll",
+        GENERIC_READ, OPEN_EXISTING, FALSE));
+    printf("pythonDllRead=%lu\n", open_file(
+        L"@@VH_HOST_ROOT_11@@\\VirtualHypoV3-Windows\\Tools\\Python314\\python314.dll",
+        GENERIC_READ, OPEN_EXISTING, FALSE));
+    return read_result || write_result || protected_result != ERROR_ACCESS_DENIED ||
+        key_read != ERROR_ACCESS_DENIED || agent_control != ERROR_ACCESS_DENIED ||
+        direct_control != ERROR_ACCESS_DENIED || lsa_access != ERROR_ACCESS_DENIED ||
+        raw_write != ERROR_ACCESS_DENIED ? 23 : 0;
+}

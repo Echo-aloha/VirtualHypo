@@ -1,0 +1,446 @@
+#requires -Version 7.0
+#requires -RunAsAdministrator
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][IO.FileStream]$HeldRuntimeLock,
+    [Parameter(Mandatory)][ValidatePattern('^WINDOWS_[A-Z0-9_]{3,60}$')][string]$Reason,
+    [switch]$MaintenanceUnadmitted
+)
+
+$ErrorActionPreference='Stop'
+$application='@@VH_HOST_ROOT_1@@\VirtualHypoV3-Windows03\Controller'
+$nodeRoot='@@VH_HOST_ROOT_2@@\VirtualHypoV3-Windows03\windows'
+$directory=Join-Path $nodeRoot 'security\automatic'
+$assets='@@VH_LOCATION_3@@\@@VH_HOSTNAME_4@@'
+$vmId=[guid]'@@VH_GUID_5@@'
+$parent=Join-Path $assets 'recovery\windows-base.vhdx'
+$parentHash='@@VH_HEX_6@@'
+function Require([bool]$ok,[string]$code){if(-not $ok){throw $code}}
+Require ($PSScriptRoot -ieq (Join-Path $application 'deploy') -and
+    ([Security.Principal.WindowsIdentity]::GetCurrent().IsSystem -or $MaintenanceUnadmitted)) 'WINDOWS_RUNTIME_RESET_IDENTITY'
+. (Join-Path $PSScriptRoot 'windows-runtime-state.ps1')
+Assert-WindowsRuntimeLock $HeldRuntimeLock $directory
+$clock=[Diagnostics.Stopwatch]::StartNew()
+$timing=[ordered]@{}
+
+function Read-Plain([string]$Path){
+    $item=Get-Item -LiteralPath $Path -Force
+    for($part=$item;$part;$part=$(if($part -is [IO.FileInfo]){$part.Directory}else{$part.Parent})){
+        Require (-not ($part.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'WINDOWS_RUNTIME_REPARSE'
+    }
+    $item
+}
+function RuntimeFileId([string]$Path){
+    $raw=& "$env:SystemRoot\System32\fsutil.exe" file queryfileid $Path
+    $match=[regex]::Match(($raw -join ' '),'(?i)\b0x[a-f0-9]{16,32}\b')
+    Require ($LASTEXITCODE -eq 0 -and $match.Success) 'WINDOWS_RUNTIME_FILE_ID'
+    $match.Value.ToLowerInvariant()
+}
+function Authority([string]$Operation,[string]$Environment){
+    $reply=& (Join-Path $application 'build\node.exe') (Join-Path $PSScriptRoot 'windows-job-state.mjs') $Operation $Environment
+    if($Operation -ceq 'runtime-isolate' -and $LASTEXITCODE -eq 75){throw 'WINDOWS_RUNTIME_ISOLATION_BUSY'}
+    if($Operation -ceq 'runtime-isolate' -and $LASTEXITCODE -eq 76){throw 'WINDOWS_RUNTIME_ARCHIVE_INVALID'}
+    Require ($LASTEXITCODE -eq 0 -and $reply) 'WINDOWS_RUNTIME_RESET_LEDGER'
+    $reply | ConvertFrom-Json
+}
+function Test-ArchivedPackageEvidence([IO.FileInfo]$File,[guid]$VmId){
+    if($File.Name -cnotmatch '^package-(acceptance|diagnostic)-([a-f0-9]{32})\.(jsonl|json)$'){return $false}
+    $kind=$Matches[1];$run=$Matches[2];$extension=$Matches[3]
+    if(($kind -ceq 'acceptance') -ne ($extension -ceq 'jsonl') -or $File.Length -le 0 -or
+        $File.Length -gt 262144 -or $File.LinkType -or ($File.Attributes -band [IO.FileAttributes]::ReparsePoint)){return $false}
+    $lines=@([IO.File]::ReadAllLines($File.FullName))
+    if(!$lines.Count -or $lines.Count -gt 32 -or ($kind -ceq 'diagnostic' -and $lines.Count -ne 1)){return $false}
+    $session=$null
+    $release=$null
+    foreach($line in $lines){
+        try{$row=ConvertFrom-Json -InputObject $line -ErrorAction Stop}catch{return $false}
+        if($row -isnot [pscustomobject] -or $row.RunId -cne ([guid]$run).ToString('D') -or
+            $row.VmId -ine "$VmId" -or $row.SessionId -cnotmatch '^[a-f0-9]{32}$' -or
+            $row.ReleaseDigest -cnotmatch '^[a-f0-9]{64}$' -or
+            ($kind -ceq 'diagnostic' -and $row.Mode -cne 'DIAGNOSTIC_ONLY') -or
+            ($kind -ceq 'acceptance' -and !$row.event)){return $false}
+        if($session -and ($session -cne $row.SessionId -or $release -cne $row.ReleaseDigest)){return $false}
+        $session=$row.SessionId
+        $release=$row.ReleaseDigest
+    }
+    return $true
+}
+function Protect-ResetFile([string]$Path){
+    $acl=Get-Acl -LiteralPath $Path
+    $acl.SetSecurityDescriptorSddlForm('D:P(A;;FA;;;SY)(A;;FA;;;BA)',[Security.AccessControl.AccessControlSections]::Access)
+    Set-Acl -LiteralPath $Path -AclObject $acl
+    $saved=Get-Acl -LiteralPath $Path
+    Require ($saved.AreAccessRulesProtected -and $saved.GetSecurityDescriptorSddlForm('Access') -ceq
+        $acl.GetSecurityDescriptorSddlForm('Access')) 'WINDOWS_RUNTIME_RESET_BUSINESS_STORAGE'
+}
+function Assert-ResetWriters([string]$Path,[string]$ControllerSid){
+    $acl=Get-Acl -LiteralPath $Path
+    $trusted=@('S-1-5-18','S-1-5-32-544',$ControllerSid)
+    Require ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -in $trusted) 'WINDOWS_RUNTIME_ARCHIVE_ACL'
+    $rules=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+    Require ($rules.Count -gt 0) 'WINDOWS_RUNTIME_ARCHIVE_ACL'
+    foreach($rule in $rules){
+        if($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin $trusted){
+            Require (!(0xd0156 -band [int]$rule.FileSystemRights)) 'WINDOWS_RUNTIME_ARCHIVE_ACL'
+        }
+    }
+}
+function Get-ResetFingerprint([string]$Path){
+    $file=Read-Plain $Path
+    Require ($file -is [IO.FileInfo] -and !$file.LinkType) 'WINDOWS_RUNTIME_RESET_BUSINESS_STORAGE'
+    $stream=[IO.File]::Open($Path,'Open','Read','None')
+    $hash=[Security.Cryptography.SHA256]::Create()
+    try { [BitConverter]::ToString($hash.ComputeHash($stream)).Replace('-','') }
+    finally { $hash.Dispose();$stream.Dispose() }
+}
+function Save-WindowsBusinessArchive($Root,$CaseRoot,$Runtime,$Fence,[string]$ControllerSid){
+    # Caller owns the runtime lock. Admission is closed, both writers stopped.
+    $invalid='WINDOWS_RUNTIME_RESET_BUSINESS_STORAGE'
+    $conflict='WINDOWS_RUNTIME_RESET_BUSINESS_CONFLICT'
+    $planPath=Join-Path $CaseRoot 'archive-intent.json'
+    $commit=Join-Path $CaseRoot 'archive-complete.json'
+    $state=Join-Path $Root 'state'
+    Require ((Read-Plain $state) -is [IO.DirectoryInfo] -and $Runtime.Phase -ceq 'ISOLATED' -and
+        $Fence.environmentId -ceq $Runtime.EnvironmentId -and $Fence.admission -ceq 'CLOSED') $invalid
+    Assert-ResetWriters $state $ControllerSid
+    $identity=[ordered]@{Version=1;EnvironmentId=$Runtime.EnvironmentId;SessionId=$Runtime.SessionId
+        FileId=$Runtime.FileId;VhdId=$Runtime.VhdId;Release=$Runtime.ReleaseSha256
+        LedgerSession=$Fence.sessionId;Generation=$Fence.generation}
+    $stores='authority.sqlite','jobs.sqlite','project-v2.sqlite'
+    $fixed=@{'service.json'='config';'business.json'='security'}
+    # Derive all paths from local roots and enumerated leaves, never from the intent.
+    $entries=@()
+    foreach($area in 'business','audit'){
+        $dir=Join-Path $CaseRoot $area
+        if(!(Test-Path -LiteralPath $dir)){[void][IO.Directory]::CreateDirectory($dir)}
+        Require ((Read-Plain $dir) -is [IO.DirectoryInfo]) $invalid
+    }
+    $resuming=Test-Path -LiteralPath $planPath
+    $finished=Test-Path -LiteralPath $commit
+    Require ($resuming -or !$finished) $conflict
+    $candidates=@(Get-ChildItem -LiteralPath $state -Force)
+    foreach($leaf in $fixed.Keys){
+        $source=Join-Path (Join-Path $Root $fixed[$leaf]) $leaf
+        if(Test-Path -LiteralPath $source){$candidates+=Read-Plain $source}
+    }
+    foreach($area in 'business','audit'){
+        $saved=@(Get-ChildItem -LiteralPath (Join-Path $CaseRoot $area) -Force)
+        Require ($resuming -or !$saved.Count) $conflict
+        $candidates+=$saved
+    }
+    $seen=@{}
+    foreach($item in $candidates | Sort-Object Name){
+        $leaf=$item.Name
+        Require ($item -is [IO.FileInfo] -and !$seen.ContainsKey($leaf)) $conflict
+        $seen[$leaf]=$true
+        $group='business'
+        $origin='state'
+        if($leaf -cin $fixed.Keys){$origin=$fixed[$leaf]}
+        elseif($leaf -cnotmatch '^(authority|jobs|project-v2)\.sqlite(-journal|-wal|-shm)?$'){
+            Require (Test-ArchivedPackageEvidence (Read-Plain $item.FullName) ([guid]$Runtime.VmId)) $invalid
+            $group='audit'
+        }
+        $src=Join-Path (Join-Path $Root $origin) $leaf
+        $dst=Join-Path (Join-Path $CaseRoot $group) $leaf
+        Require (($item.FullName -ceq $src -and !$finished) -or ($resuming -and $item.FullName -ceq $dst)) $conflict
+        $null=Read-Plain $item.FullName
+        if($origin -ceq 'state'){Assert-ResetWriters $item.FullName $ControllerSid}
+        $entries+=[ordered]@{Name=$leaf;Area=$group;Origin=$origin;FileId=RuntimeFileId $item.FullName;Sha256=Get-ResetFingerprint $item.FullName}
+    }
+    foreach($db in $stores){
+        if($seen[$db+'-journal'] -or $seen[$db+'-wal'] -or $seen[$db+'-shm']){Require ($seen[$db] -eq $true) $invalid}
+        Require (!($seen[$db+'-journal'] -and ($seen[$db+'-wal'] -or $seen[$db+'-shm']))) $conflict
+    }
+    foreach($legacy in @($stores)+@($fixed.Keys)){
+        Require (!(Test-Path -LiteralPath (Join-Path $CaseRoot $legacy))) $conflict
+    }
+    $plan=[ordered]@{Identity=$identity;Files=$entries}
+    if(!$resuming){Write-WindowsRuntimeJson $planPath $plan}
+    $null=Get-ResetFingerprint $planPath
+    Require ([IO.File]::ReadAllText($planPath) -ceq (ConvertTo-Json -InputObject $plan -Depth 8 -Compress)) $conflict
+    foreach($entry in $entries){
+        $src=Join-Path (Join-Path $Root $entry.Origin) $entry.Name
+        $dst=Join-Path (Join-Path $CaseRoot $entry.Area) $entry.Name
+        if(Test-Path -LiteralPath $src){
+            Require ((Get-ResetFingerprint $src) -ceq $entry.Sha256 -and (RuntimeFileId $src) -ceq $entry.FileId) $conflict
+            [IO.File]::Move($src,$dst)
+        }
+        Require ((Get-ResetFingerprint $dst) -ceq $entry.Sha256 -and (RuntimeFileId $dst) -ceq $entry.FileId) $conflict
+        Protect-ResetFile $dst
+    }
+    Require (-not @(Get-ChildItem -LiteralPath $state -Force).Count -and
+        !(Test-Path -LiteralPath (Join-Path $Root 'security\business.json')) -and
+        !(Test-Path -LiteralPath (Join-Path $Root 'config\service.json'))) $conflict
+    # This receipt seals the bytes. Only runtime-isolate can commit the ledger
+    # handoff, after independently verifying the databases on private copies.
+    $receipt=[ordered]@{Identity=$identity;IntentSha256=Get-ResetFingerprint $planPath;Count=$entries.Count}
+    if(!$finished){Write-WindowsRuntimeJson $commit $receipt}
+    $null=Get-ResetFingerprint $commit
+    Require ([IO.File]::ReadAllText($commit) -ceq (ConvertTo-Json -InputObject $receipt -Depth 8 -Compress)) $conflict
+}
+function Target{
+    $vm=Get-VM -Id $vmId
+    Require ($vm.Id -eq $vmId -and $vm.Name -ceq '@@VH_HOSTNAME_7@@' -and
+        $vm.State -in 'Running','Paused','RunningCritical','PausedCritical','Stopping','Off' -and
+        $vm.Generation -eq 2 -and -not $vm.AutomaticCheckpointsEnabled -and
+        -not @(Get-VMSnapshot -VM $vm).Count -and -not @(Get-VMNetworkAdapter -VM $vm).Count) 'WINDOWS_RUNTIME_RESET_PLATFORM'
+    $vm
+}
+
+$runtime=Read-WindowsRuntimeState $directory
+Require ($runtime -and $runtime.VmId -ieq "$vmId" -and $runtime.ParentSha256 -ceq $parentHash) 'WINDOWS_RUNTIME_RESET_STATE'
+if($MaintenanceUnadmitted){
+    $approvedInvocation='@@VH_HEX_8@@'
+    Require ($Reason -ceq 'WINDOWS_UNADMITTED_MAINTENANCE' -and $runtime.Phase -ceq 'RESETTING' -and
+        $runtime.EnvironmentId -ceq '@@VH_HEX_9@@' -and
+        $runtime.SessionId -ceq '@@VH_HEX_10@@' -and
+        $runtime.ReleaseSha256 -ceq '@@VH_HEX_11@@' -and
+        $runtime.FileId -ceq '@@VH_PARTITION_12@@' -and
+        $runtime.VhdId -ieq '@@VH_GUID_13@@') 'WINDOWS_RUNTIME_UNADMITTED_PROOF'
+    $guardPath=Join-Path $directory 'active.json'
+    $guard=Read-WindowsRuntimeJson $guardPath
+    $blockedPath=Join-Path $directory ('continuation-'+$approvedInvocation+'.json')
+    $blocked=Read-WindowsRuntimeJson $blockedPath
+    $g1Path=Join-Path $directory ($approvedInvocation+'\windows-g1.json')
+    $failed=Read-WindowsRuntimeJson $g1Path
+    $task=Get-ScheduledTask -TaskPath '\' -TaskName '@@VH_HOSTNAME_14@@-Session'
+    $scheduler=New-Object -ComObject 'Schedule.Service'
+    $scheduler.Connect()
+    Require ($guard.Invocation -ceq $approvedInvocation -and $guard.PersistentRuntime -eq $true -and
+        $blocked.Phase -ceq 'BLOCKED' -and $blocked.Reason -ceq 'WINDOWS_RUNTIME_STORAGE_ACL' -and
+        $blocked.EnvironmentId -ceq $runtime.EnvironmentId -and $blocked.Attempts -eq 1 -and
+        $failed.G1 -ceq 'BLOCKED' -and $failed.Admission -ceq 'CLOSED' -and -not $failed.Guest -and
+        $failed.EnvironmentId -ceq $runtime.EnvironmentId -and $failed.SessionId -ceq $runtime.SessionId -and
+        $failed.ChildFileId -ceq $runtime.FileId -and $failed.ChildDiskId -ieq $runtime.VhdId -and
+        $task.State -eq 'Disabled' -and $scheduler.GetFolder('\').GetTask('@@VH_HOSTNAME_15@@-Session').GetInstances(0).Count -eq 0 -and
+        -not @(Get-ChildItem -LiteralPath $directory -Filter ('power-'+$runtime.EnvironmentId+'-*.json') -File -Force).Count -and
+        -not (Test-Path -LiteralPath (Join-Path $nodeRoot 'security\business.json'))) 'WINDOWS_RUNTIME_UNADMITTED_PROOF'
+    $original=@{Guard=(Get-FileHash -LiteralPath $guardPath).Hash;Blocked=(Get-FileHash -LiteralPath $blockedPath).Hash;
+        G1=(Get-FileHash -LiteralPath $g1Path).Hash}
+}
+if($runtime.Phase -cnotin 'RESETTING','ISOLATED'){
+    $runtime=Set-WindowsRuntimePhase $runtime 'RESETTING'
+    Write-WindowsRuntimeState $directory $runtime
+}
+$case=Join-Path $directory ('reset-'+$runtime.EnvironmentId)
+if(-not (Test-Path -LiteralPath $case)){New-Item -ItemType Directory -Path $case | Out-Null}
+Require ((Read-Plain $case) -is [IO.DirectoryInfo]) 'WINDOWS_RUNTIME_RESET_STORAGE'
+$fenceStart=$clock.ElapsedMilliseconds
+$authority=if($MaintenanceUnadmitted){Authority 'runtime-unadmitted' $runtime.EnvironmentId}
+else{Authority 'runtime-fence' $runtime.EnvironmentId}
+if($MaintenanceUnadmitted){
+    Require ($authority.noGuestAdmission -eq $true -and $authority.admission -ceq 'CLOSED' -and
+        -not @(Get-Service VirtualHypoV3-A2-Windows,VirtualHypoV3-Windows03-Adapter | Where-Object Status -ne 'Stopped').Count) 'WINDOWS_RUNTIME_UNADMITTED_PROOF'
+}
+$timing.fenceMs=$clock.ElapsedMilliseconds-$fenceStart
+$serviceStart=$clock.ElapsedMilliseconds
+foreach($name in 'VirtualHypoV3-A2-Windows','VirtualHypoV3-Windows03-Adapter'){
+    $service=Get-Service -Name $name
+    if($service.Status -ne 'Stopped'){
+        if($service.Status -ne 'StopPending'){$service.Stop()}
+        $service.WaitForStatus([ServiceProcess.ServiceControllerStatus]::Stopped,[TimeSpan]::FromSeconds(30))
+    }
+}
+$timing.serviceStopMs=$clock.ElapsedMilliseconds-$serviceStart
+$budget=Get-WindowsRuntimeBudget (Read-WindowsRuntimePolicy $directory)
+Require ($runtime.BudgetPin -ceq $budget.Pin) 'WINDOWS_RUNTIME_BUDGET_VOLUME'
+$activeChild=Get-WindowsRuntimeDiskPath $budget.Root $runtime
+$preservedDir=$budget.PreservedRoot
+$preserved=Join-Path $preservedDir (Split-Path -Leaf $activeChild)
+$custodyPath=Join-Path $case 'custody-intent.json'
+$custody=if(Test-Path -LiteralPath $custodyPath){Read-WindowsRuntimeJson $custodyPath}
+if($custody){
+    Require ($custody.FileId -ceq $runtime.FileId -and $custody.Source -ieq $activeChild -and
+        $custody.Destination -ieq $preserved) 'WINDOWS_RUNTIME_RESET_STORAGE'
+}
+$child=$activeChild
+if(Test-Path -LiteralPath $preserved){
+    Require ($custody -and -not (Test-Path -LiteralPath $activeChild)) 'WINDOWS_RUNTIME_RESET_STORAGE'
+    Require ((Get-WindowsRuntimePlainItem $preservedDir $budget) -is [IO.DirectoryInfo]) 'WINDOWS_RUNTIME_RESET_STORAGE'
+    Assert-WindowsRuntimeAcl $preservedDir 'PreservedDirectory'
+    Assert-WindowsRuntimeAcl $preserved 'PreservedFile'
+    $child=$preserved
+}
+$vmSid=Get-WindowsRuntimeVmSid $vmId
+$vm=Target
+$drive=@(Get-VMHardDiskDrive -VM $vm)
+if($drive.Count){
+    Require ($child -ieq $activeChild -and $drive.Count -eq 1 -and $drive[0].Path -ieq $child -and $drive[0].ControllerType -eq 'SCSI' -and
+        $drive[0].ControllerNumber -eq 0 -and $drive[0].ControllerLocation -eq 0) 'WINDOWS_RUNTIME_RESET_ATTACHMENT'
+}
+Require ($authority.admission -ceq 'CLOSED' -and $authority.environmentId -ceq $runtime.EnvironmentId -and
+    (Get-Service -Name VirtualHypoV3-A2-Windows).Status -eq 'Stopped' -and
+    (Get-Service -Name VirtualHypoV3-Windows03-Adapter).Status -eq 'Stopped') 'WINDOWS_RUNTIME_RESET_LEDGER'
+if(-not $MaintenanceUnadmitted) {
+    if($drive.Count){
+        Require ($runtime.FileId -and (Get-WindowsRuntimePlainItem $child $budget) -is [IO.FileInfo] -and
+            (RuntimeFileId $child) -ceq $runtime.FileId) 'WINDOWS_RUNTIME_RESET_DISK_IDENTITY'
+    }
+    # This checkpoint identifies the old runtime for bounded recovery.
+    Write-WindowsRuntimeJson (Join-Path $case 'recovery-ready.json') ([ordered]@{EnvironmentId=$runtime.EnvironmentId;
+        SessionId=$runtime.SessionId;BudgetPin=$runtime.BudgetPin;FileId=$runtime.FileId;VhdId=$runtime.VhdId;ParentSha256=$parentHash})
+    $stopStart=$clock.ElapsedMilliseconds
+    $stopMode=Wait-WindowsRuntimePower $directory $runtime $runtime.SessionId 'RESET' $child $parent $HeldRuntimeLock
+    $timing.stopAndControlMs=$clock.ElapsedMilliseconds-$stopStart
+    $vm=Target
+    $drive=@(Get-VMHardDiskDrive -VM $vm)
+}
+$exists=Test-Path -LiteralPath $child
+if($exists){
+    Require ((Get-WindowsRuntimePlainItem $child $budget) -is [IO.FileInfo]) 'WINDOWS_RUNTIME_RESET_DISK_IDENTITY'
+    if ($child -ieq $activeChild) {
+        if($custody -and -not $drive.Count){
+            try { Assert-WindowsRuntimeAcl $child 'PreservedFile' }
+            catch { Assert-WindowsRuntimeAcl $child 'Child' $vmSid }
+        } else { Assert-WindowsRuntimeAcl $child 'Child' $vmSid }
+    }
+    $fileId=RuntimeFileId $child
+    $disk=Get-VHD -Path $child
+    Require ($disk.VhdType -eq 'Differencing' -and $disk.ParentPath -ieq $parent -and
+        $disk.Size -eq 96GB -and $disk.DiskIdentifier -ne [guid]::Empty) 'WINDOWS_RUNTIME_RESET_DISK_PIN'
+    if(-not $runtime.FileId){
+        # A creation interruption can precede pinning. The reserved name is
+        # in the pinned private volume, and may only be adopted for isolation.
+        Require ($runtime.Phase -ceq 'RESETTING' -and -not $runtime.SessionId -and
+            $vm.State -eq 'Off' -and -not $drive.Count -and -not $disk.Attached) 'WINDOWS_RUNTIME_RESET_DISK_IDENTITY'
+        $runtime.FileId=$fileId
+        $runtime.VhdId=([guid]$disk.DiskIdentifier).ToString('D')
+        Write-WindowsRuntimeState $directory $runtime
+    }
+    Require ($fileId -ceq $runtime.FileId -and $disk.DiskIdentifier -eq [guid]$runtime.VhdId) 'WINDOWS_RUNTIME_RESET_DISK_IDENTITY'
+} else {
+    Require (-not $runtime.FileId -and -not $drive.Count -and $vm.State -eq 'Off' -and -not $runtime.SessionId) 'WINDOWS_RUNTIME_RESET_DISK_MISSING'
+}
+
+if($MaintenanceUnadmitted){
+    Require ($drive.Count -eq 1 -and $exists -and $child -ieq $activeChild -and -not $disk.Attached -and
+        -not (Test-Path -LiteralPath (Join-Path $case 'maintenance-attempt.json'))) 'WINDOWS_RUNTIME_UNADMITTED_PROOF'
+    $stopMode=Wait-WindowsRuntimePower $directory $runtime $runtime.SessionId 'VERIFY_OFF' $child $parent $HeldRuntimeLock
+    Write-WindowsRuntimeJson (Join-Path $case 'maintenance-attempt.json') ([ordered]@{
+        OriginalGuardSha256=$original.Guard;OriginalBlockedSha256=$original.Blocked;OriginalG1Sha256=$original.G1;
+        OldReleaseSha256=$runtime.ReleaseSha256;Authority=$authority;RequestedAt=[DateTimeOffset]::UtcNow.ToString('o')})
+}
+if($exists -and -not $runtime.SessionId -and -not $drive.Count -and (Get-VHD -Path $child).Attached){
+    # A failed offline staging window may leave its own hive and host mount.
+    $hive='VHWindowsSession_'+$runtime.EnvironmentId
+    if(Test-Path -LiteralPath "Registry::HKEY_LOCAL_MACHINE\$hive"){
+        & "$env:SystemRoot\System32\reg.exe" unload "HKLM\$hive" | Out-Null
+        Require ($LASTEXITCODE -eq 0) 'WINDOWS_RUNTIME_RESET_HIVE'
+    }
+    Require ((RuntimeFileId $child) -ceq $runtime.FileId) 'WINDOWS_RUNTIME_RESET_DISK_IDENTITY'
+    Dismount-VHD -Path $child
+}
+# Recover the old disk using its pinned identity and actual reference graph.
+# Fresh G1 verifies the complete parent before creating another runtime.
+$detachStart=$clock.ElapsedMilliseconds
+if($exists){
+    Require (-not (Get-VHD -Path $child).Attached -and (RuntimeFileId $child) -ceq $runtime.FileId) 'WINDOWS_RUNTIME_RESET_DISK_BUSY'
+    foreach($vmRef in Get-VM){
+        $bindings=@(Get-VMHardDiskDrive -VM $vmRef)
+        foreach($snapshot in Get-VMSnapshot -VM $vmRef){$bindings+=@(Get-VMHardDiskDrive -VMSnapshot $snapshot)}
+        foreach($binding in $bindings){
+            if($vmRef.Id -eq $vmId -and $binding.Path -ieq $child){continue}
+            $next=$binding.Path
+            $visited=@{}
+            while($next){
+                Require ($next -ine $child -and -not $visited.ContainsKey($next)) 'WINDOWS_RUNTIME_RESET_DISK_REFERENCED'
+                $visited[$next]=$true
+                $next=(Get-VHD -Path $next).ParentPath
+            }
+        }
+    }
+    foreach($file in Get-ChildItem -LiteralPath (Split-Path -Parent $child) -File -Force){
+        Require (-not ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'WINDOWS_RUNTIME_REPARSE'
+        if($file.Extension -in '.vhdx','.avhdx','.vhd' -and $file.FullName -ine $child){
+            Require ((Get-VHD -Path $file.FullName).ParentPath -ine $child) 'WINDOWS_RUNTIME_RESET_DISK_REFERENCED'
+        }
+    }
+    $null=Wait-WindowsRuntimePower $directory $runtime $runtime.SessionId 'VERIFY_OFF' $child $parent $HeldRuntimeLock
+    Require ((Get-Service -Name VirtualHypoV3-A2-Windows).Status -eq 'Stopped' -and
+        (Get-Service -Name VirtualHypoV3-Windows03-Adapter).Status -eq 'Stopped') 'WINDOWS_RUNTIME_STOP_PENDING'
+    $drive=@(Get-VMHardDiskDrive -VM (Target))
+    if($drive.Count){
+        Require ((Target).State -eq 'Off' -and $drive.Count -eq 1 -and $drive[0].Path -ieq $child -and
+            $drive[0].ControllerType -eq 'SCSI' -and $drive[0].ControllerNumber -eq 0 -and
+            $drive[0].ControllerLocation -eq 0) 'WINDOWS_RUNTIME_RESET_ATTACHMENT'
+        Remove-VMHardDiskDrive -VMHardDiskDrive $drive[0]
+    }
+    Require (-not @(Get-VMHardDiskDrive -VM (Target)).Count -and
+        -not (Get-VHD -Path $child).Attached -and (RuntimeFileId $child) -ceq $runtime.FileId) 'WINDOWS_RUNTIME_RESET_DETACH'
+}
+$timing.referencesAndDetachMs=$clock.ElapsedMilliseconds-$detachStart
+$preserveStart=$clock.ElapsedMilliseconds
+if($exists -and $child -ieq $activeChild){
+    if(-not (Test-Path -LiteralPath $preservedDir)){
+        $acl=[Security.AccessControl.DirectorySecurity]::new()
+        $acl.SetSecurityDescriptorSddlForm('O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
+        [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($preservedDir),$acl)
+    }
+    Require ((Get-WindowsRuntimePlainItem $preservedDir $budget) -is [IO.DirectoryInfo]) 'WINDOWS_RUNTIME_RESET_STORAGE'
+    Assert-WindowsRuntimeAcl $preservedDir 'PreservedDirectory'
+    if(-not $custody){
+        Write-WindowsRuntimeJson $custodyPath ([ordered]@{Source=$activeChild;Destination=$preserved;FileId=$runtime.FileId})
+    }
+    Require ((RuntimeFileId $child) -ceq $runtime.FileId -and -not (Test-Path -LiteralPath $preserved)) 'WINDOWS_RUNTIME_RESET_DISK_IDENTITY'
+    $acl=[Security.AccessControl.FileSecurity]::new()
+    $acl.SetSecurityDescriptorSddlForm('O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)')
+    Set-Acl -LiteralPath $child -AclObject $acl
+    Assert-WindowsRuntimeAcl $child 'PreservedFile'
+    [IO.File]::Move($child,$preserved)
+    $child=$preserved
+    Assert-WindowsRuntimeAcl $child 'PreservedFile'
+    $sealed=Get-VHD -Path $child
+    Require ((RuntimeFileId $child) -ceq $runtime.FileId -and -not $sealed.Attached -and
+        $sealed.DiskIdentifier -eq [guid]$runtime.VhdId -and $sealed.ParentPath -ieq $parent) 'WINDOWS_RUNTIME_RESET_DISK_IDENTITY'
+}
+$recordFile=Join-Path $case 'isolation.json'
+if(-not (Test-Path -LiteralPath $recordFile)){
+    $record=[ordered]@{VmId="$vmId";EnvironmentId=$runtime.EnvironmentId;SessionId=$runtime.SessionId;
+        ParentSha256=$parentHash;ParentFullReads=0;ParentVerification='DEFERRED_TO_FRESH_G1';
+        FileId=$runtime.FileId;VhdId=$runtime.VhdId;Power='Off';DiskAttached=$false;
+        Disposition=$(if($exists){'PRESERVED_DETACHED'}else{'NO_DISK_CREATED'});
+        Child=$child;OriginalChild=$activeChild;NoGuestAdmission=[bool]$MaintenanceUnadmitted;ObservedAt=[DateTimeOffset]::UtcNow.ToString('o');Reason=$Reason;StopMode=$stopMode}
+    Write-WindowsRuntimeJson $recordFile $record
+}
+if($runtime.Phase -ceq 'RESETTING'){
+    $runtime=Set-WindowsRuntimePhase $runtime 'ISOLATED'
+    Write-WindowsRuntimeState $directory $runtime
+}
+$timing.preserveMs=$clock.ElapsedMilliseconds-$preserveStart
+$handoffStart=$clock.ElapsedMilliseconds
+if(!$MaintenanceUnadmitted){
+    $controllerSid=([Security.Principal.NTAccount]::new('NT SERVICE','VirtualHypoV3-A2-Windows')).Translate([Security.Principal.SecurityIdentifier]).Value
+    try { Save-WindowsBusinessArchive $nodeRoot $case $runtime $authority $controllerSid }
+    catch [IO.IOException] {
+        if(($_.Exception.HResult -band 65535) -in 32,33){throw 'WINDOWS_RUNTIME_ARCHIVE_BUSY'}
+        throw
+    }
+}
+$ledger=if($MaintenanceUnadmitted){Authority 'runtime-unadmitted' $runtime.EnvironmentId}
+else{Authority 'runtime-isolate' $runtime.EnvironmentId}
+Require ($ledger.generation -eq $authority.generation -and $ledger.sessionId -ceq $authority.sessionId -and
+    $ledger.environmentId -ceq $runtime.EnvironmentId -and $ledger.admission -ceq 'CLOSED') 'WINDOWS_RUNTIME_RESET_LEDGER'
+if($MaintenanceUnadmitted){
+    Require ($ledger.noGuestAdmission -eq $true -and $ledger.generation -eq $authority.generation -and
+        $ledger.sessionId -ceq $authority.sessionId -and $ledger.consumed -eq $authority.consumed -and
+        (Get-FileHash -LiteralPath $guardPath).Hash -ceq $original.Guard -and
+        (Get-FileHash -LiteralPath $blockedPath).Hash -ceq $original.Blocked -and
+        (Get-FileHash -LiteralPath $g1Path).Hash -ceq $original.G1 -and
+        -not @(Get-VMHardDiskDrive -VM (Target)).Count) 'WINDOWS_RUNTIME_UNADMITTED_PROOF'
+}
+Write-WindowsRuntimeJson (Join-Path $case 'ledger-receipt.json') $ledger
+$timing.ledgerAndBusinessStateMs=$clock.ElapsedMilliseconds-$handoffStart
+Write-WindowsRuntimeJson (Join-Path $directory 'last-reset.json') ([ordered]@{EnvironmentId=$runtime.EnvironmentId;
+    LedgerSessionId=$ledger.sessionId;Generation=$ledger.generation;Disposition='ISOLATED';Admission='CLOSED';ParentFullReads=0;ParentVerification='DEFERRED_TO_FRESH_G1';TimingMs=$timing})
+Move-Item -LiteralPath (Join-Path $directory 'runtime.json') -Destination (Join-Path $case 'runtime.json')
+if($MaintenanceUnadmitted){
+    [IO.File]::Move($guardPath,(Join-Path $case 'original-active.json'))
+    Write-WindowsRuntimeJson (Join-Path $case 'maintenance-completed.json') ([ordered]@{
+        CompletedAt=[DateTimeOffset]::UtcNow.ToString('o');EnvironmentId=$runtime.EnvironmentId;Authority=$ledger;
+        FileId=$runtime.FileId;Preserved=$child;Admission='CLOSED';OriginalBlockedSha256=$original.Blocked})
+    Write-WindowsRuntimeJson (Join-Path $application 'automatic-status\last.json') ([ordered]@{
+        Invocation=[guid]::NewGuid().ToString('N');Phase='RESET_DONE';VmId="$vmId";Power='Off';Dispatchable=$false;
+        PersistentRuntime=$true;ObservedAt=[DateTimeOffset]::UtcNow.ToString('o');Generation=$ledger.generation;
+        Reason='WINDOWS_UNADMITTED_MAINTENANCE_COMPLETE'})
+}
+$ledger

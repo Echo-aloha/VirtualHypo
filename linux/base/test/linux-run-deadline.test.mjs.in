@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import {randomUUID as id} from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import {initialize} from '../deploy/initialize.mjs';
+import {openLinuxGuest} from '../src/d-transport.mjs';
+import {target,storeId,deploymentId} from '../src/e-profile.mjs';
+import {Authority,files} from '../src/service-storage.mjs';
+import {TaskStore} from '../src/task-store.mjs';
+import {canonical} from '../src/task-model.mjs';
+import {file,request,observation,peer} from './b1-fixture.mjs';
+
+test('correlates split host and Guest deadlines and only accepts matching timely Adapter evidence',async t=>{
+  let now=1000000, mode='accepted', high=377;
+  t.mock.method(Date,'now',()=>now);
+  const pin={nodeId:target.nodeId,vmId:target.vmId,controllerEpoch:20,controllerInstanceId:id(),
+    deploymentId,serviceId:'0000c301-facb-11e6-bd58-64006a7986d3',configGeneration:2};
+  const session={...pin,bootId:id(),agentInstanceId:id()};
+  const binding={...session,jobId:id(),attemptId:id(),requestDigest:'0'.repeat(64)};
+  const hello={status:'ONLINE',storeId,highWater:377,writerConfirmed:true,active:null,fenced:false,
+    zero:true,workEmpty:true,cgroupV2:true,runner:38102,freeBytes:1,selftest:{},uid:38101,gid:38101,pid:2,
+    network:{offline:true,loopback:true,nonLoopback:0,externalRoutes:0},python:'3',
+    machineDigest:'@@VH_HEX_1@@',
+    port:49921,dispatchable:false,operations:[]};
+  const audit=[];
+  const rpc=openLinuxGuest(pin,async q=>{
+    assert.equal(q.deadlineUtc-now,15000);
+    assert.equal(q.rpcBudgetMs,9500);
+    const notSent={kind:'ADAPTER_RUN_NOT_SENT',requestId:q.requestId,binding,recordedAt:now+13000,
+      reason:mode==='toolsNotSent'?'TOOLS':'HOST_PREP_DEADLINE'};
+    now+=13000;
+    if(q.op==='run'){
+      if(mode==='wrongBinding')notSent.binding={...binding,attemptId:id()};
+      if(mode==='late')now+=12000;
+      if(['notSent','toolsNotSent','wrongBinding','late'].includes(mode))return {ok:false,requestId:q.requestId,notSent};
+      if(mode==='lost')return {ok:false,requestId:q.requestId,stage:'response',sent:200};
+      if(mode==='partial')return {ok:false,requestId:q.requestId,stage:'send',sent:20};
+    }
+    const rpcDeadlineUtc=now+q.rpcBudgetMs;
+    const body=q.op==='hello'?{...hello,highWater:high}:
+      {status:'ACCEPTED',storeId,highWater:++high,targetBinding:binding,duplicate:false};
+    const {rpcBudgetMs,...wire}=q;
+    return {ok:true,requestId:q.requestId,rpcDeadlineUtc,sent:250,peer:pin.vmId+'/'+pin.serviceId,
+      reply:{...wire,deadlineUtc:rpcDeadlineUtc,binding:session,payload:{data:Buffer.from(canonical(body)).toString('base64')}}};
+  },row=>audit.push(row),{splitDeadlines:true,priorEpoch:19,deploymentId,nodeId:pin.nodeId,storeId,observe(){}});
+  await rpc('hello');
+  assert.equal((await rpc('run',{binding})).status,'ACCEPTED');
+  mode='notSent';
+  assert.equal((await rpc('run',{binding})).status,'NOT_SENT');
+  assert.equal(audit.filter(row=>row.event==='RUN_NOT_SENT').length,1);
+  mode='toolsNotSent';
+  assert.equal((await rpc('run',{binding})).receipt.reason,'TOOLS');
+  for(const [scenario,code,sendObservation] of [['wrongBinding','NOT_SENT_EVIDENCE'],['late','CORRELATION'],
+    ['lost','TRANSPORT_FAILURE','FRAME_SENT'],['partial','TRANSPORT_FAILURE','SEND_UNCERTAIN']]){
+    mode=scenario;
+    await rpc('hello');
+    await assert.rejects(rpc('run',{binding}),e=>e.code===code&&e.effects==='UNKNOWN'&&
+      e.transport?.sendObservation===sendObservation);
+    await assert.rejects(rpc('run',{binding}),/NO_SESSION/);
+  }
+  assert.equal(audit.filter(row=>row.event==='RUN_NOT_SENT').length,2);
+});
+
+for (const reason of ['WORKER_STALE','TOOLS']) test(`SQLite ${reason} no-send settlement preserves single attempt, idempotency and high-water`,()=>{
+  const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'vh-e48-')));
+  for(const dir of ['state','config'])fs.mkdirSync(path.join(root,'linux',dir),{recursive:true});
+  const sid='S-1-5-21-11-22-33-1001';
+  initialize(root,'linux',{controllerEpoch:19,deployment:target,storeId,highWater:377});
+  const {config,anchor}=files(root,'linux');
+  const cfg=JSON.parse(fs.readFileSync(config));
+  function open(){
+    const journal=new Authority(cfg,anchor);
+    const store=new TaskStore({...cfg,root,journal,owner:journal.owner,checkpoint:journal.checkpoint},x=>x);
+    return {journal,store};
+  }
+  let {journal,store}=open();
+  const start=key=>{
+    const job=store.submit(sid,{...request(),idempotencyKey:key},[file()]);
+    store.observeLinux(observation);
+    const claim=store.claim();store.prepare(claim);
+    const {token,binding}=store.intent(claim,peer());
+    return {job,token,proof:{kind:'ADAPTER_RUN_NOT_SENT',requestId:id(),binding,reason,recordedAt:Date.now()}};
+  };
+  try{
+    store.takeover();
+    const a=start('deadline-before-wire');
+    assert.throws(()=>store.notSent(a.token,{...a.proof,binding:{...a.proof.binding,attemptId:id()}}),/NOT_SENT_EVIDENCE/);
+    const closed=store.notSent(a.token,a.proof);
+    assert.equal(closed.phase,'CLOSED');assert.equal(closed.verdict,'FAILED');
+    assert.equal(closed.execution,'NOT_STARTED');assert.equal(closed.cleanup,'NOT_REQUIRED');
+    assert.equal(store.inspect().slot,null);
+    assert.equal(store.submit(sid,{...request(),idempotencyKey:'deadline-before-wire'},[file()]),a.job);
+    assert.throws(()=>store.notSent(a.token,a.proof),/STALE_CLAIM/);
+    if(reason==='TOOLS'){
+      const closedEpoch=journal.owner.controllerEpoch;
+      store.observeLinux(observation);
+      assert.equal(store.inspect().node.eligibility,'QUARANTINED');
+      store.close();journal.close();
+      ({journal,store}=open());
+      assert.equal(journal.owner.controllerEpoch,closedEpoch+1);
+      store.takeover();
+      for(const recover of [()=>store.inspect(),()=>store.observeLinux(observation)]){
+        recover();
+        const node=store.inspect().node;
+        assert.equal(node.eligibility,'QUARANTINED');assert.equal(node.reason,'TOOLS');
+        assert.equal(store.claim(),null);
+      }
+      assert.equal(journal.db.prepare('SELECT high FROM guest_head WHERE k=1').get().high,377);
+      const proof={boot:id(),agent:id(),policyDigest:'a'.repeat(64)};
+      assert.throws(()=>store.recheckToolPolicyClosed({...proof,boot:'wrong'}),/TOOLS_RECHECK/);
+      store.recheckToolPolicyClosed(proof);
+      assert.equal(store.inspect().node.eligibility,'CLOSED');
+      assert.equal(store.claim(),null);
+      assert.throws(()=>store.recheckToolPolicyClosed(proof),/TOOLS_RECHECK/);
+      return;
+    }
+    const b=start('timeout-before-response');
+    store.uncertain(b.token);
+    assert.throws(()=>store.notSent(b.token,b.proof),/NOT_SENT_EVIDENCE/);
+    store.exhaust(b.token);
+    assert.equal(store.inspect().active.verdict,'INDETERMINATE');
+    assert.equal(store.inspect().active.execution,'UNKNOWN');
+    assert.equal(store.inspect().slot.attemptId,b.token.attemptId);
+    assert.throws(()=>store.recheckToolPolicyClosed({boot:id(),agent:id(),policyDigest:'a'.repeat(64)}),/TOOLS_RECHECK/);
+    assert.equal(journal.db.prepare('SELECT high FROM guest_head WHERE k=1').get().high,377);
+  }finally{store.close();journal.close();}
+});

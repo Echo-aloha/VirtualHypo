@@ -1,0 +1,116 @@
+#requires -Version 7.0
+$ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot '..\deploy\windows-runtime-state.ps1')
+
+function Assert-Power([bool]$Condition,[string]$Message) {
+    if (-not $Condition) { throw $Message }
+}
+function Assert-PowerError([scriptblock]$Action,[string]$Code) {
+    try { $null=& $Action } catch {
+        if ($_.Exception.Message -ceq $Code) {return}
+        throw
+    }
+    throw "Expected $Code"
+}
+
+$sample=[ordered]@{State='Off';EnabledState=3;RequestedState=5;TransitioningToState=$null;WorkerId=$null;ActiveJobs=0}
+Assert-Power (Get-WindowsPowerVerdict $sample $true).Off 'Observed CIM RequestedState 5 must qualify with settled evidence.'
+$sample.RequestedState=12
+Assert-Power (Get-WindowsPowerVerdict $sample $true).Off 'Documented CIM RequestedState 12 must qualify.'
+$sample.RequestedState=5
+$sample.WorkerId=700
+Assert-Power (-not (Get-WindowsPowerVerdict $sample $true).Off) 'Off with a worker must be rejected.'
+$sample.WorkerId=$null
+$sample.ActiveJobs=1
+Assert-Power (-not (Get-WindowsPowerVerdict $sample $true).Off) 'Off with an active job must be rejected.'
+$sample.ActiveJobs=0
+Assert-Power (-not (Get-WindowsPowerVerdict $sample $false).Off) 'Off with a pending local control request must be rejected.'
+$sample.TransitioningToState=2
+Assert-Power (-not (Get-WindowsPowerVerdict $sample $true).Off) 'A provider transition must be rejected.'
+$sample.TransitioningToState=$null
+$parent=[ordered]@{FileId=('0x'+'a'*32);VhdId=[guid]::NewGuid().ToString('D');Length=32;LastWriteTicks=245;Acl='protected'}
+$another=[ordered]@{FileId=$parent.FileId;VhdId=$parent.VhdId;Length=32;LastWriteTicks=245;Acl='protected'}
+Assert-Power (Test-WindowsRuntimeParentIdentity $parent $another) 'The pinned parent metadata must match.'
+$another.FileId='0x'+'b'*32
+Assert-Power (-not (Test-WindowsRuntimeParentIdentity $parent $another)) 'A replacement parent file must fence reuse.'
+$another.FileId=$parent.FileId
+$another.Length=33
+Assert-Power (-not (Test-WindowsRuntimeParentIdentity $parent $another)) 'Parent physical metadata drift must fence reuse.'
+Assert-Power (Test-WindowsRuntimeParentUse $false $null $false) 'Detached parent must be allowed.'
+Assert-Power (Test-WindowsRuntimeParentUse $true $null $true) 'The fixed running VM may use its verified parent.'
+Assert-Power (-not (Test-WindowsRuntimeParentUse $true $null $false)) 'A reference without verified binding must be rejected.'
+Assert-Power (-not (Test-WindowsRuntimeParentUse $true 0 $true)) 'A host-mounted parent must be rejected even with a verified VM child.'
+$running=[ordered]@{State='Running';EnabledState=2;RequestedState=5;TransitioningToState=$null;WorkerId=700;ActiveJobs=0}
+Assert-Power (Get-WindowsPowerVerdict $running $true).CanStop 'Running with RequestedState 5 and no competing control can stop.'
+
+# Exercise persisted asynchronous evidence with a fake CIM provider response.
+$directory=Join-Path ([IO.Path]::GetTempPath()) ('vh3-power-test-'+[guid]::NewGuid().ToString('N'))
+$null=New-Item -ItemType Directory -Path $directory
+$lock=[IO.File]::Open((Join-Path $directory 'runtime.lock'),[IO.FileMode]::CreateNew,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+$session=[guid]::NewGuid().ToString('N')
+$runtime=New-WindowsRuntimeState ([guid]'@@VH_GUID_1@@') ('a'*64) ('A'*64) ('B'*64) ('C'*64)
+$runtime=Set-WindowsRuntimePhase $runtime 'STAGED' -FileId ('0x'+'c'*32) -VhdId ([guid]::NewGuid().ToString('D'))
+$runtime=Set-WindowsRuntimePhase $runtime 'ACTIVE' -SessionId $session
+$file=Join-Path $directory ('power-'+$runtime.EnvironmentId+'-'+$session+'-START.json')
+try {
+    $script:providerJob=[pscustomobject]@{InstanceID='Microsoft:@@VH_GUID_2@@';JobState=4;ErrorCode=0}
+    function Get-CimInstance($Namespace,$ClassName,$Filter,$OperationTimeoutSec,$ErrorAction) {
+        Assert-Power ($ClassName -ceq 'Msvm_ConcreteJob' -and $Filter -ceq "InstanceID='$($script:providerJob.InstanceID)'") 'Candidate queried a different asynchronous job.'
+        $script:providerJob
+    }
+    Write-WindowsRuntimeJson $file ([ordered]@{Operation='START';Status='JOB';VmId=$runtime.VmId;EnvironmentId=$runtime.EnvironmentId;
+        SessionId=$session;Deadline=0;ReturnValue=4096;JobId=$script:providerJob.InstanceID;JobState=$null;JobError=$null})
+    $job=Read-WindowsPowerEvidence $directory $runtime $session 'START' $lock
+    Assert-Power ($job.Status -ceq 'JOB') 'An active job must remain pending.'
+    $script:providerJob.JobState=10
+    $script:providerJob.ErrorCode=1
+    $job=Read-WindowsPowerEvidence $directory $runtime $session 'START' $lock
+    Assert-Power ($job.Status -ceq 'FAILED' -and $job.JobState -eq 10) 'A failed terminal job must retain its real outcome.'
+
+    # Simulate the three settled observations and a graceful deadline. A known
+    # release timeout orders Reset, and only Reset may dispatch force.
+    $offFixture=$sample
+    $script:observedState=$running
+    $script:grace=[ordered]@{Status='SUCCEEDED';Deadline=0}
+    $script:force=$null
+    $script:sampleCount=0
+    $script:start=[ordered]@{Status='SUCCEEDED';Deadline=0}
+    $script:sent=@()
+    function Read-WindowsPowerEvidence($Directory,$Runtime,$Session,$Operation,$Lock) {
+        switch -CaseSensitive ($Operation) {
+            'START' {$script:start}
+            'GRACEFUL' {$script:grace}
+            'FORCE' {$script:force}
+        }
+    }
+    function Read-WindowsPowerObservation($VmId) {
+        $script:sampleCount++
+        if ($script:sampleCount -gt 10) { throw 'WINDOWS_RUNTIME_STOP_PENDING' }
+        $script:observedState
+    }
+    function Start-Sleep($Milliseconds) {}
+    function Start-WindowsPowerRequest($Directory,$Runtime,$Session,$Operation,$Observed,$Child,$Parent,$Lock,$WaitSeconds) {
+        $script:sent+=@($Operation)
+        Assert-Power ($Operation -ceq 'FORCE') 'Unexpected power command.'
+        $script:force=[ordered]@{Status='SUCCEEDED';Deadline=0}
+        $script:observedState=$offFixture
+    }
+    Assert-PowerError {Wait-WindowsRuntimePower $directory $runtime $session 'RELEASE' '' '' $lock} 'WINDOWS_RUNTIME_RESET_REQUIRED'
+    Assert-Power ($script:sent.Count -eq 0) 'Normal Release must never issue a forced stop.'
+    $script:sampleCount=0
+    $mode=Wait-WindowsRuntimePower $directory $runtime $session 'RESET' '' '' $lock
+    Assert-Power ($mode -ceq 'FORCE' -and $script:sent.Count -eq 1) 'Reset may issue force once and must record isolation mode.'
+    Assert-PowerError {Wait-WindowsRuntimePower $directory $runtime $session 'VERIFY_RELEASE' '' '' $lock} 'WINDOWS_RUNTIME_RESET_REQUIRED'
+    $script:force=$null
+    $script:grace=$null
+    $script:start=[ordered]@{Status='JOB';Deadline=0}
+    $script:sampleCount=0
+    Assert-PowerError {Wait-WindowsRuntimePower $directory $runtime $session 'RESET' '' '' $lock} 'WINDOWS_RUNTIME_STOP_PENDING'
+    Assert-Power ($script:sent.Count -eq 1) 'An unfinished start cannot permit detach or another request.'
+} finally {
+    $lock.Dispose()
+    Remove-Item -LiteralPath (Join-Path $directory 'runtime.lock')
+    if(Test-Path -LiteralPath $file){Remove-Item -LiteralPath $file}
+    [IO.Directory]::Delete($directory)
+}
+'WINDOWS_POWER_TEST_PASS'

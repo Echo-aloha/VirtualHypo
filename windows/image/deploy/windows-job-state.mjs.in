@@ -1,0 +1,607 @@
+import {closeSync,openSync,readSync,copyFileSync,mkdtempSync,rmSync,constants,readdirSync,readFileSync,lstatSync,realpathSync} from 'node:fs';
+import {createHash,randomUUID} from 'node:crypto';
+import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {initialize} from './initialize.mjs';
+import {digest, requireThat as need, uuid, workspaceCleanupConfirmed} from '../src/task-model.mjs';
+import {verifyWindowsArchiveFiles,openWindowsAuthority, invalidateWindowsSession, recordWindowsSessionRetired,recordWindowsSessionPreserved,
+  restoreUnusedWindowsReservation, requireWindowsDevelopmentGrant, recordWindowsUnusedSessionPreserved, windowsCanReserveSession, windowsProofBootId, windowsRuntimeSession, controlWindowsRuntime, windowsVhdId, recordWindowsRuntimeIsolation, recordWindowsMaintenanceRetirement} from '../src/windows-authority.mjs';
+import {ProjectStore,provision as provisionProjects} from '../src/project-store.mjs';
+import {Authority,files} from '../src/service-storage.mjs';
+import {TaskStore} from '../src/task-store.mjs';
+
+const root='@@VH_HOST_ROOT_1@@\\VirtualHypoV3-Windows03';
+const installed='@@VH_HOST_ROOT_2@@\\VirtualHypoV3-Windows03\\Controller\\deploy';
+const nodeRoot=path.join(root,'windows');
+const automatic=path.join(nodeRoot,'security','automatic');
+const spool=path.join(nodeRoot,'state','project-v2.sqlite');
+
+function settled(jobs, session, request, sid, jobId=null, unstarted=false) {
+  jobs.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; BEGIN');
+  try {
+    need(jobs.prepare('SELECT purpose FROM schema_version WHERE singleton=1').get()?.purpose==='WINDOWS_DEV' &&
+      !jobs.prepare("SELECT 1 FROM jobs WHERE phase<>'CLOSED' LIMIT 1").get() &&
+      !jobs.prepare('SELECT 1 FROM active_slot LIMIT 1').get(),'WINDOWS_JOBS_NOT_SETTLED','STORAGE');
+    const row=jobs.prepare(`SELECT j.jobId,j.phase,j.facts,r.receiptDigest,r.body,v.verdict,x.binding
+      FROM jobs j JOIN execution_attempts x ON x.jobId=j.jobId
+      JOIN cleanup_intents i ON i.attemptId=x.attemptId
+      JOIN cleanup_receipts r ON r.cleanupOpId=i.cleanupOpId JOIN verdicts v ON v.jobId=j.jobId
+      WHERE j.requestDigest=? AND j.submitterSid=? AND j.platform='windows' AND (? IS NULL OR j.jobId=?)`).get(request.bodyDigest,sid,jobId,jobId);
+    if (!row && jobId && unstarted) {
+      const old=jobs.prepare("SELECT j.facts,v.verdict FROM jobs j JOIN verdicts v ON j.jobId=v.jobId WHERE j.jobId=? AND j.requestDigest=? AND j.submitterSid=? AND j.phase='CLOSED' AND j.platform='windows' AND NOT EXISTS(SELECT 1 FROM execution_attempts x WHERE x.jobId=j.jobId)")
+        .get(jobId,request.bodyDigest,sid);
+      const facts=old?JSON.parse(old.facts):null;
+      need(['FAILED','CANCELLED'].includes(old?.verdict) && facts?.execution==='NOT_STARTED' &&
+        facts.cleanup==='NOT_REQUIRED' && !facts.disputed,'WINDOWS_JOBS_NOT_SETTLED','STORAGE');
+      return {jobId,verdict:old.verdict,receiptDigest:null};
+    }
+    need(row?.phase==='CLOSED' && ['PASSED','FAILED','CANCELLED','TIMED_OUT'].includes(row.verdict),
+      'WINDOWS_JOBS_NOT_SETTLED','STORAGE');
+    const receipt=JSON.parse(row.body);
+    const facts=JSON.parse(row.facts);
+    need(receipt.source==='WINDOWS_JOB_OBJECT' && receipt.success && receipt.processesZero &&
+      workspaceCleanupConfirmed(receipt) && receipt.protectedRootVerified && !facts.disputed &&
+      digest(receipt)===row.receiptDigest && digest(receipt.targetBinding)===digest(JSON.parse(row.binding)) &&
+      receipt.targetBinding.bootId===session.bootId && facts.receiptDigest===row.receiptDigest,
+      'WINDOWS_JOB_CLEANUP_NOT_CONFIRMED','STORAGE');
+    return {jobId:row.jobId,verdict:row.verdict,receiptDigest:row.receiptDigest};
+  } finally { jobs.exec('ROLLBACK'); }
+}
+
+function runtimeSettlement(db,current,sid) {
+  const requests=db.prepare('SELECT c.*,u.uploadId FROM consumed c LEFT JOIN runtime_upload u ON c.requestId=u.requestId WHERE c.generation=? ORDER BY c.usedAt,c.requestId').all(current.generation);
+  const jobs=new DatabaseSync(path.join(nodeRoot,'state','jobs.sqlite'),{readOnly:true,timeout:1000});
+  let projects;
+  try {
+    projects=new DatabaseSync(spool,{readOnly:true,timeout:1000});
+    projects.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; BEGIN');
+    need(!jobs.prepare("SELECT 1 FROM jobs WHERE phase<>'CLOSED' LIMIT 1").get() &&
+      !jobs.prepare('SELECT 1 FROM active_slot LIMIT 1').get(),'WINDOWS_JOBS_NOT_SETTLED','STORAGE');
+    need(!projects.prepare("SELECT 1 FROM uploads WHERE sid=? AND phase<>'RELEASED' AND json_extract(meta,'$.busyUntil')>? LIMIT 1").get(sid,Date.now()),
+      'WINDOWS_ARTIFACT_DELIVERY_NOT_SETTLED','STORAGE');
+    const completed=requests.map(request=>{
+      const upload=projects.prepare('SELECT phase,meta,id,job,rd FROM uploads WHERE id=? AND sid=?').get(request.uploadId??'',sid);
+      const meta=upload?.phase==='RELEASED'?JSON.parse(upload.meta):null;
+      need(uuid(upload?.job) && upload.rd===request.bodyDigest && meta?.boot===current.bootId &&
+        ['DELIVERED','ABANDONED','EXPIRED','NOT_STARTED'].includes(meta.reason) &&
+        !projects.prepare('SELECT 1 FROM parts WHERE id=? LIMIT 1').get(upload.id) &&
+        !projects.prepare('SELECT 1 FROM intents WHERE id=? LIMIT 1').get(upload.id) &&
+        !projects.prepare('SELECT 1 FROM outputs WHERE job=? LIMIT 1').get(upload.job),
+        'WINDOWS_ARTIFACT_DELIVERY_NOT_SETTLED','STORAGE');
+      return settled(jobs,current,request,sid,upload.job,meta.reason==='NOT_STARTED');
+    });
+    need(new Set(completed.map(job=>job.jobId)).size===completed.length &&
+      jobs.prepare('SELECT count(*) n FROM jobs').get().n===completed.length,
+      'WINDOWS_JOBS_NOT_SETTLED','STORAGE');
+    return {jobs:completed.length,...completed.at(-1)};
+  } finally { projects?.close(); jobs.close(); }
+}
+
+// SQLite may replay a hot journal or rebuild a WAL index on open. Only
+// open a disposable, private copy of the complete, committed file set.
+function verifyArchive(dir,runtime,current,businessRoot){
+  const check=ok=>need(ok,'WINDOWS_RUNTIME_RESET_BUSINESS_STORAGE','STORAGE');
+  const plain=file=>{
+    const stat=lstatSync(file);
+    check(stat.isFile()&&stat.nlink===1&&realpathSync(file).toLowerCase()===file.toLowerCase());
+    return file;
+  };
+  const bytes=file=>readFileSync(plain(file));
+  const buffer=Buffer.allocUnsafe(1024*1024);
+  function fingerprint(file){
+    const digest=createHash('sha256');
+    const fd=openSync(plain(file),'r');
+    try{
+      for(let n;(n=readSync(fd,buffer,0,buffer.length,null))!==0;)digest.update(buffer.subarray(0,n));
+      return digest.digest('hex').toUpperCase();
+    }finally{closeSync(fd);}
+  }
+  const hash=data=>createHash('sha256').update(data).digest('hex').toUpperCase();
+  const intent=bytes(path.join(dir,'archive-intent.json'));
+  const receipt=JSON.parse(bytes(path.join(dir,'archive-complete.json')));
+  const {Identity:id,Files:entries}=JSON.parse(intent);
+  check(receipt.IntentSha256===hash(intent)&&receipt.Count===entries.length&&digest(id)===digest(receipt.Identity)&&
+    id.Version===1&&id.EnvironmentId===runtime.EnvironmentId&&id.SessionId===runtime.SessionId&&
+    id.FileId===runtime.FileId&&id.VhdId===runtime.VhdId&&id.Release===runtime.ReleaseSha256&&
+    id.LedgerSession===current.sessionId&&id.Generation===current.generation);
+  verifyWindowsArchiveFiles(dir,entries);
+  const snapshot=mkdtempSync(path.join(dir,'verify-'));
+  try{
+    const names=new Set();
+    for(const {Area,Name,Sha256,Origin} of entries){
+      const database=/^(authority|jobs|project-v2)\.sqlite(-journal|-wal|-shm)?$/.test(Name);
+      const audit=/^package-(acceptance-[a-f0-9]{32}\.jsonl|diagnostic-[a-f0-9]{32}\.json)$/.test(Name);
+      check(!names.has(Name)&&(Area==='audit'&&Origin==='state'&&audit||
+        Area==='business'&&(database&&Origin==='state'||Name==='service.json'&&Origin==='config'||
+          Name==='business.json'&&Origin==='security')));
+      names.add(Name);
+      const source=path.join(dir,Area,Name);
+
+      if(database){
+        check(entries.some(e=>e.Name===Name.split('.sqlite')[0]+'.sqlite'&&e.Area==='business'));
+        const target=path.join(snapshot,Name);
+        copyFileSync(source,target,constants.COPYFILE_EXCL);
+        check(fingerprint(target)===Sha256);
+      }
+    }
+    let outcomes=[];
+    for(const name of ['authority.sqlite','jobs.sqlite','project-v2.sqlite']){
+      if(!names.has(name))continue;
+      const filename=path.join(snapshot,name);
+      check(lstatSync(filename).size>=100);
+      const db=new DatabaseSync(filename,{timeout:1000});
+      try{
+        db.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON');
+        check(db.prepare('PRAGMA integrity_check(1)').get().integrity_check==='ok');
+        if(name==='jobs.sqlite')outcomes=db.prepare(
+          'SELECT j.jobId,j.phase AS storedPhase,v.verdict FROM jobs j LEFT JOIN verdicts v ON v.jobId=j.jobId ORDER BY j.jobId LIMIT 1025'
+        ).all();
+      }finally{db.close();}
+    }
+    verifyWindowsArchiveFiles(dir,entries);
+    check(hash(bytes(path.join(dir,'archive-intent.json')))===receipt.IntentSha256);
+    if(businessRoot){
+      const state=path.join(businessRoot,'state');
+      check(lstatSync(state).isDirectory()&&realpathSync(state).toLowerCase()===state.toLowerCase()&&
+        readdirSync(state).length===0&&!lstatSync(path.join(businessRoot,'config','service.json'),{throwIfNoEntry:false})&&
+        !lstatSync(path.join(businessRoot,'security','business.json'),{throwIfNoEntry:false}));
+    }
+    return {outcomes,archiveDigest:receipt.IntentSha256,names};
+  }finally{rmSync(snapshot,{recursive:true,force:true});}
+}
+
+export function archivedOutcomes(dir,runtime,current){
+  return verifyArchive(dir,runtime,current).outcomes;
+}
+
+// Run only after fencing, service stop and disk isolation. Never acquire
+// reservation eligibility before validation of the private SQLite copies.
+export function isolateArchivedRuntime(db,pin,dir,runtime,current,observed,businessRoot){
+  need(runtime.Phase==='ISOLATED'&&observed.EnvironmentId===runtime.EnvironmentId&&
+    observed.SessionId===runtime.SessionId&&observed.FileId===runtime.FileId&&
+    windowsVhdId(observed.VhdId)===windowsVhdId(runtime.VhdId)&&observed.ParentSha256===runtime.ParentSha256,
+    'WINDOWS_RUNTIME_ISOLATION_PROOF','AUTH');
+  const {outcomes,archiveDigest,names}=verifyArchive(dir,runtime,current,businessRoot);
+  if(db.prepare('SELECT 1 FROM consumed WHERE generation=? LIMIT 1').get(current.generation))
+    need(['jobs.sqlite','authority.sqlite','project-v2.sqlite'].every(name=>names.has(name)),
+      'WINDOWS_RUNTIME_RESET_BUSINESS_STORAGE','STORAGE');
+  const recorded=recordWindowsRuntimeIsolation(db,pin,{...observed,Generation:current.generation,
+    ArchiveIntentSha256:archiveDigest});
+  return {recorded,outcomes};
+}
+
+export function maintenanceEvidence(read,binding,requested,state,active,claim,window) {
+  const stop=read('security/automatic/'+requested+'/package-acceptance-failure.json').body;
+  const prior=read('security/g1.json');
+  const g1=prior.body;
+  const powerBase='security/automatic/power-'+state.EnvironmentId+'-'+state.SessionId+'-';
+  const start=read(powerBase+'START.json');
+  const grace=read(powerBase+'GRACEFUL.json');
+  const settled=(record,operation)=>record.body.Operation===operation && record.body.Status==='SUCCEEDED' &&
+    record.body.VmId?.toLowerCase()===binding.vmId && record.body.EnvironmentId===state.EnvironmentId &&
+    record.body.SessionId===state.SessionId &&
+    (record.body.ReturnValue===0 || record.body.ReturnValue===4096 && record.body.JobState===7 && record.body.JobError===0);
+  need(state.Phase==='ACTIVE' && state.VmId===binding.vmId && active.Invocation===requested && active.PersistentRuntime===true &&
+    claim.Invocation===requested && claim.RunId===window.RunId && claim.ReleaseDigest===window.ReleaseDigest &&
+    state.ReleaseSha256?.toLowerCase()===window.ReleaseDigest && window.VmId===binding.vmId &&
+    claim.EnvironmentId===state.EnvironmentId && window.EnvironmentId===state.EnvironmentId &&
+    window.FileId===state.FileId && window.VhdId?.toLowerCase()===state.VhdId?.toLowerCase() &&
+    stop.Invocation===requested && stop.RunId===window.RunId && stop.ReleaseDigest===window.ReleaseDigest &&
+    stop.SessionId===state.SessionId && stop.EnvironmentId===state.EnvironmentId &&
+    stop.FileId===state.FileId && stop.VhdId===state.VhdId && stop.Power==='Off' && stop.Admission==='CLOSED' &&
+    stop.Controller==='Stopped' && stop.Adapter==='Stopped' && stop.ReservedUnused===true && stop.G3==='UNRESOLVED' &&
+    ['BLOCKED','UNUSED_RETIRED_DISK_RETAINED'].includes(stop.Disposition) &&
+    g1.G1==='PASS' && g1.Admission==='CLOSED' && g1.VmId===binding.vmId && g1.SessionId===state.SessionId &&
+    g1.EnvironmentId===state.EnvironmentId && g1.ChildFileId===state.FileId &&
+    g1.ChildDiskId?.toLowerCase()===state.VhdId?.toLowerCase() && g1.ParentSha256===state.ParentSha256 &&
+    settled(start,'START') && settled(grace,'GRACEFUL') &&
+    Date.parse(start.body.RequestedAt)<Date.parse(grace.body.RequestedAt),
+    'WINDOWS_PACKAGE_ACCEPTANCE_RETIRE_PROOF','AUTH');
+  return {kind:'MAINTENANCE_UNUSED',vmId:binding.vmId,generation:stop.Generation,sessionId:state.SessionId,
+    environmentId:state.EnvironmentId,invocation:requested,runId:window.RunId,fileId:state.FileId,
+    vhdId:state.VhdId.toLowerCase(),bootId:windowsProofBootId(g1),parentDigest:state.ParentSha256.toLowerCase(),
+    releaseDigest:window.ReleaseDigest,g1Digest:prior.digest,startDigest:start.digest,shutdownDigest:grace.digest,
+    stopDigest:digest({Power:stop.Power,Admission:stop.Admission,Controller:stop.Controller,Adapter:stop.Adapter,ReservedUnused:stop.ReservedUnused})};
+}
+
+function requireIdleMaintenanceStores() {
+  const jobs=new DatabaseSync(path.join(nodeRoot,'state','jobs.sqlite'),{readOnly:true,timeout:1000});
+  let projects;
+  try {
+    projects=new DatabaseSync(spool,{readOnly:true,timeout:1000});
+    jobs.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON');
+    projects.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON');
+    need(!jobs.prepare('SELECT 1 FROM jobs LIMIT 1').get() && !jobs.prepare('SELECT 1 FROM active_slot LIMIT 1').get() &&
+      !projects.prepare("SELECT 1 FROM uploads WHERE sid<>'RETIRED' OR phase<>'RELEASED' OR job IS NOT NULL OR meta<>'{}' LIMIT 1").get() &&
+      ['parts','intents','outputs'].every(name=>!projects.prepare('SELECT 1 FROM '+name+' LIMIT 1').get()),
+      'WINDOWS_MAINTENANCE_WORK_REMAINS','STORAGE');
+  } finally { projects?.close(); jobs.close(); }
+}
+
+function protectedReceipt(relative) {
+  const file=path.join(nodeRoot,relative);
+  const stat=lstatSync(file);
+  need(stat.isFile() && stat.nlink===1 && stat.size>0 && stat.size<=131072 && realpathSync(file).toLowerCase()===file.toLowerCase(),
+    'WINDOWS_MAINTENANCE_EVIDENCE_PATH','STORAGE');
+  const bytes=readFileSync(file);
+  return {body:JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/,'')),digest:createHash('sha256').update(bytes).digest('hex')};
+}
+
+
+function main() {
+  const [operation, requested, ...extra]=process.argv.slice(2);
+  need(process.platform==='win32' && import.meta.dirname.toLowerCase()===installed.toLowerCase() &&
+    ['initialize','restore-unused','negative-grants','preserve-incident','preserve-unused-automatic','invalidate','retired','auto-preflight','auto-observe','auto-close','auto-release','runtime-fence','runtime-isolate','runtime-handoff','runtime-unadmitted','maintenance-fence','maintenance-retire-unused','maintenance-recover-retirement'].includes(operation) &&
+    (operation==='auto-preflight'?requested===undefined:/^[a-f0-9]{32}$/.test(requested)) && (operation==='maintenance-recover-retirement' ?
+      extra.length===1 && /^release-before-[a-z0-9-]{1,120}$/.test(extra[0]) : !extra.length),
+    'WINDOWS_JOB_STATE_INSTALLATION','AUTH');
+  const read=relative=>readFileSync(path.join(nodeRoot,relative),'utf8');
+  const {binding}=JSON.parse(read('config/channel.json'));
+  const sid=read('config/client.sid').trim();
+  const {db,pin}=openWindowsAuthority(nodeRoot,binding,sid);
+  try {
+    const current=db.prepare(`SELECT s.*,h.admission FROM session s JOIN host_state h
+      ON h.generation=s.generation WHERE h.singleton=1`).get();
+    if(operation==='maintenance-recover-retirement'){
+      const archive='security/'+extra[0]+'/';
+      const backup=leaf=>protectedReceipt(archive+leaf).body;
+      const state=backup('runtime.json.original');
+      const previousRelease=protectedReceipt(archive+'windows-release.json.original');
+      const tryAgain=backup('boot-retry.json');
+      const live=protectedReceipt('security/automatic/runtime.json').body;
+      const liveGuard=protectedReceipt('security/automatic/active.json').body;
+      const liveStart=protectedReceipt('security/automatic/storage-first-start.json').body;
+      const liveStop=protectedReceipt('security/automatic/'+liveGuard.Invocation+'/package-acceptance-failure.json').body;
+      const originalG1=protectedReceipt('security/automatic/'+requested+'/windows-g1.json');
+      const proof=maintenanceEvidence(protectedReceipt,binding,requested,state,backup('archived-active.json'),
+        backup('archived-package-acceptance-claimed.json'),backup('archived-package-acceptance-window.json'));
+      need(previousRelease.digest===proof.releaseDigest && previousRelease.body.VmId===binding.vmId &&
+        previousRelease.body.Dispatchable===false && previousRelease.body.WindowsFileStream===1 &&
+        tryAgain.OriginalInvocation===requested && tryAgain.OriginalG1Sha256?.toLowerCase()===originalG1.digest &&
+        originalG1.body.SessionId===proof.sessionId && originalG1.body.EnvironmentId===proof.environmentId &&
+        originalG1.body.VmId===proof.vmId && originalG1.body.ChildFileId===proof.fileId &&
+        originalG1.body.ChildDiskId?.toLowerCase()===proof.vhdId && windowsProofBootId(originalG1.body)===proof.bootId &&
+        tryAgain.PreviousSession===proof.sessionId && tryAgain.PreviousBootId===proof.bootId &&
+        liveStart.Phase==='CLAIMED' && liveStart.Invocation===liveGuard.Invocation && liveStart.RunId===tryAgain.RunId &&
+        liveStart.SessionId===tryAgain.SessionId && liveStart.PreviousSession===proof.sessionId &&
+        liveStart.PreviousBootId===proof.bootId && live.SessionId===tryAgain.SessionId &&
+        live.FileId===proof.fileId && live.VhdId?.toLowerCase()===proof.vhdId && live.EnvironmentId===proof.environmentId &&
+        live.VmId===proof.vmId && liveStop.SessionId===live.SessionId && liveStop.Generation===null &&
+        liveStop.Admission==='CLOSED' && liveStop.Power==='Off' && liveStop.Controller==='Stopped' &&
+        liveStop.Adapter==='Stopped' && liveStop.Disposition==='BLOCKED' &&
+        !db.prepare('SELECT 1 FROM session WHERE sessionId=?').get(live.SessionId),
+        'WINDOWS_MAINTENANCE_RECOVERY_CHAIN','AUTH');
+      requireIdleMaintenanceStores();
+      console.log(JSON.stringify(recordWindowsMaintenanceRetirement(db,pin,proof,{recover:true})));
+      return;
+    }
+
+    if(operation==='maintenance-fence'||operation==='maintenance-retire-unused'){
+      const fromAuto=name=>JSON.parse(read('security/automatic/'+name+'.json'));
+      const window=fromAuto('package-acceptance-window');
+      const claim=fromAuto('package-acceptance-claimed');
+      const active=fromAuto('active');
+      const state=fromAuto('runtime');
+      const release=createHash('sha256').update(readFileSync(path.join(installed,'windows-release.json'))).digest('hex');
+      need(active.Invocation===requested&&active.PersistentRuntime===true&&claim.Invocation===requested&&
+        claim.RunId===window.RunId&&claim.ReleaseDigest===release&&window.ReleaseDigest===release&&
+        state.ReleaseSha256.toLowerCase()===release&&window.VmId===binding.vmId&&state.VmId===binding.vmId&&
+        claim.EnvironmentId===state.EnvironmentId&&window.EnvironmentId===state.EnvironmentId&&
+        window.FileId===state.FileId&&window.VhdId.toLowerCase()===state.VhdId.toLowerCase(),
+        'WINDOWS_PACKAGE_ACCEPTANCE_FENCED','AUTH');
+      const owned=!!state.SessionId&&current?.sessionId===state.SessionId;
+      if(!owned){
+        need(operation==='maintenance-fence'&&current?.admission==='CLOSED'&&current.state==='RETIRED',
+          'WINDOWS_PACKAGE_ACCEPTANCE_AUTHORITY','AUTH');
+        console.log(JSON.stringify({operation,admission:'CLOSED',reservedUnused:false,generation:null}));
+        return;
+      }
+      const runtime=windowsRuntimeSession(db,current.generation);
+      need(runtime?.environmentId===state.EnvironmentId,'WINDOWS_PACKAGE_ACCEPTANCE_AUTHORITY','AUTH');
+      const reservedUnused=current.bootId===null&&['RESERVED','INVALIDATED','RETIRED'].includes(current.state)&&
+        !db.prepare('SELECT 1 FROM consumed WHERE generation=? LIMIT 1').get(current.generation);
+      if(operation==='maintenance-fence'){
+        if(reservedUnused)requireIdleMaintenanceStores();
+        if(current.state!=='RETIRED')invalidateWindowsSession(db,pin,current);
+      }else{
+        need(reservedUnused,'WINDOWS_PACKAGE_ACCEPTANCE_RETIRE','AUTH');
+        const proof=maintenanceEvidence(protectedReceipt,binding,requested,state,active,claim,window);
+        requireIdleMaintenanceStores();
+        const handoff=recordWindowsMaintenanceRetirement(db,pin,proof);
+        console.log(JSON.stringify({operation,admission:'CLOSED',reservedUnused,generation:current.generation,handoff}));
+        return;
+      }
+      console.log(JSON.stringify({operation,admission:'CLOSED',reservedUnused,generation:current.generation}));
+      return;
+    }
+    if(operation==='auto-preflight') {
+      need(current && windowsCanReserveSession(db,current,automatic),
+        current?.state==='INVALIDATED'?'WINDOWS_RUNTIME_RESET_INCOMPLETE':'WINDOWS_SESSION_NOT_RETIRED','AUTH');
+      const grant=JSON.parse(read('security/development-grant.json'));
+      console.log(JSON.stringify({operation,generation:current.generation,sessionId:current.sessionId,
+        permit:requireWindowsDevelopmentGrant(db,pin,grant)}));
+      return;
+    }
+    if(operation==='runtime-unadmitted'){
+      const state=JSON.parse(read('security/automatic/runtime.json'));
+      const present=db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='runtime_session'").get();
+      need(state.EnvironmentId===requested&&state.VmId===binding.vmId&&
+        ['RESETTING','ISOLATED'].includes(state.Phase)&&current.generation===21&&current.state==='RETIRED'&&
+        current.admission==='CLOSED'&&current.sessionId==='@@VH_HEX_3@@'&&
+        !db.prepare('SELECT 1 FROM session WHERE sessionId=?').get(state.SessionId)&&
+        (!present||!db.prepare('SELECT 1 FROM runtime_session WHERE environmentId=?').get(requested)),
+        'WINDOWS_RUNTIME_UNADMITTED_PROOF','AUTH');
+      console.log(JSON.stringify({operation,environmentId:requested,sessionId:current.sessionId,
+        admission:current.admission,generation:current.generation,noGuestAdmission:true,
+        consumed:db.prepare('SELECT count(*) n FROM consumed WHERE generation=?').get(current.generation).n}));
+      return;
+    }
+    if(operation==='runtime-handoff'){
+      const state=JSON.parse(read('security/automatic/runtime.json'));
+      const runtime=windowsRuntimeSession(db,current.generation);
+      need(state.EnvironmentId===requested && state.VmId===binding.vmId,'WINDOWS_RUNTIME_BINDING','AUTH');
+      if (!['ACTIVE','REUSABLE'].includes(state.Phase) || runtime?.environmentId!==requested || current.state!=='RETIRED' ||
+          (state.Phase==='ACTIVE' && state.SessionId!==current.sessionId)) {
+        console.log(JSON.stringify({retired:false}));
+        return;
+      }
+      const g1=JSON.parse(read('security/g1.json').replace(/^\uFEFF/,''));
+      const g3=JSON.parse(read('security/g3.json').replace(/^\uFEFF/,''));
+      need(current.admission==='CLOSED' && runtime.action==='RELEASE' && current.bootId===runtime.bootId &&
+        g1.G1==='PASS' && g1.VmId===binding.vmId && g1.SessionId===current.sessionId &&
+        g1.EnvironmentId===requested && windowsProofBootId(g1)===current.bootId &&
+        g3.G3==='PASS' && g3.RuntimeRetained===true && g3.Power==='Off' && g3.VmId===binding.vmId &&
+        g3.SessionId===current.sessionId && g3.EnvironmentId===requested && uuid(g3.RetirementId) &&
+        g1.ChildFileId===g3.ChildFileId && g3.ChildFileId===state.FileId &&
+        g1.ChildDiskId===g3.ChildDiskId && g3.ChildDiskId?.toLowerCase()===state.VhdId.toLowerCase() &&
+        g1.ParentSha256===g3.ParentSha256 && g3.ParentSha256===state.ParentSha256,
+        'WINDOWS_RUNTIME_HANDOFF_PROOF','AUTH');
+      const jobs=new DatabaseSync(path.join(nodeRoot,'state','jobs.sqlite'),{readOnly:true,timeout:1000});
+      let projects;
+      try {
+        projects=new DatabaseSync(spool,{readOnly:true,timeout:1000});
+        jobs.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON');
+        projects.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON');
+        need(!jobs.prepare('SELECT 1 FROM jobs LIMIT 1').get() &&
+          !jobs.prepare('SELECT 1 FROM active_slot LIMIT 1').get() &&
+          !projects.prepare("SELECT 1 FROM uploads WHERE sid<>'RETIRED' OR phase<>'RELEASED' OR job IS NOT NULL OR meta<>'{}' LIMIT 1").get() &&
+          ['parts','intents','outputs'].every(name=>!projects.prepare('SELECT 1 FROM '+name+' LIMIT 1').get()),
+          'WINDOWS_RUNTIME_HANDOFF_BUSINESS','STORAGE');
+      } finally { projects?.close(); jobs.close(); }
+      console.log(JSON.stringify({retired:true,sessionId:current.sessionId,generation:current.generation,
+        environmentId:requested,retirementId:g3.RetirementId,fileId:state.FileId,vhdId:state.VhdId}));
+      return;
+    }
+    if(operation==='runtime-fence'||operation==='runtime-isolate'){
+      const hostRuntime=JSON.parse(read('security/automatic/runtime.json'));
+      need(hostRuntime.EnvironmentId===requested && hostRuntime.VmId===binding.vmId &&
+        ['RESETTING','ISOLATED'].includes(hostRuntime.Phase),'WINDOWS_RUNTIME_BINDING','AUTH');
+      const active=windowsRuntimeSession(db,current.generation);
+      const matches=hostRuntime.SessionId!==null && current.sessionId===hostRuntime.SessionId &&
+        active?.environmentId===requested && current.parentDigest===hostRuntime.ParentSha256.toLowerCase();
+      let recorded=null,outcomes;
+      const dir=path.join(automatic,'reset-'+requested);
+      if (matches && current.state!=='RETIRED') {
+        invalidateWindowsSession(db,pin,current);
+        if (operation==='runtime-isolate') {
+          const observed=JSON.parse(read('security/automatic/reset-'+requested+'/isolation.json'));
+          ({recorded,outcomes}=isolateArchivedRuntime(db,pin,dir,hostRuntime,current,observed,nodeRoot));
+        }
+      } else {
+        need(windowsCanReserveSession(db,current,automatic),'WINDOWS_SESSION_NOT_RETIRED','AUTH');
+        if(operation==='runtime-isolate')outcomes=verifyArchive(dir,hostRuntime,current,nodeRoot).outcomes;
+      }
+      const consumed=db.prepare('SELECT count(*) n FROM consumed WHERE generation=?').get(current.generation).n;
+      console.log(JSON.stringify({operation,generation:current.generation,sessionId:current.sessionId,
+        environmentId:requested,admission:'CLOSED',consumed,recorded,outcomes}));
+      return;
+    }
+    const proof=JSON.parse(read('security/g1.json').replace(/^\uFEFF/,''));
+    need(proof.G1==='PASS' && proof.VmId===binding.vmId && proof.SessionId===requested && uuid(proof.BootChallenge),
+      'WINDOWS_UNVERIFIED_START','AUTH');
+    need(current?.sessionId===requested,'WINDOWS_SESSION_STALE','AUTH');
+    if(operation==='auto-close') {
+      if(current.state!=='RETIRED')invalidateWindowsSession(db,pin,current);
+      console.log(JSON.stringify({operation,sessionId:current.sessionId,generation:current.generation}));
+      return;
+    }
+    const runtime=windowsRuntimeSession(db,current.generation);
+    if(operation==='auto-release') {
+      need(runtime && current.state==='READY','WINDOWS_RUNTIME_ACTION','AUTH');
+      console.log(JSON.stringify(controlWindowsRuntime(db,pin,current,'RELEASE')));
+      return;
+    }
+    if(operation==='auto-observe') {
+      if (runtime) {
+        const status={operation,generation:current.generation,phase:current.state,action:runtime.action,
+          activity:runtime.activity,recoverable:false,consumed:!!db.prepare('SELECT 1 FROM consumed WHERE generation=?').get(current.generation)};
+        if(current.state==='READY') {
+          try { Object.assign(status,runtimeSettlement(db,current,sid),{recoverable:true}); }
+          catch(error) {
+            if (!['WINDOWS_JOBS_NOT_SETTLED','WINDOWS_JOB_CLEANUP_NOT_CONFIRMED','WINDOWS_ARTIFACT_DELIVERY_NOT_SETTLED'].includes(error.code)) throw error;
+          }
+        }
+        console.log(JSON.stringify(status));
+        return;
+      }
+      const request=db.prepare('SELECT * FROM consumed WHERE generation=?').get(current.generation);
+      const status={operation,generation:current.generation,phase:current.state,consumed:!!request,recoverable:false};
+      if(current.state==='READY' && request) {
+        const jobs=new DatabaseSync(path.join(nodeRoot,'state','jobs.sqlite'),{readOnly:true,timeout:1000});
+        let job;
+        try { job=settled(jobs,current,request,sid); }
+        catch(error) {
+          if (!['WINDOWS_JOBS_NOT_SETTLED','WINDOWS_JOB_CLEANUP_NOT_CONFIRMED'].includes(error.code)) throw error;
+        } finally { jobs.close(); }
+        if(job) {
+          const projects=new DatabaseSync(spool,{readOnly:true,timeout:1000});
+          try {
+            projects.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON');
+            const delivery=projects.prepare("SELECT phase,meta,id FROM uploads WHERE job=? AND sid=?").get(job.jobId,sid);
+            const meta=delivery?.phase==='RELEASED'?JSON.parse(delivery.meta):null;
+            status.recoverable=meta?.reason==='DELIVERED' && meta.boot===current.bootId &&
+              !projects.prepare('SELECT 1 FROM parts WHERE id=? LIMIT 1').get(delivery.id) &&
+              !projects.prepare('SELECT 1 FROM outputs WHERE job=? LIMIT 1').get(job.jobId);
+            Object.assign(status,job);
+          } finally { projects.close(); }
+        }
+      }
+      console.log(JSON.stringify(status));
+      return;
+    }
+    if(operation==='initialize'){
+      need(current.state==='RESERVED' && current.admission==='CLOSED','WINDOWS_ADMISSION_CLOSED','AUTH');
+      const deployment={platform:'windows',nodeId:binding.nodeId,vmId:binding.vmId,
+        configGeneration:1,resourcePolicyVersion:1};
+      const status=initialize(root,'windows',{purpose:'WINDOWS_DEV',deployment});
+      provisionProjects(spool);
+      console.log(JSON.stringify(status));
+    } else if(operation==='restore-unused') {
+      for(const [file,checks] of [[path.join(nodeRoot,'state','jobs.sqlite'),['jobs','active_slot']],
+        [spool,["uploads WHERE sid<>'RETIRED' OR phase<>'RELEASED' OR job IS NOT NULL OR meta<>'{}'",
+          'parts','intents','outputs']]]) {
+        const storage=new DatabaseSync(file,{readOnly:true,timeout:1000});
+        try {
+          storage.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON');
+          for(const check of checks)need(!storage.prepare('SELECT 1 FROM '+check+' LIMIT 1').get(),
+            'WINDOWS_SESSION_ALREADY_USED','STORAGE');
+        } finally { storage.close(); }
+      }
+      const generation=restoreUnusedWindowsReservation(db,pin,proof);
+      console.log(JSON.stringify({operation,sessionId:requested,generation}));
+    } else if(operation==='preserve-unused-automatic') {
+      const archive=path.join(nodeRoot,'incidents',requested,'disposition.json');
+      const stat=lstatSync(archive);
+      need(stat.isFile()&&stat.nlink===1&&stat.size<8192&&realpathSync(archive)===archive,
+        'WINDOWS_INCIDENT_STORAGE','STORAGE');
+      const observed=JSON.parse(readFileSync(archive,'utf8').replace(/^\uFEFF/,''));
+      need(proof.EnvironmentId===undefined && proof.Automatic===true && observed.SessionId===requested && observed.Child===proof.Child &&
+        observed.BootChallenge===proof.BootChallenge && observed.ChildFileId===proof.ChildFileId &&
+        observed.ParentSha256===proof.ParentSha256,'WINDOWS_INCIDENT_EVIDENCE_CONFLICT','AUTH');
+      for(const [file, checks] of [[path.join(nodeRoot,'state','jobs.sqlite'),['jobs','active_slot']],
+        [spool,["uploads WHERE sid<>'RETIRED' OR phase<>'RELEASED' OR job IS NOT NULL OR meta<>'{}'",
+          'parts','intents','outputs']]]) {
+        const storage=new DatabaseSync(file,{readOnly:true,timeout:1000});
+        try {
+          storage.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON');
+          for(const check of checks)need(!storage.prepare('SELECT 1 FROM '+check+' LIMIT 1').get(),
+            'WINDOWS_SESSION_ALREADY_USED','STORAGE');
+        } finally { storage.close(); }
+      }
+      console.log(JSON.stringify(recordWindowsUnusedSessionPreserved(db,pin,observed)));
+    } else if(operation==='preserve-incident') {
+      const archive=path.join(nodeRoot,'incidents',requested);
+      need(realpathSync(archive)===archive,'WINDOWS_INCIDENT_STORAGE','STORAGE');
+      const archived=name=>{
+        const file=path.join(archive,name), stat=lstatSync(file);
+        need(stat.isFile()&&stat.nlink===1&&realpathSync(file)===file,'WINDOWS_INCIDENT_STORAGE','STORAGE');
+        return file;
+      };
+      const observed=JSON.parse(readFileSync(archived('disposition.json'),'utf8').replace(/^\uFEFF/,''));
+      need(observed.SessionId===requested && observed.ChildFileId===proof.ChildFileId &&
+        observed.Child===proof.Child && observed.ParentSha256===proof.ParentSha256,
+        'WINDOWS_INCIDENT_EVIDENCE_CONFLICT','AUTH');
+      const consumed=db.prepare('SELECT bodyDigest FROM consumed WHERE generation=?').get(current.generation);
+      const old=JSON.parse(readFileSync(archived('service.json'),'utf8'));
+      need(old.purpose==='WINDOWS_DEV'&&old.deployment.vmId===binding.vmId&&
+        old.deployment.nodeId===binding.nodeId,'WINDOWS_INCIDENT_STORAGE','STORAGE');
+      archived('authority.sqlite');
+      archived('project-v2.sqlite');
+      const jobs=new DatabaseSync(archived('jobs.sqlite'),{readOnly:true,timeout:1000});
+      try{
+        const slot=jobs.prepare(`SELECT j.jobId,j.requestDigest,j.submitterSid,x.binding,v.verdict
+          FROM active_slot a JOIN jobs j ON a.jobId=j.jobId JOIN verdicts v ON j.jobId=v.jobId
+          JOIN execution_attempts x ON a.attemptId=x.attemptId
+          WHERE j.phase='CLOSED'`).get();
+        need(slot?.jobId===observed.JobId&&slot.verdict==='INDETERMINATE'&&slot.submitterSid===sid&&
+          slot.requestDigest===consumed?.bodyDigest&&JSON.parse(slot.binding).bootId===current.bootId&&
+          !jobs.prepare("SELECT 1 FROM jobs WHERE phase<>'CLOSED' LIMIT 1").get(),
+          'WINDOWS_INCIDENT_NOT_FENCED','STORAGE');
+      } finally { jobs.close(); }
+      console.log(JSON.stringify(recordWindowsSessionPreserved(db,pin,observed)));
+    } else if(operation==='negative-grants') {
+      // Record two refusals for live acceptance after the genuine request was
+      // consumed. Both are ineligible at the moment they enter the ledger.
+      need(current.state==='READY' && current.admission==='WINDOWS_DEV' && current.bootId===windowsProofBootId(proof) &&
+        db.prepare('SELECT 1 FROM consumed WHERE generation=?').get(current.generation),
+        'WINDOWS_NEGATIVE_GRANT_WINDOW','AUTH');
+      const now=Date.now();
+      const expired={id:randomUUID(),scope:'windows-dev',ownerSid:sid,deploymentId:binding.deploymentId,
+        issued:now-60000,expires:now-30000,revokedAt:null};
+      const revoked={...expired,id:randomUUID(),expires:null,revokedAt:now-1000};
+      const statement=db.prepare('INSERT INTO grants VALUES (?,?,?,?,?,?,?,?)');
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const output={};
+        for(const [test,record] of Object.entries({expired,revoked})){
+          const sha256=digest(record);
+          statement.run(record.id,sha256,record.scope,record.deploymentId,record.ownerSid,
+            record.issued,record.expires,record.revokedAt);
+          output[test]={id:record.id,sha256,expires:record.expires,revokedAt:record.revokedAt};
+        }
+        db.exec('COMMIT');
+        console.log(JSON.stringify(output));
+      } catch(error) { if(db.isTransaction)db.exec('ROLLBACK'); throw error; }
+    } else {
+      need(current.bootId===windowsProofBootId(proof),'WINDOWS_SESSION_STALE','AUTH');
+      let job;
+      if (runtime) {
+        need(runtime.action==='RELEASE','WINDOWS_RUNTIME_ACTION','AUTH');
+        job=runtimeSettlement(db,current,sid);
+      } else {
+        const request=db.prepare('SELECT * FROM consumed WHERE generation=?').get(current.generation);
+        need(request,'WINDOWS_JOBS_NOT_SETTLED','STORAGE');
+        const jobs=new DatabaseSync(path.join(nodeRoot,'state','jobs.sqlite'),{readOnly:true,timeout:1000});
+        try { job=settled(jobs,current,request,sid); } finally { jobs.close(); }
+        const projects=new DatabaseSync(spool,{readOnly:true,timeout:1000});
+        try {
+          projects.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON');
+          const delivered=projects.prepare("SELECT phase,meta,id FROM uploads WHERE job=? AND sid=?").get(job.jobId,sid);
+          const meta=delivered?.phase==='RELEASED'?JSON.parse(delivered.meta):null;
+          need(meta?.reason==='DELIVERED' && meta.boot===current.bootId &&
+            !projects.prepare('SELECT 1 FROM parts WHERE id=? LIMIT 1').get(delivered.id) &&
+            !projects.prepare('SELECT 1 FROM outputs WHERE job=? LIMIT 1').get(job.jobId),
+            'WINDOWS_ARTIFACT_DELIVERY_NOT_SETTLED','STORAGE');
+        } finally { projects.close(); }
+      }
+      let purge=null;
+      if(operation==='invalidate')invalidateWindowsSession(db,pin,current);
+      else {
+        const disk=JSON.parse(read('security/g3.json').replace(/^\uFEFF/,''));
+        need(disk.SessionId===requested && disk.VmId===binding.vmId && disk.G3==='PASS' &&
+          disk.ChildFileId===proof.ChildFileId && typeof disk.ChildFileId==='string' &&
+          disk.ChildDiskId===proof.ChildDiskId && uuid(disk.RetirementId) &&
+          (proof.EnvironmentId===undefined || (disk.RuntimeRetained===true &&
+            disk.EnvironmentId===proof.EnvironmentId && disk.Power==='Off')),
+          'WINDOWS_DISK_RETIREMENT_UNVERIFIED','AUTH');
+        const config=JSON.parse(read('config/service.json'));
+        let journal,store,projects;
+        try {
+          journal=new Authority(config,files(root,'windows').anchor);
+          store=new TaskStore({...config,root,journal,owner:journal.owner,checkpoint:journal.checkpoint},
+            candidate=>candidate===sid?sid:null);
+          need(store.takeover(true)==='RECHECK','WINDOWS_JOBS_NOT_SETTLED','STORAGE');
+          store.observeWindows({power:'OFF',agentHealth:'UNAVAILABLE',offline:false,capacity:false,exclusive:false});
+          projects=new ProjectStore(spool,store,sid);
+          need(projects.boot===current.bootId || (runtime && !job.jobs && projects.boot===null),'WINDOWS_SESSION_STALE','AUTH');
+          purge=projects.endSession('OFF');
+        } finally { projects?.close(); store?.close(); journal?.close(); }
+        recordWindowsSessionRetired(db,pin,current);
+      }
+      console.log(JSON.stringify({operation,sessionId:current.sessionId,generation:current.generation,...job,purge}));
+    }
+  } finally { db.close(); }
+}
+
+if (import.meta.main) {
+  try { main(); }
+  catch(error) {
+    // Only an explicit SQLite BUSY/LOCKED is retryable. Proof errors remain fenced.
+    if(process.argv[2]==='runtime-isolate' && error.code==='ERR_SQLITE_ERROR' &&
+       [5,6].includes(error.errcode & 255)) process.exitCode=75;
+    else if(process.argv[2]==='auto-preflight'&&error.code==='WINDOWS_RUNTIME_RESET_INCOMPLETE')process.exitCode=77;
+    else if(process.argv[2]==='runtime-isolate'&&
+      (error.code==='WINDOWS_RUNTIME_RESET_BUSINESS_STORAGE'||error.code==='ERR_SQLITE_ERROR'))process.exitCode=76;
+    else throw error;
+  }
+}

@@ -1,0 +1,75 @@
+"""Owner-attended local administration only. No network, secrets or command dispatch."""
+import argparse
+import json
+import os
+from pathlib import Path
+import sqlite3
+import sys
+import time
+import uuid
+
+
+def main():
+    if os.geteuid() or os.environ.get('SUDO_USER') != '@@VH_SERVICE_ACCOUNT_1@@' or not sys.stdin.isatty():
+        raise SystemExit('LOCAL_ADMIN_REQUIRED')
+    os.umask(0o077)
+    sys.path[:0] = ['/usr/local/lib/vh3-maint','/usr/local/lib/vh3d']
+    import maint_permit as maint
+    import maint_status as service
+    import c1_probe as wire
+    import task_authorization as task
+    from d_model import ROOT, valid, protected, digest, need
+    p = argparse.ArgumentParser()
+    subs = p.add_subparsers(dest='op', required=True)
+    for op in ('task-state','task-revoke','maint-state','maint-revoke'):
+        subs.add_parser(op).add_argument('id')
+    mi = subs.add_parser('maint-issue')
+    mi.add_argument('operation', choices=maint.ACTIONS)
+    mi.add_argument('seconds', type=int, choices=range(15,901), metavar='seconds')
+    ti = subs.add_parser('task-issue')
+    ti.add_argument('request_digest')
+    ti.add_argument('epoch', type=int)
+    ti.add_argument('seconds', type=int)
+    a = p.parse_args()
+    if hasattr(a,'id') and not valid(a.id):
+        raise SystemExit('INVALID_ID')
+    boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+    pin = service.current_pin()
+    if a.op == 'maint-issue':
+        at = time.time_ns() // 1000000
+        ticket = dict(permitId=str(uuid.uuid4()), requestId=str(uuid.uuid4()),
+                      issued=at, expires=at+a.seconds*1000)
+        maint.issue(pin,boot,a.operation,ticket)
+        state = maint.local_status(ticket['permitId'],pin,boot,wire.decode)
+    elif a.op.startswith('maint-'):
+        fn = maint.local_status if a.op == 'maint-state' else maint.revoke
+        state = fn(a.id,pin,boot,wire.decode)
+    elif a.op == 'task-issue':
+        state = task.issue_local(a.request_digest,a.epoch,a.seconds)
+    else:
+        if a.op == 'task-revoke':
+            task.revoke_local(a.id)
+        with task._exclusive():
+            policy = task._mode()
+            ref = next((x for x in policy['scopes'].values() if x['id'] == a.id),None)
+            need(ref is not None,'UNKNOWN_GRANT')
+            grant = task._read(task.CONF/('task-'+a.id+'.json'))
+            need(digest(grant) == ref['sha256'],'GRANT_SCOPE')
+            path = ROOT/'receipts.db'
+            protected(path)
+            db = sqlite3.connect(path.as_uri()+'?mode=ro',uri=True,timeout=1)
+            try:
+                db.execute('PRAGMA trusted_schema=OFF')
+                db.execute('BEGIN')
+                need(db.execute('PRAGMA integrity_check(1)').fetchall() == [('ok',)] and
+                     db.execute('SELECT instance FROM identity').fetchall() == [(policy['storeId'],)],'STORE')
+                attempt = task.consumption(db,a.id)
+                state = dict(id=a.id, expires=grant['expires'], consumed=attempt is not None,
+                             attempt=attempt, revoked=not task._absent(task.CONF/('task-revoked-'+a.id)))
+            finally:
+                db.close()
+    print(json.dumps(state,sort_keys=True))
+
+
+if __name__ == '__main__':
+    main()

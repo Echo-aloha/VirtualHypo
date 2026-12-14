@@ -1,0 +1,39 @@
+"""One-time ExecStartPre for the dedicated DynamicUser. Never opens a task store."""
+from pathlib import Path
+import hashlib
+import os
+import pwd
+import sqlite3
+
+BASE = Path('/usr/local/lib/vh3-maint')
+STATE = Path('/var/lib/vh3-maint-audit')
+
+
+def bootstrap():
+    if (os.geteuid() in (0, 38101, 38102) or pwd.getpwuid(os.geteuid()).pw_name != 'vh3maint'
+            or os.environ.get('STATE_DIRECTORY') != str(STATE)
+            or not Path('/run/vh3-maint-first-install').is_file()):
+        raise SystemExit('SCOPE')
+    schema = (BASE/'maint-audit.sql').read_bytes()
+    if hashlib.sha256(schema).hexdigest() != '@@VH_HEX_1@@':
+        raise SystemExit('SCHEMA')
+    path = STATE/'decisions.sqlite'
+    with path.open('xb') as f:
+        os.fchmod(f.fileno(), 0o600)
+    c = sqlite3.connect(path.as_uri() + '?mode=rw', uri=True)
+    try:
+        c.execute('PRAGMA synchronous=FULL')
+        c.executescript(schema.decode('ascii'))
+        if c.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
+            raise SystemExit('AUDIT')
+    finally:
+        c.close()
+    directory = os.open(STATE, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+if __name__ == '__main__':
+    bootstrap()

@@ -1,0 +1,245 @@
+#requires -Version 5.1
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$MediaRoot,
+    [System.Management.Automation.Runspaces.PSSession]$GuestSession
+)
+
+$ErrorActionPreference = 'Stop'
+$vmId = [guid]'@@VH_GUID_1@@'
+$serviceId = '0000c304-facb-11e6-bd58-64006a7986d3'
+$vm = Get-VM -Id $vmId
+$disk = @(Get-VMHardDiskDrive -VM $vm)
+if ($vm.Name -cne '@@VH_HOSTNAME_2@@' -or $vm.State -ne 'Running' -or
+    @(Get-VMNetworkAdapter -VM $vm).Count -ne 0 -or $disk.Count -ne 1 -or
+    $disk[0].Path -ine '@@VH_LOCATION_3@@\@@VH_HOSTNAME_4@@\recovery\windows-base.vhdx') {
+    throw 'Unexpected Windows VM identity, disk or isolation.'
+}
+
+$release = Join-Path $MediaRoot 'channel-release'
+$manifest = Get-Content -LiteralPath (Join-Path $MediaRoot 'channel-release.json') -Raw | ConvertFrom-Json
+$inventory = @(Get-ChildItem -LiteralPath $release -File -Recurse)
+if ($manifest.Count -ne $inventory.Count) { throw 'Release manifest inventory mismatch' }
+foreach ($entry in $inventory) {
+    $relative = $entry.FullName.Substring($release.Length + 1)
+    $matches = @($manifest | Where-Object Path -CEQ $relative)
+    if ($matches.Count -ne 1 -or $entry.Attributes -band [IO.FileAttributes]::ReparsePoint -or
+        (Get-FileHash -LiteralPath $entry.FullName -Algorithm SHA256).Hash -cne $matches[0].SHA256) {
+        throw "Release integrity mismatch: $relative"
+    }
+}
+
+$controller = 'VirtualHypoV3-Windows03-Controller'
+$adapter = 'VirtualHypoV3-Windows03-Adapter'
+$appFamily = '@@VH_HOST_ROOT_5@@\VirtualHypoV3-Windows03'
+$app = Join-Path $appFamily 'Controller'
+$dataFamily = '@@VH_HOST_ROOT_6@@\VirtualHypoV3-Windows03'
+$data = Join-Path $dataFamily 'windows'
+$registry = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\GuestCommunicationServices\' + $serviceId
+if ((Test-Path -LiteralPath $appFamily) -or (Test-Path -LiteralPath $dataFamily) -or
+    (Test-Path -LiteralPath $registry) -or (Get-Service -Name $controller,$adapter -ErrorAction SilentlyContinue)) {
+    throw 'A Windows deployment destination is already occupied.'
+}
+$log = Join-Path $MediaRoot 'guest-channel-status.log'
+function Write-Status([string]$Value) {
+    Add-Content -LiteralPath $log -Value ('{0:o} {1}' -f [DateTimeOffset]::Now, $Value)
+}
+$serviceSource = @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+namespace VirtualHypo.Windows.Deploy {
+    public static class ServiceRegistration {
+        [DllImport("advapi32.dll", EntryPoint="OpenSCManagerW", CharSet=CharSet.Unicode, SetLastError=true)]
+        static extern IntPtr OpenManager(string machine, string database, uint access);
+        [DllImport("advapi32.dll", EntryPoint="CreateServiceW", CharSet=CharSet.Unicode, SetLastError=true)]
+        static extern IntPtr Create(IntPtr manager, string name, string display, uint access, uint type, uint start,
+            uint error, string image, string group, IntPtr tag, string dependencies, string account, IntPtr password);
+        [DllImport("advapi32.dll")]
+        static extern bool CloseServiceHandle(IntPtr handle);
+
+        public static void Install(string name, string image) {
+            var manager = OpenManager(null, null, 2);
+            if (manager == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
+            try {
+                var service = Create(manager, name, name, 1, 16, 3, 1, image, null,
+                    IntPtr.Zero, null, @"NT SERVICE\" + name, IntPtr.Zero);
+                if (service == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
+                CloseServiceHandle(service);
+            } finally { CloseServiceHandle(manager); }
+        }
+    }
+}
+'@
+function Register-VirtualAccountService([string]$Name, [string]$Image) {
+    if (-not ('VirtualHypo.Windows.Deploy.ServiceRegistration' -as [type])) {
+        Add-Type -TypeDefinition $serviceSource
+    }
+    [VirtualHypo.Windows.Deploy.ServiceRegistration]::Install($Name, $Image)
+    $service = Get-CimInstance Win32_Service -Filter "Name='$Name'"
+    if ($service.PathName -cne $Image -or $service.StartName -ine "NT SERVICE\$Name" -or $service.StartMode -ne 'Manual') {
+        throw "Registered identity of $Name does not match the deployment."
+    }
+}
+function Add-Access([string]$Target, [string]$Sid, [string]$Rights) {
+    & "$env:SystemRoot\System32\icacls.exe" $Target /grant:r ('*' + $Sid + ':' + $Rights) | Out-Null
+    if ($LASTEXITCODE) { throw 'ACL grant failed' }
+}
+function Lock-Directory([string]$Target) {
+    $null = New-Item -Path $Target -ItemType Directory
+    & "$env:SystemRoot\System32\icacls.exe" $Target /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)(F)' '*S-1-5-32-544:(OI)(CI)(F)' | Out-Null
+    if ($LASTEXITCODE) { throw 'ACL setup failed' }
+}
+
+$session = $GuestSession
+$credential = $null
+$random = [Security.Cryptography.RandomNumberGenerator]::Create()
+$key = New-Object byte[] 32
+$statusKey = New-Object byte[] 32
+$random.GetBytes($key)
+$random.GetBytes($statusKey)
+$random.Dispose()
+try {
+    if (-not $session) {
+        Write-Status 'Waiting for owner credentials.'
+        $credential = Get-Credential -UserName '@@VH_HOSTNAME_7@@\@@VH_SERVICE_ACCOUNT_8@@' -Message 'Enter the Guest-local @@VH_SERVICE_ACCOUNT_9@@ password to install the Windows Agent service.'
+        if (-not $credential -or $credential.UserName -ine '@@VH_HOSTNAME_10@@\@@VH_SERVICE_ACCOUNT_11@@') { throw 'Expected the Guest-local @@VH_SERVICE_ACCOUNT_12@@ credential.' }
+        $session = New-PSSession -VMId $vmId -Credential $credential
+    } elseif ($session.VMId -ne $vmId) { throw 'Unexpected Guest session VM identity.' }
+    $deadline = [DateTimeOffset]::Now.AddMinutes(12)
+    do {
+        $progress = Invoke-Command -Session $session -ScriptBlock {
+            $stage = '@@VH_HOST_ROOT_13@@\VirtualHypoV3-Windows\toolchain-stage\cpp'
+            $files = @(Get-ChildItem -LiteralPath $stage -File -Recurse -ErrorAction SilentlyContinue)
+            [pscustomobject]@{
+                SdkReady = Test-Path -LiteralPath '@@VH_HOST_ROOT_14@@\VirtualHypoV3-Windows\Tools\dotnet\shared\Microsoft.NETCore.App\10.0.15\coreclr.dll' -PathType Leaf
+                CppFiles = $files.Count
+                CppBytes = ($files | Measure-Object Length -Sum).Sum
+            }
+        }
+        Write-Status ("Guest .NET ready={0}; C++ files={1}, bytes={2}." -f $progress.SdkReady, $progress.CppFiles, $progress.CppBytes)
+        if (-not $progress.SdkReady) { Start-Sleep -Seconds 20 }
+    } until ($progress.SdkReady -or [DateTimeOffset]::Now -ge $deadline)
+    if (-not $progress.SdkReady) { throw 'Guest runtime was not ready within the install observation window.' }
+    $guestRoot = '@@VH_HOST_ROOT_15@@\VirtualHypoV3-Windows\Agent'
+    $agentFiles = ConvertTo-Json -InputObject @($manifest | Where-Object Path -Like 'agent\*') -Compress
+    Write-Status 'Verifying or registering the Guest Agent with SCM.'
+    $agentSid = Invoke-Command -Session $session -ArgumentList $guestRoot,$serviceSource,$agentFiles -ScriptBlock {
+        param($root,$registrationSource,$entriesJson)
+        $ErrorActionPreference = 'Stop'
+        if ($env:COMPUTERNAME -ine '@@VH_HOSTNAME_16@@') { throw 'Unexpected Guest computer name.' }
+        $dotnet = '@@VH_HOST_ROOT_17@@\VirtualHypoV3-Windows\Tools\dotnet\dotnet.exe'
+        if (-not (Test-Path -LiteralPath $dotnet -PathType Leaf)) { throw 'Guest .NET SDK must be installed first.' }
+        if (Test-Path -LiteralPath $root) {
+            $entry = Get-Item -LiteralPath $root -Force
+            if (-not $entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw 'Unexpected Guest Agent directory.'
+            }
+            $expected = @{}
+            foreach ($artifact in (ConvertFrom-Json -InputObject $entriesJson)) {
+                $expected[[IO.Path]::GetFileName($artifact.Path)] = $artifact.SHA256
+            }
+            foreach ($artifact in Get-ChildItem -LiteralPath $root -Force) {
+                if ($artifact.PSIsContainer -or ($artifact.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                    -not $expected.ContainsKey($artifact.Name) -or
+                    (Get-FileHash -LiteralPath $artifact.FullName -Algorithm SHA256).Hash -cne $expected[$artifact.Name]) {
+                    throw "Guest Agent directory contains an unexpected item: $($artifact.Name)."
+                }
+            }
+        } else { $null = New-Item -Path $root -ItemType Directory }
+        $app = Join-Path $root 'VirtualHypo.Windows.dll'
+        $conf = Join-Path $root 'channel.json'
+        $command = '"{0}" "{1}" agent-service "{2}"' -f $dotnet, $app, $conf
+        $service = Get-CimInstance Win32_Service -Filter "Name='vh3agent'"
+        if (-not $service) {
+            if (-not ('VirtualHypo.Windows.Deploy.ServiceRegistration' -as [type])) {
+                Add-Type -TypeDefinition $registrationSource
+            }
+            [VirtualHypo.Windows.Deploy.ServiceRegistration]::Install('vh3agent', $command)
+            $service = Get-CimInstance Win32_Service -Filter "Name='vh3agent'"
+        }
+        if ($service.PathName -cne $command -or $service.StartName -ine 'NT SERVICE\vh3agent' -or
+            $service.StartMode -ne 'Manual' -or $service.State -ne 'Stopped') {
+            throw 'Guest Agent registration did not preserve its service identity and image.'
+        }
+        $sid = ([Security.Principal.NTAccount]'NT SERVICE\vh3agent').Translate([Security.Principal.SecurityIdentifier]).Value
+        & "$env:SystemRoot\System32\icacls.exe" $root /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)(F)' '*S-1-5-32-544:(OI)(CI)(F)' ('*' + $sid + ':(OI)(CI)(RX)') | Out-Null
+        if ($LASTEXITCODE) { throw 'Guest agent directory ACL failed.' }
+        $sid
+    }
+
+    $settings = [ordered]@{
+        binding = [ordered]@{vmId = [string]$vmId; deploymentId = [string][guid]::NewGuid(); nodeId = [string][guid]::NewGuid()}
+        accountSid = [string]$agentSid
+    } | ConvertTo-Json -Depth 4 -Compress
+    foreach ($file in Get-ChildItem -LiteralPath (Join-Path $release 'agent') -File) {
+        Copy-Item -LiteralPath $file.FullName -Destination $guestRoot -ToSession $session
+    }
+    Invoke-Command -Session $session -ArgumentList $guestRoot,$settings,([Convert]::ToBase64String($key)),$agentFiles -ScriptBlock {
+        param($root,$settings,$keyText,$entriesJson)
+        $ErrorActionPreference = 'Stop'
+        foreach ($entry in (ConvertFrom-Json -InputObject $entriesJson)) {
+            $file = Join-Path $root ([IO.Path]::GetFileName($entry.Path))
+            if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -cne $entry.SHA256) {
+                throw "Guest Agent release mismatch: $([IO.Path]::GetFileName($file))."
+            }
+        }
+        [IO.File]::WriteAllText((Join-Path $root 'channel.json'), $settings)
+        $keyBytes = [Convert]::FromBase64String($keyText)
+        try { [IO.File]::WriteAllBytes((Join-Path $root 'channel.key'), $keyBytes) }
+        finally { [Array]::Clear($keyBytes, 0, $keyBytes.Length) }
+    }
+    Write-Status 'Guest Agent staged under its own service identity.'
+
+    Lock-Directory $appFamily
+    Lock-Directory $dataFamily
+    $client = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    Add-Access $appFamily $client '(OI)(CI)(RX)'
+    $null = New-Item -Path $data -ItemType Directory
+    foreach ($leaf in 'config','logs','status') { $null = New-Item -Path (Join-Path $data $leaf) -ItemType Directory }
+    Copy-Item -LiteralPath (Join-Path $release 'controller') -Destination $app -Recurse
+    Copy-Item -LiteralPath (Join-Path $release 'agent') -Destination (Join-Path $app 'adapter') -Recurse
+    Copy-Item -LiteralPath (Join-Path $release 'runtime') -Destination (Join-Path $app 'runtime') -Recurse
+
+    [IO.File]::WriteAllText((Join-Path $data 'config\client.sid'), $client)
+    [IO.File]::WriteAllText((Join-Path $data 'config\channel.json'), $settings)
+    [IO.File]::WriteAllBytes((Join-Path $data 'config\channel.key'), $key)
+    [IO.File]::WriteAllBytes((Join-Path $data 'config\status.key'), $statusKey)
+    $controllerCommand = '"{0}" scm windows-dev windows' -f (Join-Path $app 'build\VhController-R1.exe')
+    $adapterCommand = '"{0}" "{1}" adapter-service "{2}"' -f
+        (Join-Path $app 'runtime\dotnet.exe'), (Join-Path $app 'adapter\VirtualHypo.Windows.dll'), (Join-Path $data 'config\channel.json')
+    Register-VirtualAccountService $controller $controllerCommand
+    Register-VirtualAccountService $adapter $adapterCommand
+    $controllerSid = ([Security.Principal.NTAccount]"NT SERVICE\$controller").Translate([Security.Principal.SecurityIdentifier]).Value
+    $adapterSid = ([Security.Principal.NTAccount]"NT SERVICE\$adapter").Translate([Security.Principal.SecurityIdentifier]).Value
+    foreach ($serviceSid in $controllerSid,$adapterSid) {
+        Add-Access $appFamily $serviceSid '(OI)(CI)(RX)'
+        Add-Access $dataFamily $serviceSid '(RX)'
+        Add-Access $data $serviceSid '(RX)'
+        Add-Access (Join-Path $data 'config') $serviceSid '(RX)'
+        Add-Access (Join-Path $data 'config\channel.json') $serviceSid '(R)'
+        Add-Access (Join-Path $data 'config\status.key') $serviceSid '(R)'
+    }
+    Add-Access (Join-Path $data 'config\client.sid') $controllerSid '(R)'
+    Add-Access (Join-Path $data 'config\channel.key') $adapterSid '(R)'
+    Add-Access (Join-Path $data 'logs') $controllerSid '(OI)(CI)(M)'
+    Add-Access (Join-Path $data 'status') $controllerSid '(OI)(CI)(RX)'
+    Add-Access (Join-Path $data 'status') $adapterSid '(OI)(CI)(M)'
+
+    $null = New-Item -Path $registry
+    $null = New-ItemProperty -LiteralPath $registry -Name ElementName -Value 'VirtualHypo V3 Windows development' -PropertyType String
+    Invoke-Command -Session $session -ScriptBlock { Start-Service -Name vh3agent -ErrorAction Stop }
+    Start-Service -Name $adapter
+    Start-Service -Name $controller
+    if (@(Get-VMNetworkAdapter -VM $vm).Count -ne 0) { throw 'The Guest no longer has zero adapters.' }
+    Write-Status 'Windows-only registrations installed and started; ordinary-client verification pending.'
+} catch {
+    Write-Status $_.Exception.Message
+    throw
+} finally {
+    if ($session -and -not $GuestSession) { Remove-PSSession -Session $session -ErrorAction SilentlyContinue }
+    [Array]::Clear($key, 0, $key.Length)
+    [Array]::Clear($statusKey, 0, $statusKey.Length)
+    Remove-Variable credential -ErrorAction SilentlyContinue
+}

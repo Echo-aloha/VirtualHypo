@@ -1,0 +1,155 @@
+import path from 'node:path';
+import {lifecycle} from './er-lifecycle.mjs';
+import {randomUUID} from 'node:crypto';
+import {existsSync,openSync,writeFileSync,readFileSync,closeSync,fsyncSync,realpathSync,lstatSync} from 'node:fs';
+import {Authority,files} from './service-storage.mjs';
+import {digest,requireThat as need,uuid} from './task-model.mjs';
+import {TaskStore} from './task-store.mjs';
+import {Scheduler} from './scheduler.mjs';
+import {admit,target,storeId,deploymentId,limits,unpackLocal} from './e-profile.mjs';
+import {adapter} from './e-link.mjs';
+import {linuxTransport} from './e-transport.mjs';
+
+export const base='@@VH_HOST_ROOT_1@@\\VirtualHypoV3-E1';
+export const app='@@VH_HOST_ROOT_2@@\\VirtualHypoV3-E1\\Controller';
+function read(file){
+  const st=lstatSync(file);
+  need(st.isFile() && st.nlink===1 && realpathSync(file)===file && st.size<=65536,'CONFIG','STORAGE');
+  return readFileSync(file);
+}
+export function openE1(role){
+  need(process.platform==='win32' && process.cwd()===app && process.execPath.toLowerCase()===(app+'\\build\\node.exe').toLowerCase()
+    && !process.env.VH3_TEST_TRANSPORT && !process.env.NODE_OPTIONS && !process.env.NODE_PATH,'SERVICE_ONLY');
+  const clientSid=read('@@VH_HOST_ROOT_3@@\\VirtualHypoV3-A2-R1\\'+role+'\\config\\client.sid').toString().trim();
+  need(/^S-1-5-21-(\d+-){3}\d+$/.test(clientSid),'CLIENT_SID');
+  if(role==='windows'){
+    const instanceId=randomUUID();
+    return {scope:'e1',clientSid,instanceId,close(){},handle(op){
+      need(op==='nodeStatus','WINDOWS_GUEST_UNAVAILABLE');
+      return {platform:role,instanceId,state:'WINDOWS_GUEST_UNAVAILABLE',profiles:[],dispatchable:false};
+    }};
+  }
+  const {config,anchor}=files(base,role),dir=path.dirname(config);
+  const cfg=JSON.parse(read(config)),auth=JSON.parse(read(path.join(dir,'grant.json')));
+  const {prior,installation}=auth;
+  const candidate=path.join(dir,'er3.json');
+  const er3=existsSync(candidate)?JSON.parse(read(candidate)):null;
+  if(er3){
+    need(er3.installation===installation && uuid(er3.runId) && er3.expires>Date.now() &&
+      er3.expires-Date.now()<=1800000 && er3.history.length===(er3.closeOnly?16:12) &&
+      digest(er3.history.slice(0,9))===digest(auth.history) && er3.permits.length===5 &&
+      er3.proof==='@@VH_HEX_4@@','ER3_CONTEXT','STORAGE');
+    auth.permits=er3.permits;
+  }
+  const history=er3?.history??auth.history;
+  need(cfg.purpose==='E1_LINUX' && uuid(cfg.dbId)&&uuid(cfg.probeId)&&digest(cfg.deployment)===digest(target) &&
+    auth.storeId===storeId && auth.highWater===69 && auth.clientSid===clientSid && uuid(installation) &&
+    prior.vmId===target.vmId && prior.nodeId===target.nodeId && prior.deploymentId===deploymentId &&
+    prior.configGeneration===target.configGeneration && Number.isSafeInteger(prior.controllerEpoch),'GRANT','STORAGE');
+  process.stderr.write('STORE AUTHORITY_OPEN\n');
+  const journal=new Authority(cfg,anchor);
+  process.stderr.write('STORE AUTHORITY_ACQUIRED\n');
+  const pin={...prior,...journal.owner};
+  const instanceId=pin.controllerInstanceId;
+  const operator=Object.freeze({});
+  let permit;
+  const store=new TaskStore({...cfg,root:base,journal,owner:journal.owner,checkpoint:journal.checkpoint},
+    sid=>sid===clientSid||sid===operator?clientSid:null,
+    (c,s)=>c===operator && s==='ER3_READBACK'?permit:false);
+  process.stderr.write('STORE TASKSTORE_OPEN\n');
+  const fd=openSync(path.join(base,role,'logs',instanceId+'.jsonl'),'wx');
+  function audit(data){
+    try{writeFileSync(fd,JSON.stringify({at:Date.now(),...data})+'\n');fsyncSync(fd);}
+    catch{throw Object.assign(Error('AUDIT'),{code:'AUDIT',category:'STORAGE'});}
+  }
+  const exchange=adapter(read(path.join(dir,'ipc.key')),installation,journal.owner);
+  const rpc=linuxTransport({pin,prior,history,exchange,audit,journal,er3});
+  audit({event:'LOCAL_READY',instanceId,epoch:pin.controllerEpoch});
+  function armed(){
+    if(er3?.closeOnly)return false;
+    const permit=path.join(dir,'armed.json');
+    const window=existsSync(permit)?JSON.parse(read(permit)):null;
+    return window?.installation===installation && Number.isSafeInteger(window.expires) && window.expires>Date.now() &&
+      (!er3 || (window.runId===er3.runId && window.expires===er3.expires && [8,9].includes(pin.controllerEpoch)));
+  }
+  const scheduler=new Scheduler(store,rpc,undefined,()=>life.ready && armed() && !rpc.status().blocked);
+  const fatal=e=>{
+    try{audit({event:'WORKER_STOP',reason:e?.code??'FAILURE'});}finally{
+      process.stderr.write('STORE E1_STOPPED\n');process.exit(74);
+    }
+  };
+  async function startup(stop){
+    await scheduler.start(stop);
+    if(!er3)return;
+    need(er3.closeOnly?pin.controllerEpoch===11:[8,9,10].includes(pin.controllerEpoch),'ER3_EPOCH','STORAGE');
+    if(pin.controllerEpoch===10 || er3.closeOnly){
+      const p=JSON.parse(read(path.join(dir,'er3-release.json')));
+      const pending=store.pendingAttempt();
+      need(!armed() && pending && !store.inspect().queued.length && p.runId===er3.runId &&
+        p.action==='ER3_READBACK' && p.expires===er3.expires && p.expires>Date.now() &&
+        p.attemptId===pending.binding.attemptId && p.cleanupOpId===pending.job.cleanupOpId &&
+        p.jobId===pending.job.jobId && p.bootId===er3.bootId && pending.job.verdict==='INDETERMINATE',
+        'ER3_LATE_SCOPE','STORAGE');
+      if(er3.closeOnly)need(p.jobId==='@@VH_GUID_5@@' &&
+        p.attemptId==='@@VH_GUID_6@@' && p.cleanupOpId==='@@VH_GUID_7@@' &&
+        p.receiptDigest==='@@VH_HEX_8@@' &&
+        p.bootId==='@@VH_GUID_9@@','CLOSE_SCOPE','STORAGE');
+      await rpc('hello');
+      const r=await rpc('queryCleanupReceipt',{binding:pending.binding,cleanupOpId:p.cleanupOpId});
+      need(r.status==='PRESENT' && r.highWater===125 && r.receiptDigest===p.receiptDigest &&
+        r.body.success && r.body.cleanupOpId===p.cleanupOpId,'ER3_LATE_RECEIPT','EVIDENCE');
+      permit={...p,dbId:'@@VH_GUID_10@@',receipt:r.body,empty:true,high:r.highWater,epoch:pin.controllerEpoch};
+      try{audit({event:'ER3_CLOSED',...store.releaseEr3(operator)});}finally{permit=null;}
+    }else{
+      need(!store.inspect().slot,'ER3_RECOVERY_HELD','STATE');
+      await rpc('hello');
+    }
+    audit({event:'ER3_CHECKED',epoch:pin.controllerEpoch,history:rpc.status().historyCount});
+  }
+  const life=lifecycle({start:startup,wake:()=>scheduler.wake(),stop:()=>scheduler.stop()},audit,fatal);
+  function handle(op,p,sid){
+    need(sid===clientSid,'ACCESS_DENIED','AUTH');
+    const {active,slot,queued,node}=store.inspect();
+    const transport=rpc.status();
+    const allow=life.ready && armed() && !transport.blocked && !['QUARANTINED','MAINTENANCE'].includes(node.eligibility);
+    if(op==='nodeStatus')return {platform:role,instanceId,epoch:pin.controllerEpoch,scope:'e1',installation,
+      controllerPhase:life.phase,state:!life.ready?'RECONCILING':transport.blocked?'BLOCKED':node.eligibility,occupied:!!slot,
+      queue:queued.length,phase:active?.phase??null,recovery:scheduler.recovery.report,transport,
+      acceptsTestJobs:allow,limits,dispatchable:false};
+    if(er3?.closeOnly)need(op==='getResult','READ_ONLY','AUTH');
+    if(op!=='getResult')need(life.ready,'RECOVERY_IN_PROGRESS');
+    if(op==='submit'){
+      const value=unpackLocal(p.data);
+      const normalized=admit(pin,value);
+      const priorJob=store.lookup(sid,normalized.idempotencyKey);
+      need(allow||priorJob,'ADMISSION_CLOSED');
+      if(!priorJob){
+        const i=auth.permits.findIndex(v=>v.key===normalized.idempotencyKey && v.requestDigest===normalized.requestDigest);
+        need(i>=0 && auth.permits.slice(0,i).every(v=>store.lookup(sid,v.key)),'NOT_IN_WINDOW');
+      }
+      const jobId=store.submit(sid,value.task,value.files);
+      scheduler.wake();
+      return {platform:role,jobId,requestDigest:normalized.requestDigest};
+    }
+    if(op==='cancel')store.cancel(sid,p.id);
+    const {job,result,receipt,events}=store.get(sid,p.id);
+    const {submitterSid,...visible}=job;
+    if(er3 && op==='getResult' && job.phase==='CLOSED' && job.verdict==='CANCELLED' && !job.attemptId &&
+       active?.verdict==='INDETERMINATE' && active.cleanupOpId && !queued.length &&
+       job.jobId===store.lookup(sid,er3.permits[4].key)){
+      audit({event:'ER3_GUARD_CANCELLED',jobId:job.jobId,attemptId:active.attemptId,cleanupOpId:active.cleanupOpId});
+    }
+    if(op==='getResult' && job.phase==='CLOSED' && !slot && !queued.length &&
+       auth.permits.every(v=>store.lookup(sid,v.key)) && store.lookup(sid,auth.permits.at(-1).key)===p.id &&
+       auth.permits.every(v=>store.get(sid,store.lookup(sid,v.key)).job.cleanup==='CONFIRMED')){
+      audit({event:'WINDOW_DRAINED',instanceId,jobId:p.id,count:auth.permits.length});
+    }
+    return {...visible,result,receipt,cleanupSucceeded:receipt?.success??null,events:events.slice(-40)};
+  }
+  return {scope:'e1',clientSid,instanceId,begin:life.begin,handle(...args){
+    try{return handle(...args);}catch(e){if(e.category==='STORAGE')fatal();throw e;}
+  },async close(){
+    await life.close();
+    store.close();journal.close();closeSync(fd);
+  }};
+}

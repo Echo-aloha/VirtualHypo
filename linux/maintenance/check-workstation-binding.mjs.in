@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFileSync, writeFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import path from 'node:path';
+import {renderLinux, sourcePaths} from './bind-workstation-runtime.mjs';
+
+const pinned = '@@VH_HEX_1@@';
+const checkout = String.raw`@@VH_WORKTREE_2@@`;
+const active = String.raw`@@VH_HOST_ROOT_3@@\VirtualHypoV3-Dev\A1`;
+const release = path.resolve(import.meta.dirname, '../@@VH_HOSTNAME_4@@-Redeploy-@@VH_PERIOD_5@@-Replace/release');
+const inputs = process.argv[2];
+assert.ok(inputs && path.isAbsolute(inputs) && process.argv.length===3);
+const pins = new Map(readFileSync(path.join(release,'protected/active.sha256'),'utf8')
+  .split(/\r?\n/).filter(line=>line && !line.startsWith('#'))
+  .map(line=>line.split('  ').reverse()));
+const sha = value => createHash('sha256').update(value).digest('hex').toUpperCase();
+const loaded = new Map();
+for (const file of sourcePaths) {
+  let bytes, pin;
+  if (file === 'Adapter/dev-common.ps1' || file === 'A1C/Adapter/C1Channel.cs') {
+    const source = file.endsWith('.cs') ? 'native/C1Channel.cs' : 'deploy/dev-common.ps1';
+    const commit = file.endsWith('.cs') ? '5355703' : pinned;
+    bytes = execFileSync('git.exe',['-C',checkout,'show',commit+':'+source]);
+    if (file.endsWith('.cs')) pin='@@VH_HEX_6@@';
+  } else if (file === 'A1C/Adapter/dev-adapter.ps1') {
+    bytes = readFileSync(path.join(release,file));
+    pin = '@@VH_HEX_7@@';
+  } else if (file.startsWith('Guest/')) {
+    bytes = readFileSync(path.join(inputs,file));
+  } else {
+    bytes = readFileSync(path.join(active,file));
+  }
+  pin ??= pins.get(file);
+  if (pin) assert.equal(sha(bytes),pin,file);
+  loaded.set(file,bytes.toString('utf8'));
+}
+const id = index => '00000000-0000-4000-8000-'+String(index).padStart(12, '0');
+const fixture = {
+  vmId:id(1), nodeId:id(2), storeId:id(3), deploymentId:id(4), installation:id(5), dbId:id(6),
+  machineDigest:'a'.repeat(64), toolsSha256:'b'.repeat(64), owner:'@@VH_SID_8@@',
+  vmPath:String.raw`@@VH_LOCATION_9@@\@@VH_NAMESPACE_10@@\vm\@@VH_NAMESPACE_11@@`
+};
+const rendered = renderLinux(loaded,fixture);
+assert.equal(rendered.size,sourcePaths.length);
+assert(!rendered.get('Controller/src/node-entry.mjs').includes('VirtualHypoV3-E1'));
+assert(rendered.get('Adapter/dev-common.ps1').includes(fixture.vmId));
+assert(rendered.get('A1C/Adapter/dev-adapter.ps1').includes(sha(rendered.get('Adapter/dev-common.ps1'))));
+for (const [file, text] of rendered) {
+  const output = path.join(inputs,file.replaceAll('/','-'));
+  writeFileSync(output,text);
+  if (output.endsWith('.mjs')) execFileSync(process.execPath,['--check',output]);
+}
+console.log(JSON.stringify({status:'SIMULATED_BINDING_PASSED',rendered:rendered.size,dispatchable:false}));

@@ -1,0 +1,80 @@
+"""One post-boot maintenance record. It is never a task cleanup receipt."""
+from d_model import CONF, WORK, ROOT, need, now, valid, encode, digest, json, protected, Refusal, Path
+import d_runner as runner
+import c1_probe as wire
+
+ATTEMPT = '@@VH_GUID_1@@'
+JOB = '@@VH_GUID_2@@'
+BOOT = '@@VH_GUID_3@@'
+CAPTURE = '@@VH_HEX_4@@'
+STORE = '@@VH_GUID_5@@'
+RESULT = '@@VH_HEX_6@@'
+LAUNCH = '@@VH_HEX_7@@'
+
+
+def original(a, row):
+    b = row['intent']['binding']
+    return (a == b['attemptId'] == ATTEMPT and b['jobId'] == JOB and b['bootId'] == BOOT
+            and b['controllerEpoch'] == 5 and row['intent']['requestId'] == '@@VH_GUID_8@@'
+            and row['result']['zero'] is True and digest(row['result']['body']) == RESULT
+            and row['result']['resultDigest'] == RESULT and digest(row['start']) == LAUNCH
+            and row['decision']['workspace'] == [36, 28]
+            and not any(k in row for k in ('fault','ack','cleanup','receipt','cancel')))
+
+
+def validated(a, row):
+    r = row['bootRetirement']
+    return (original(a, row) and r['kind'] == 'ER2_BOOT_RETIRED' and r['captureDigest'] == CAPTURE
+            and r['targetBinding'] == row['intent']['binding'] and r['storeId'] == STORE
+            and valid(r['maintenanceId']) and r['session']['controllerEpoch'] == 7
+            and valid(r['session']['bootId']) and r['session']['bootId'] != BOOT
+            and r['resultDigest'] == RESULT and r['launchDigest'] == LAUNCH
+            and r['oldWorkspaceRecovery'] == 'UNAVAILABLE_TMPFS' and r['preHead'] == 96
+            and all(r[k] is True for k in ('zero','empty','tmpfs','rootVerified','oldWriterRejected')))
+
+
+def reconcile(service, q, grant, row, writer):
+    p, current, op = q['payload'], q['binding'], q['op']
+    s = service.store
+    path = CONF/'er2.json'
+    protected(path)
+    auth = json.loads(path.read_bytes())
+    need(s.instance == STORE and original(ATTEMPT,row) and auth['captureDigest'] == p['captureDigest'] == CAPTURE
+         and auth['maintenanceId'] == p['maintenanceId'] and valid(p['maintenanceId'])
+         and auth['bindingDigest'] == digest(p['binding']) and auth['oldBoot'] == BOOT
+         and auth['intent'] == 'OFFLINE_RETIREMENT' and current['bootId'] != BOOT
+         and current['agentInstanceId'] != p['binding']['agentInstanceId']
+         and grant['controllerEpoch'] == 7 and auth['expires'] > now() >= auth['issued']
+         and auth['expires'] - auth['issued'] <= 3600000, 'ER2_SCOPE')
+    denied = False
+    try:
+        writer(auth['oldWriter'],'health')
+    except Refusal as err:
+        denied = str(err) == 'STALE_GRANT'
+    need(denied and auth['oldWriter']['controllerEpoch'] == 5 and wire.network()['offline'], 'WRITER')
+    need(not service.running and runner.zero() and runner.root_ok() and not any(WORK.iterdir())
+         and not (runner.CG/('vh3job'+ATTEMPT+'.service')).exists()
+         and runner.launch_record(ATTEMPT,row['start']) == LAUNCH, 'UNSAFE')
+    mounts = [l.split() for l in Path('/proc/self/mountinfo').read_text().splitlines()
+              if l.split()[4] == str(WORK)]
+    need(mounts and all(m[m.index('-')+1] == 'tmpfs' for m in mounts)
+         and {'nodev','nosuid','noexec'} <= set(mounts[-1][5].split(',')), 'VOLUME')
+    proof = dict(kind='ER2_BOOT_RETIRED', maintenanceId=p['maintenanceId'], captureDigest=CAPTURE,
+                 targetBinding=p['binding'], session=current, storeId=STORE, preHead=96,
+                 previousChain=auth['chain'], shutdownDigest=auth['shutdownDigest'],
+                 oldWorkspaceRecovery='UNAVAILABLE_TMPFS', resultDigest=RESULT, launchDigest=LAUNCH,
+                 zero=True, empty=True, tmpfs=True, rootVerified=True, oldWriterRejected=True)
+    if op == 'er2Read':
+        need(s.seq == 97 and validated(ATTEMPT,row) and row['bootRetirement'] == proof, 'NOT_RECORDED')
+    else:
+        need(s.seq == 96 and s.chain == auth['chain'] and s.unresolved() == ATTEMPT
+             and service.fenced and 'bootRetirement' not in row, 'HEAD_CHANGED')
+        if op == 'er2Retire':
+            need(q['deadlineUtc'] > now() and auth['expires'] > now(), 'DEADLINE')
+            s.add(ATTEMPT,'bootRetirement',proof)
+            need(s.unresolved() is None, 'UNRESOLVED')
+            service.fenced = False
+        else:
+            need(op == 'er2Inspect', 'DENIED')
+    return dict(status='VERIFIED' if op == 'er2Inspect' else 'RECORDED',storeId=STORE,
+                highWater=s.seq,targetBinding=p['binding'],body=proof,proofDigest=digest(proof))

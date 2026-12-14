@@ -1,0 +1,41 @@
+$ErrorActionPreference='Stop'
+$d=$PSScriptRoot
+$base='@@VH_ARCHIVE_1@@'
+$target='src/project-client.mjs'
+$pin='@@VH_HEX_2@@'
+$old='@@VH_HEX_3@@'
+$prior='@@VH_HEX_4@@'
+$index='@@VH_HEX_5@@'
+$zip='@@VH_HEX_6@@'
+if((Get-FileHash "$base\client.zip").Hash -ne $zip -or (Get-FileHash "$base\client.sha256").Hash -ne $prior -or (Get-FileHash "$d\project-client.mjs").Hash -ne $pin){throw 'input'}
+$rows=[IO.File]::ReadAllLines("$base\client.sha256")
+if($rows.Count -ne 3688 -or $rows -cnotcontains "$old  $target"){throw 'base'}
+$new=$rows.Replace("$old  $target","$pin  $target")
+[IO.File]::WriteAllLines("$d\client.sha256",$new,[Text.UTF8Encoding]::new($false))
+if((Get-FileHash "$d\client.sha256").Hash -ne $index){throw 'manifest'}
+[IO.File]::Copy("$base\client.zip","$d\client.zip",$false)
+$archive=[IO.Compression.ZipFile]::Open("$d\client.zip",'Update')
+try{
+ $s=$archive.GetEntry($target).Open()
+ try{
+  if([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($s)) -ne $old){throw 'old'}
+  $s.Position=0;$s.SetLength(0);$s.Write([IO.File]::ReadAllBytes("$d\project-client.mjs"))
+ }finally{$s.Dispose()}
+}finally{$archive.Dispose()}
+function Confirm-Package($path,$records){
+ $a=[IO.Compression.ZipFile]::OpenRead($path)
+ try{
+  $map=@{}
+  foreach($line in $records){$map.Add($line.Substring(66),$line.Substring(0,64))}
+  foreach($e in $a.Entries){
+   $s=$e.Open()
+   try{$digest=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($s))}finally{$s.Dispose()}
+   if($map[$e.FullName] -cne $digest -or $e.FullName -match 'VhController-R1.exe|^test/'){throw $e.FullName}
+   $map.Remove($e.FullName)
+  }
+  if($map.Count -ne 0 -or $a.Entries.Count -ne 3688){throw 'scope'}
+ }finally{$a.Dispose()}
+}
+Confirm-Package "$base\client.zip" $rows
+Confirm-Package "$d\client.zip" $new
+[ordered]@{baseTag='client-dev-stable-@@VH_HISTORY_9001@@';baseZip=$zip;baseManifest=$prior;source='@@VH_HEX_7@@';sourceZip=(Get-FileHash "$d\source-@@VH_HISTORY_9002@@.zip").Hash;path=$target;before=$old;after=$pin;files=3688;unchanged=3687;manifest=$index;runtimeZip=(Get-FileHash "$d\client.zip").Hash;dispatchable=$false}|ConvertTo-Json|Tee-Object "$d\package.json"

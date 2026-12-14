@@ -1,0 +1,7 @@
+# WR input selection
+
+- Use the 45 logical image entries of [source.json](source.json). Explicitly select the WR scheduler and src/er-lifecycle.mjs. The duplicate compatibility copy is historical. Do not overlay the compat directory.
+- Add the role-specific native bridge, verified Node executable and three Windows adapter outputs. A legitimate target enrollment supplies the remaining identity file. The historical manifest has 51 entries. The runtime and npm files also require independent verification.
+- [The release template](maintenance/windows-release.json.in) retains file order and field names. Use independent approval for every identity, file digest, service identifier, source and deployment reference. The authorization field is deliberately unresolved. It requires an independently verified target-specific decision. Check exact path spelling, uniqueness, protected roots and all hashes.
+- Review [Harness](image/deploy/windows-harness.ps1.in) and [session](image/deploy/windows-open-session.ps1.in) dependency lists together. The Harness must verify the client path before credential access. The session must bind the readiness dependency.
+- The automatic installer in base/deploy was an earlier increment with a different inventory. The two maintenance scripts represent an authorized upgrade and follow-up on an existing installation. Their prerequisites include predecessor evidence, a verified backup, ACL readback and settled state. They are not portable installation commands.

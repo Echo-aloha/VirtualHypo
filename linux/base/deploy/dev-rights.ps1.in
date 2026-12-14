@@ -1,0 +1,80 @@
+# Only the installer changes access. Preserve service defaults and audit the two added ACEs.
+function ServiceDacl([string]$role){
+ Need ($role -cin 'Linux','Windows') 'ROLE'
+ $s=FixedRegistration $role
+ $raw=(& $sc sdshow $s.Name|Out-String).Trim()
+ Need (!$LASTEXITCODE -and $raw.StartsWith('D:')) 'SCM_DACL_READ'
+ return [Security.AccessControl.RawSecurityDescriptor]::new($raw)
+}
+function DemandDacl([Security.AccessControl.RawSecurityDescriptor]$sd,$client,$self){
+ $d=$sd.DiscretionaryAcl
+ Need ($d -and $d.Count -gt 0 -and !$client.Equals($self)) 'DACL'
+ foreach($ace in $d){
+  Need (!$ace.IsInherited -and $ace.SecurityIdentifier.Value -notin $client.Value,$self.Value) 'DACL_CONFLICT'
+ }
+ foreach($entry in @(@($client,0x14),@($self,0x24))){
+  $d.InsertAce($d.Count,[Security.AccessControl.CommonAce]::new('None','AccessAllowed',$entry[1],$entry[0],$false,$null))
+ }
+ return $sd.GetSddlForm('Access')
+}
+function CheckDemandDacl($sd,$client,$self){
+ foreach($entry in @(@($client,0x14),@($self,0x24))){
+  $a=@($sd.DiscretionaryAcl|Where-Object {$_.SecurityIdentifier.Equals($entry[0])})
+  Need ($a.Count -eq 1 -and $a[0].AceType -eq 'AccessAllowed' -and !$a[0].IsInherited -and
+    $a[0].AccessMask -eq $entry[1]) 'SCM_ACCESS'
+ }
+}
+function ServicePermission([string]$role,[switch]$Install){
+ $s=FixedRegistration $role
+ $serviceSid=[Security.Principal.NTAccount]::new($s.StartName).Translate([Security.Principal.SecurityIdentifier])
+ Need ($serviceSid.Value.StartsWith('S-1-5-80-') -and ($role -ne 'Linux' -or $serviceSid.Value -ceq $linuxSid)) 'SERVICE_ID'
+ $sd=ServiceDacl $role
+ if($Install){
+  Need ($s.State -eq 'Stopped' -and $s.StartMode -eq 'Disabled') 'NOT_DISABLED'
+  SaveText "$root\$role-default.dacl" ($sd.GetSddlForm('Access'))
+  $next=DemandDacl $sd $user $serviceSid
+  $null=& $sc sdset $s.Name $next
+  Need (!$LASTEXITCODE) 'SERVICE_DACL_SET'
+  $sd=ServiceDacl $role
+  Need ($sd.GetSddlForm('Access') -ceq $next) 'SERVICE_DACL_VERIFY'
+  SaveText "$root\$role-demand.dacl" $next
+ }
+ Need ($sd.GetSddlForm('Access') -ceq [IO.File]::ReadAllText("$root\$role-demand.dacl")) 'SERVICE_DACL_CHANGED'
+ CheckDemandDacl $sd $user $serviceSid
+}
+function CheckTaskDacl($sd){
+ $seen=@{}
+ foreach($ace in $sd.DiscretionaryAcl){
+  $who=$ace.SecurityIdentifier.Value
+  Need ($ace.AceType -eq 'AccessAllowed' -and !$ace.IsInherited -and !$seen.ContainsKey($who)) 'TASK_ACE'
+  $seen[$who]=$ace.AccessMask
+ }
+ Need ($seen.Count -eq 3 -and $seen['S-1-5-18'] -eq 0x1f01ff -and $seen['S-1-5-32-544'] -eq 0x1f01ff -and
+   $seen[$linuxSid] -eq 0x1200a9) 'TASK_ACCESS'
+}
+function TaskPermission([switch]$Install){
+ $api=New-Object -ComObject 'Schedule.Service'
+ $api.Connect()
+ $t=$api.GetFolder('\').GetTask($taskName)
+ $d=$t.Definition
+ Need ($t.Path -ceq "\$taskName" -and $d.Triggers.Count -eq 0 -and $d.Actions.Count -eq 1 -and
+  $d.Actions.Item(1).Path -ieq $pwshPath -and $d.Actions.Item(1).WorkingDirectory -ieq $tools -and
+  $d.Actions.Item(1).Arguments -ceq ('-NoProfile -NonInteractive -File "'+$tools+'\dev-adapter.ps1"') -and
+  $d.Principal.UserId -in 'SYSTEM','S-1-5-18','NT AUTHORITY\SYSTEM' -and $d.Settings.AllowDemandStart -and
+  $d.Settings.MultipleInstances -eq 2 -and $d.Settings.RestartCount -eq 2) 'DEMAND_TASK'
+ if($Install){
+  Need (!$t.Enabled) 'TASK_ENABLED'
+  SaveText "$root\task-default.dacl" ($t.GetSecurityDescriptor(4))
+  # Read and execute only for the Linux virtual service account. No Harness task ACE.
+  $t.SetSecurityDescriptor("D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;$linuxSid)",16)
+ }
+ CheckTaskDacl ([Security.AccessControl.RawSecurityDescriptor]::new($t.GetSecurityDescriptor(4)))
+}
+function Mode([string]$role,[string]$setting){
+ Need ($role -cin 'Linux','Windows' -and $setting -cin 'demand','disabled') 'MODE'
+ $s=FixedRegistration $role
+ $null=& $sc config $s.Name start= $setting
+ Need (!$LASTEXITCODE) 'MODE_CHANGE'
+ $wanted=if($setting -eq 'demand'){'Manual'}else{'Disabled'}
+ Need ((FixedRegistration $role).StartMode -eq $wanted) 'MODE_VERIFY'
+}

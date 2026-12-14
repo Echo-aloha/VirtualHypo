@@ -1,0 +1,58 @@
+#requires -Version 7.5
+$ErrorActionPreference='Stop'
+$probe=@'
+$ErrorActionPreference='Stop'
+$work='@@VH_ARCHIVE_1@@'
+$target=[guid]'@@VH_GUID_2@@'
+$fresh='@@VH_HOST_ROOT_3@@\@@VH_NAMESPACE_4@@'
+$controllerHome='@@VH_HOST_ROOT_5@@\@@VH_NAMESPACE_6@@'
+$callerId=[Security.Principal.WindowsIdentity]::GetCurrent()
+if($callerId.User.Value -cne '@@VH_SID_7@@' -or
+ ![Security.Principal.WindowsPrincipal]::new($callerId).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'OPERATOR'}
+$permitRoot="$fresh\admin\dev-a1"
+$active="$permitRoot\active.sha256"
+$current=Get-Content -LiteralPath "$work\WORKSTATION-C1-REBIND.json" -Raw|ConvertFrom-Json
+$source="$controllerHome\Adapter\dev-common.ps1"
+if($current.vmId -cne "$target" -or $current.status -cne 'C1_CLOSED_OBSERVED' -or
+ (Get-FileHash -LiteralPath $active).Hash -cne '@@VH_HEX_8@@' -or
+ !([IO.File]::ReadAllLines($active) -ccontains ((Get-FileHash -LiteralPath $source).Hash+'  Adapter/dev-common.ps1')) -or
+ !(Test-Path -LiteralPath "$fresh\linux\config\dev.pause") -or (Test-Path -LiteralPath "$fresh\linux\config\dev.open.json")){
+ throw 'INVENTORY_SCOPE'
+}
+. $source
+$timer=[ordered]@{}
+$phase='READ_ONLY'
+try{
+ Need ($script:vmId -eq $target -and $disk.StartsWith('@@VH_LOCATION_9@@\@@VH_NAMESPACE_10@@\disks\',
+  [StringComparison]::OrdinalIgnoreCase) -and $root -ceq $permitRoot) 'INVENTORY_BOUND_TARGET'
+ $policy=Json $grantFile
+ $grant=Json $owner
+ $prior=$grant.prior
+ Need ($grant.vmId -ceq "$target" -and $grant.storeId -ceq $guestDb -and !$policy.production) 'INVENTORY_BOUND_PERMIT'
+ $vmFacts=Offline
+ $phase='BASE_AND_CHILD_ACL'
+ $aclViews=@(foreach($entry in @(@{part='parent';file=$drBase},@{part='child';file=$disk})){
+  Plain $entry.file
+  $acl=Get-Acl -LiteralPath $entry.file
+  @{part=$entry.part;owner=$acl.GetOwner([Security.Principal.SecurityIdentifier]).Value;protected=$acl.AreAccessRulesProtected;
+    readOnly=(Get-Item -LiteralPath $entry.file).IsReadOnly;fileId=[DrFile]::Id($entry.file);
+    entries=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])|ForEach-Object {
+      @{principal=$_.IdentityReference.Value;rights=[int]$_.FileSystemRights;inherited=$_.IsInherited;
+        type="$($_.AccessControlType)";inheritance="$($_.InheritanceFlags)";propagation="$($_.PropagationFlags)"}
+    })}
+ })
+ BaseAcl
+ $out=@{status='DISK_ACL_READ_ONLY_PASS';vmId="$target";power="$($vmFacts.State)";acl=$aclViews;dispatchable=$false}
+}catch{
+ $out=@{status='INVENTORY_D_READ_ONLY_BLOCKED';vmId="$target";phase=$phase;reason=$_.Exception.GetBaseException().Message;
+   location=$_.ScriptStackTrace;timing=$timer;acl=$aclViews;dispatchable=$false}
+}finally{
+ if($script:parentRead){$script:parentRead.Dispose()}
+}
+[IO.File]::WriteAllText("$work\WORKSTATION-ADAPTER-INVENTORY-$PID.json",($out|ConvertTo-Json -Depth 7))
+'@
+$encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($probe))
+$proc=Start-Process -FilePath '@@VH_HOST_ROOT_11@@\PowerShell\7\pwsh.exe' -Verb RunAs -WindowStyle Hidden -ArgumentList @('-NoProfile','-EncodedCommand',$encoded) -PassThru
+"LINUX_ADAPTER_INVENTORY_PID=$($proc.Id)"
+$proc.WaitForExit()
+exit $proc.ExitCode

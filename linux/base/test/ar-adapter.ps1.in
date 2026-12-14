@@ -1,0 +1,57 @@
+# Ordinary isolated control regression. Load only the response validator, never the Adapter.
+$ErrorActionPreference='Stop'
+$e=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile((Resolve-Path "$PSScriptRoot\..\deploy\dev-adapter.ps1").Path,[ref]$null,[ref]$e)
+if($e){throw $e[0]}
+$fn=$ast.Find({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'ValidateGuestBody'},$true)
+. ([scriptblock]::Create($fn.Extent.Text))
+function Hash($b){[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($b))}
+function Need($v,$code){if(!$v){throw $code}}
+$q=@{op='run';payload=@{data='e30='}}
+$p=@{binding=@{attemptId='test';controllerEpoch=13L}}
+$store='@@VH_GUID_1@@'
+$r=@{status='ERROR';code='BUSY';stage='ADMISSION';effects='UNKNOWN';kind='REFUSED';ledger='AVAILABLE'
+ requestDigest=(Hash ([Convert]::FromBase64String('e30='))).ToLowerInvariant();storeId=$store;highWater=125L}
+function Expect($body,$want){
+ $seen='OK'
+ try{ValidateGuestBody $body $q $p $store 125}catch{$seen=$_.Exception.Message}
+ if($seen -cne $want){throw "expected $want got $seen"}
+ $script:count++
+}
+$count=0
+$ok=@{status='ACCEPTED';duplicate=$false;storeId=$store;highWater=126L;targetBinding=$p.binding}
+Expect $ok 'OK'
+foreach($code in 'BUSY','BINDING_MISMATCH','DEADLINE','STALE_GRANT','ER2_CLOSED'){
+ $v=$r.Clone();$v.code=$code;Expect $v 'OK';Need ($v.code -ceq $code) 'MASKED'
+}
+$v=$r.Clone();$v.ledger='UNAVAILABLE';$v.Remove('highWater');$v.Remove('storeId');Expect $v 'OK'
+$v.storeId=$store;Expect $v 'GUEST_SCHEMA'
+foreach($key in $r.Keys){
+ $v=$r.Clone();$v.Remove($key);Expect $v 'GUEST_SCHEMA'
+}
+$v=$r.Clone();$v.code="BUSY`n";Expect $v 'GUEST_SCHEMA'
+$v=$r.Clone();$v.highWater=124L;Expect $v 'HIGH_WATER'
+$v=$r.Clone();$v.storeId='other';Expect $v 'STORE_IDENTITY'
+$v=$r.Clone();$v.requestDigest='wrong';Expect $v 'RESPONSE_BINDING'
+$v=$ok.Clone();$v.targetBinding=@{attemptId='test';controllerEpoch=12L};Expect $v 'RESPONSE_BINDING'
+$fn=$ast.Find({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'CheckJsonKeys'},$true)
+. ([scriptblock]::Create($fn.Extent.Text))
+foreach($sample in '{"x":[{"ok":1}]}','{"x":[{"ok":1,"OK":1}]}'){
+ $doc=[Text.Json.JsonDocument]::Parse($sample,[Text.Json.JsonDocumentOptions]@{MaxDepth=12})
+ $bad=$false
+ try{CheckJsonKeys $doc.RootElement}catch{if($_.Exception.Message -ne 'GUEST_SCHEMA'){throw};$bad=$true}finally{$doc.Dispose()}
+ Need ($bad -eq $sample.Contains('OK')) 'DUPLICATE_TEST'
+ $count++
+}
+$q.op='queryExecution'
+$abs=@{status='ABSENT';targetBinding=$p.binding;storeId=$store;highWater=125L}
+Expect $abs 'OK'
+$abs.unexpected=$true;Expect $abs 'GUEST_SCHEMA'
+$q.op='health'
+$h=@{status='ONLINE';storeId=$store;highWater=125L;writerConfirmed=$true;active=$null;fenced=$true;zero=$true
+ workEmpty=$true;cgroupV2=$true;runner=38102;freeBytes=1000;selftest=@{};uid=38101;gid=38101;pid=1
+ network=@{};python='3';machineDigest='test';port=49921;dispatchable=$false;operations=@()}
+Expect $h 'OK'
+$h.fenced=0;Expect $h 'GUEST_SCHEMA'
+$h.Remove('fenced');Expect $h 'GUEST_SCHEMA'
+"Adapter response cases $count"

@@ -1,0 +1,7 @@
+# Public source provenance
+
+The first public source release, V3.0.1, retains application sources from the internal V3.0.0 baseline and selects cross-spawn 7.1.2 from the public npm registry. The V3.0.0 operational acceptance does not cover this dependency change. The original [seed utility](docs/SEED_MEDIA.md) was recovered separately from two historical archives. The scenario registries and operator guides are new distribution material. The public repository has an independent history. The private commit map, host inventory and evidence are maintained separately. This tree defines the three role selections and contains their actual source files.
+
+The transformation preserves role boundaries, CLI/MCP entry points, controllers, channels, guest code, tests, historical maintenance logic, build inputs and the offline assembly tools. Template sites for environment-specific literals replace private paths, identities and historical identifiers. Original internal object IDs, runtime hashes and internal evidence references are excluded from the public metadata.
+
+Use [VERSION_MANIFEST.json](VERSION_MANIFEST.json) for each role's registry, binding and assembler hashes. Every registry entry maps logical path to stored bytes, kind, SHA-256 and token sequence. The 54 groups in [common/shared.json](common/shared.json) refer to identical base bytes. Selected images remain role-specific. A public source hash cannot authorize a live installation.

@@ -1,0 +1,23 @@
+$ErrorActionPreference='Stop'
+$dest=Join-Path $PSScriptRoot 'candidate'
+$null=New-Item -ItemType Directory -Path $dest -Force
+$scm='    '+[IO.File]::ReadAllText("$PSScriptRoot\scm.txt").TrimEnd()
+$scope=' '+[IO.File]::ReadAllText("$PSScriptRoot\scope.txt").TrimEnd()
+$tree="@@VH_WORKTREE_1@@\deploy"
+foreach($row in @(@($tree,'generic','@@VH_HEX_2@@'),@($PSScriptRoot,'bound','@@VH_HEX_3@@'))){
+ $path="$($row[0])\dev-adapter.ps1"
+ if((Get-FileHash $path).Hash -cne $row[2]){throw 'pin'}
+ $old=[IO.File]::ReadAllText($path)
+ $nl=if($old.Contains("`r`n")){"`r`n"}else{"`n"}
+ $new=$old
+ foreach($pair in @(@('public static class LinuxPipePeer {',$scm),@('function CheckPeer([uint32]$clientId) {',$scope))){
+  $needle=$pair[0]+$nl
+  if($new.IndexOf($needle) -lt 0 -or $new.IndexOf($needle) -ne $new.LastIndexOf($needle)){throw 'anchor'}
+  $new=$new.Replace($needle,$needle+($pair[1] -replace '\r?\n',$nl)+$nl)
+ }
+ $out="$dest\$($row[1]).ps1"
+ [IO.File]::WriteAllText($out,$new)
+ $errors=$null;$null=[Management.Automation.Language.Parser]::ParseFile($out,[ref]$null,[ref]$errors)
+ if($errors){throw $errors[0]}
+ Get-FileHash $out
+}

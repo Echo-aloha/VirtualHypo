@@ -1,0 +1,281 @@
+// Production dispatch never shares a grant with this development controller.
+import {ProjectStore} from './project-store.mjs';
+import {B,resources,languages} from './project-model.mjs';
+import path from 'node:path';
+import {createHash,randomUUID} from 'node:crypto';
+import {lstatSync,realpathSync,readFileSync,openSync,writeFileSync,fsyncSync,closeSync} from 'node:fs';
+import {setTimeout as pause} from 'node:timers/promises';
+import {Authority,files} from './service-storage.mjs';
+import {TaskStore} from './task-store.mjs';
+import {Scheduler} from './scheduler.mjs';
+import {adapter} from './e-link.mjs';
+import {linuxTransport} from './e-transport.mjs';
+import {admit,target,storeId,deploymentId,unpackLocal} from './e-profile.mjs';
+import {digest,requireThat as need,uuid} from './task-model.mjs';
+import {scope,installation,dbId,permanentRef,grantView,canPowerOff,statusOf} from './dev-policy.mjs';
+import {lifecycle} from './er-lifecycle.mjs';
+import {prepareAdapter,stopSelf,idleCandidate} from './dev-demand.mjs';
+
+export const app='@@VH_HOST_ROOT_1@@\\VirtualHypoV3-Dev\\A1\\Controller';
+const base='@@VH_HOST_ROOT_2@@\\VirtualHypoV3-E1';
+const meta='@@VH_HOST_ROOT_3@@\\VirtualHypoV3-A2-R1';
+function read(file,max=65536){
+  const s=lstatSync(file);
+  need(s.isFile() && s.nlink===1 && s.size>0 && s.size<=max && realpathSync(file)===file,'SERVICE_FILE','STORAGE');
+  return readFileSync(file);
+}
+const hash=b=>createHash('sha256').update(b).digest('hex');
+export function openDevelopment(role){
+  need(process.platform==='win32' && process.cwd()===app &&
+    process.execPath.toLowerCase()===(app+'\\build\\node.exe').toLowerCase() &&
+    !process.env.VH3_TEST_TRANSPORT && !process.env.NODE_OPTIONS && !process.env.NODE_PATH,'SERVICE_ONLY');
+  const clientSid=read(path.join(meta,role,'config','client.sid')).toString().trim();
+  need(/^S-1-5-21-(\d+-){3}\d+$/.test(clientSid),'CLIENT_SID');
+  if(role==='windows'){
+    const instanceId=randomUUID();
+    let last=performance.now(),idleExiting=false,stopFailed=false;
+    const timer=setInterval(()=>{
+      if(!idleExiting && !stopFailed && performance.now()-last>=90000){
+        idleExiting=true;
+        stopSelf(role,()=>{idleExiting=false;stopFailed=true;});
+      }
+    },1000);
+    timer.unref();
+    return {scope,clientSid,instanceId,close(){clearInterval(timer);},handle(op){
+      need(op==='nodeStatus','WINDOWS_GUEST_UNAVAILABLE');
+      last=performance.now();
+      return {platform:role,scope,instanceId,idleExiting,stopFailed,state:'WINDOWS_GUEST_UNAVAILABLE',profiles:[],dispatchable:false};
+    }};
+  }
+  const {config,anchor}=files(base,role),dir=path.dirname(config);
+  const cfg=JSON.parse(read(config)),grantPath=path.join(dir,'dev.json');
+  const marker=name=>{
+    try{lstatSync(path.join(dir,name));return true;}
+    catch(e){if(e.code==='ENOENT')return false;throw e;}
+  };
+  let bytes,permit,ref;
+  function verify(){
+    if(marker('dev.revoked'))return 'GRANT_REVOKED';
+    const data=read(grantPath);
+    if(bytes && !data.equals(bytes))return 'PERMIT_INVALID';
+    const p=JSON.parse(data);
+    const r=permanentRef(p,clientSid,hash(data),read(path.join(dir,'dev.current'),64).toString());
+    bytes=data;permit=p;ref=r;
+    return null;
+  }
+  function check(){
+    try{return verify();}catch(e){
+      return e.code==='ENOENT'?'PERMIT_MISSING':e.code==='GRANT_EXPIRED'?'GRANT_EXPIRED':'PERMIT_INVALID';
+    }
+  }
+  const denied=check();
+  if(denied){
+    // No journal/owner acquisition, Adapter or task RPC on this path.
+    const instanceId=randomUUID(),timer=setTimeout(()=>stopSelf(role,()=>{}),90000);
+    timer.unref();
+    return {scope,clientSid,instanceId,close(){clearTimeout(timer);},handle(op,p,sid){
+      need(sid===clientSid && op==='nodeStatus','ADMISSION_CLOSED','AUTH');
+      return {...grantView(null,denied),instanceId,scope,platform:role,state:'BLOCKED',currentBlock:denied,
+        controller:'RUNNING',adapter:'UNKNOWN',observedPower:'UNKNOWN',acceptsDevelopmentJobs:false,dispatchable:false};
+    }};
+  }
+  const evidence=read(path.join(dir,'dev-history.json'),131072);
+  need(hash(evidence)===permit.historyDigest,'HISTORY_DIGEST','STORAGE');
+  const {history,incident,prior,proof}=JSON.parse(evidence);
+  need(history.length===16 && incident.attemptId==='@@VH_GUID_4@@' &&
+    proof==='@@VH_HEX_5@@' &&
+    cfg.dbId===dbId && cfg.purpose==='E1_LINUX' && digest(cfg.deployment)===digest(target) &&
+    prior.vmId===target.vmId && prior.nodeId===target.nodeId && prior.deploymentId===deploymentId &&
+    prior.configGeneration===target.configGeneration,'HISTORY_BASE','STORAGE');
+  let revoked=null,shutdown=false,stopping=false,connected=false,lastActivity=performance.now();
+  let lastClient=performance.now(),idleExiting=false;
+  function current(){
+    if(revoked)return false;
+    revoked=check();
+    return !revoked;
+  }
+  function admissionBlock(){
+    if(!current())return revoked;
+
+    try{lstatSync(path.join(dir,'dev.pause'));return 'ADMIN_PAUSED';}
+    catch(e){return e.code==='ENOENT'?null:'PAUSE_UNKNOWN';}
+  }
+  // The installation supplies a read-only, independently approved anchor.
+  // Missing proof must fail before a new writer is acquired.
+  const noStart=JSON.parse(read(path.join(dir,'dev-ar.json'),2048));
+  need(noStart.jobId==='@@VH_GUID_6@@' &&
+    noStart.bindingDigest==='@@VH_HEX_7@@' &&
+    typeof noStart.proofDigest==='string' && /^[a-f0-9]{64}$/.test(noStart.proofDigest) &&
+    noStart.dbId===cfg.dbId && noStart.installation===installation,'AR_ANCHOR','STORAGE');
+  const toolBytes=read(path.join(app,'tools.json'),2048);
+  const toolPolicy=JSON.parse(toolBytes);
+  need(hash(toolBytes)==='@@VH_HEX_8@@'&&toolPolicy.permit===ref.id&&toolPolicy.revision===ref.revision&&
+    toolPolicy.vmId===target.vmId&&toolPolicy.deploymentId===deploymentId,'TOOL_POLICY','AUTH');
+  const journal=new Authority(cfg,anchor);
+  const pin={...prior,...journal.owner},instanceId=pin.controllerInstanceId;
+  need(pin.controllerEpoch>18 && uuid(instanceId),'STALE_GRANT','STORAGE');
+  const store=new TaskStore({...cfg,currentOnly:true,root:base,journal,owner:journal.owner,checkpoint:journal.checkpoint},
+    sid=>sid===clientSid?sid:null);
+  const projects=new ProjectStore(path.join(base,role,'state','project-v2.sqlite'),store,clientSid);
+  const fd=openSync(path.join(base,role,'logs',instanceId+'.jsonl'),'wx');
+  function audit(row){
+    try{writeFileSync(fd,JSON.stringify({at:Date.now(),...row})+'\n');fsyncSync(fd);}
+    catch{throw Object.assign(Error('AUDIT'),{code:'AUDIT',category:'STORAGE'});}
+  }
+  function fatal(e){
+    try{audit({event:'WORKER_STOP',reason:e.code??'FAILURE'});}finally{process.exit(74);}
+  }
+  const send=adapter(read(path.join(dir,'ipc.key')),installation,journal.owner);
+  let lastAdapter=null,lastPower=null,powerAt=null;
+  async function exchange(q){
+    need(current(),revoked??'GRANT_REVOKED','AUTH');
+    if(q.op==='run'||q.op==='ensure'||q.op==='projectV2')need(!admissionBlock() && !stopping && !shutdown,'DISARMED','AUTH');
+    if(!['inspect','shutdown'].includes(q.op))lastActivity=performance.now();
+    lastAdapter=null;
+    const x=await send(q);
+    lastAdapter=Date.now();
+    if(x.ok && x.requestId===q.requestId && x.exclusive===true && x.offline===true && ['OFF','RUNNING','STOPPING'].includes(x.power)){lastPower=x.power;powerAt=lastAdapter;}
+    if(x.denied)need(false,x.denied,'AUTH');
+    return x;
+  }
+  const rpc=linuxTransport({pin,prior,exchange,audit,journal,development:{permit:ref,projects,profileFor:b=>store.profileFor(b)}});
+  async function power(op){
+    const requestId=randomUUID(),deadlineUtc=Date.now()+30000;
+    const a=await exchange({op,requestId,binding:pin,deadlineUtc});
+    need(a.ok && a.requestId===requestId && a.exclusive && a.offline && ['OFF','RUNNING','STOPPING'].includes(a.power),
+      'POWER_OBSERVATION','EVIDENCE');
+    return a.power;
+  }
+  const scheduler=new Scheduler(store,rpc,undefined,()=>life.ready && !stopping && !idleExiting && !shutdown && connected &&
+    !admissionBlock() && !rpc.status().blocked);
+  function finishOff(state){
+    need(state==='OFF'&&!projects.busy(),'SESSION_BUSY','EVIDENCE');
+    rpc.resetPower();
+    store.observeLinux({power:'OFF',agentHealth:'UNKNOWN',offline:true,capacity:true,exclusive:true});
+    audit({event:'SESSION_OFF',...projects.endSession(state)});
+  }
+  rpc.onIdle=async()=>{
+    const interval=permit.idleSeconds*1000;
+    if(!interval)return;
+    if(!rpc.status().guestBoot){
+      const eligible=()=>!stopping && !idleExiting && [null,'ADMIN_PAUSED'].includes(admissionBlock()) &&
+        !projects.busy()&&idleCandidate(store.inspect(),rpc.status(),performance.now()-lastClient,interval);
+      if(!eligible())return;
+      try{
+        const state=await power('inspect');
+        need(state==='OFF','POWER_UNKNOWN','EVIDENCE');
+        // One JS turn closes admission after the last asynchronous check.
+        if(!eligible())return;
+        if(projects.pendingSession())finishOff(state);
+        idleExiting=true;
+        audit({event:'IDLE_STOP_REQUEST',epoch:pin.controllerEpoch});
+        stopSelf(role,()=>{
+          idleExiting=false;rpc.block('SELF_STOP_FAILED');audit({event:'SELF_STOP_FAILED'});
+        });
+      }catch(e){
+        if(e.category==='STORAGE')throw e;
+        idleExiting=false;rpc.block(e.code??'IDLE_CHECK_FAILED');
+      }
+      return;
+    }
+    if(performance.now()-lastActivity<interval)return;
+    const eligible=()=>!stopping && current() && !projects.busy() && !store.inspect().slot && !store.inspect().queued.length;
+    if(!eligible())return;
+    shutdown=true;
+    try{
+      const health=await rpc('health');
+      need(eligible() && canPowerOff(store.inspect(),health),'IDLE_UNCERTAIN','EVIDENCE');
+      const off=await power('shutdown');
+      need(off==='STOPPING'||off==='OFF','SHUTDOWN_REFUSED','EVIDENCE');
+      const end=performance.now()+180000;
+      let state=off;
+      while(state!=='OFF' && !stopping && performance.now()<end){await pause(2000);state=await power('inspect');}
+      need(state==='OFF','POWER_UNKNOWN','EVIDENCE');
+      finishOff(state);
+      audit({event:'IDLE_OFF'});
+    }catch(e){
+      if(e.category==='STORAGE')throw e;
+      rpc.block(e.code??'POWER_UNKNOWN');
+      audit({event:'POWER_BLOCK',code:rpc.status().blocked});
+    }finally{shutdown=false;}
+  };
+  async function start(){
+    // Acquisition changes the writer, never an execution intent. No waiting in SCM OnStart.
+    const initial=await prepareAdapter(()=>power('inspect'),audit,()=>stopping);
+    if(stopping)return;
+    await scheduler.start(fatal);
+    if(current()&&!store.inspect().slot)projects.sweep();
+    if(store.inspect().slot || store.inspect().node.eligibility==='QUARANTINED'){
+      rpc.block(store.inspect().node.reason);return;
+    }
+    const state=initial;
+    if(state==='RUNNING')await rpc('hello');
+    else{
+      need(state==='OFF','POWER_UNCERTAIN','EVIDENCE');
+      rpc.resetPower();
+      if(projects.pendingSession()){
+        // Never dispatch a queue inherited from a dead boot. Recheck OFF after any live transfer lease.
+        for(const id of store.inspect().queued)store.interruptQueued(id);
+        const until=performance.now()+91000;
+        while(projects.busy()&&!stopping&&performance.now()<until)await pause(500);
+        if(stopping)return;
+        finishOff(await power('inspect'));
+      }
+    }
+    connected=true;
+    audit({event:'DEV_READY',epoch:pin.controllerEpoch,power:state,scope:'CURRENT_SESSION'});
+  }
+  const life=lifecycle({start:async()=>{
+    try{await start();}catch(e){
+      if(e.category==='STORAGE'||e.category==='STATE')throw e;
+      rpc.block(e.code??'PREFLIGHT_FAILED');
+      audit({event:'DEV_BLOCKED',code:rpc.status().blocked});
+    }
+  },wake:()=>scheduler.wake(),stop:()=>scheduler.stop()},audit,fatal);
+  function handle(op,p,sid){
+    need(sid===clientSid,'ACCESS_DENIED','AUTH');
+    lastClient=performance.now();
+    current();
+    const view=store.inspect();
+    const status=statusOf(view,life,rpc.status(),scheduler.recovery.report,admissionBlock(),shutdown||stopping||idleExiting);
+    if(op==='nodeStatus')return {...status,scope,idleExiting,platform:role,installation,project:B,tools:{resources,languages,versions:toolPolicy.versions,source:'deployment-verified'},instanceId,epoch:pin.controllerEpoch,
+      ...grantView(permit,admissionBlock()),idleSeconds:permit.idleSeconds,controller:'RUNNING',
+      adapter:lastAdapter && Date.now()-lastAdapter<5000?'RECENT_REPLY':'UNKNOWN',adapterObservedAt:lastAdapter,
+      observedPower:lastPower??'UNKNOWN',powerObservedAt:powerAt};
+    if(op==='project'){
+      need(current(),'REVOKED');
+      const cmd=unpackLocal(p.data);
+      need(!shutdown&&!idleExiting&&!stopping&&connected,'SESSION_CLOSING');
+      if(cmd.action==='begin'&&cmd.task?.language)need(read(path.join(app,'tools.json'),2048).equals(toolBytes),'TOOL_POLICY','AUTH');
+      const began=performance.now();
+      const reply=projects.local(cmd,status.acceptsDevelopmentJobs&&connected&&!admissionBlock());
+      if(['put','get','commit'].includes(cmd.action))audit({event:'LOCAL',action:cmd.action,
+        elapsedUs:Math.round((performance.now()-began)*1000),bytes:(cmd.block??reply.block)?.length??0});
+      if(cmd.action==='storage')reply.guestLastObserved=rpc.status().guestStorage;
+      if(['begin','put','commit','stat','get','release','abandon'].includes(cmd.action))lastActivity=performance.now();
+      if(cmd.action==='commit')scheduler.wake();
+      return {...reply,platform:role,scope,dispatchable:false};
+    }
+    if(op==='submit'){
+      const value=unpackLocal(p.data),normalized=admit(pin,value,ref);
+      const priorJob=store.lookup(sid,normalized.idempotencyKey);
+      need(priorJob,'TEMPORARY_PROJECT_REQUIRED');
+      need(current() && (priorJob || (status.acceptsDevelopmentJobs && connected)),'ADMISSION_CLOSED');
+      const jobId=store.submit(sid,value.task,value.files);
+      scheduler.wake();
+      return {platform:role,scope,jobId,requestDigest:normalized.requestDigest,dispatchable:false};
+    }
+    if(op==='cancel'){
+      need(current() && life.ready && (!status.currentBlock || status.currentBlock==='ADMIN_PAUSED'),'ADMISSION_CLOSED');
+      store.cancel(sid,p.id);
+      projects.discardInput(p.id);
+    }else need(op==='getResult','OP_NOT_ALLOWED');
+    const {job,result,receipt,events,delivery}=store.get(sid,p.id);
+    if(connected&&!shutdown&&!idleExiting&&job.phase==='CLOSED')projects.reading(p.id);
+    const {submitterSid,...visible}=job;
+    return {...visible,result,receipt,lateCleanup:delivery,temporaryProject:projects.temporary(p.id),cleanupSucceeded:receipt?.success??null,events:events.slice(-40)};
+  }
+  return {scope,clientSid,instanceId,begin:life.begin,handle(...args){
+    try{return handle(...args);}catch(e){if(e.category==='STORAGE')fatal(e);throw e;}
+  },async close(){stopping=true;await life.close();projects.close();store.close();journal.close();closeSync(fd);}};
+}

@@ -1,0 +1,165 @@
+#requires -Version 7.5
+#requires -RunAsAdministrator
+$ErrorActionPreference='Stop'
+$work='@@VH_ARCHIVE_1@@'
+$fresh='@@VH_HOST_ROOT_2@@\@@VH_NAMESPACE_3@@'
+$program='@@VH_HOST_ROOT_4@@\@@VH_NAMESPACE_5@@'
+$target=[guid]'@@VH_GUID_6@@'
+$serviceName='VirtualHypoV3-A2-Linux'
+$adapterName='@@VH_NAMESPACE_7@@-Adapter'
+$common='@@VH_HOST_ROOT_8@@\VirtualHypoV3-Dev\A1\Adapter\dev-common.ps1'
+if((Get-FileHash -LiteralPath $common).Hash -cne '@@VH_HEX_9@@'){throw 'COMMON'}
+. $common
+$guard=Join-Path $PSScriptRoot 'protect-workstation-boundary.ps1'
+Private $guard
+Need ((Digest $guard) -ceq '@@VH_HEX_10@@') 'BOUNDARY_PIN'
+. $guard
+$serviceSid=[Security.Principal.NTAccount]::new("NT SERVICE\$serviceName").Translate([Security.Principal.SecurityIdentifier])
+$newAdmin="$fresh\admin"
+$cfg="$fresh\linux\config"
+$protectedControl="$newAdmin\dev-a1"
+$summary=Json "$work\WORKSTATION-RUNTIME-INSTALL.json"
+$nodeSetup="$fresh\linux\state"
+$isoGuard="$newAdmin\fresh-guest-initialized.json"
+$pairSource="$newAdmin\dr-02\running.json"
+$publisher=Join-Path $PSScriptRoot 'publish-workstation-registration.mjs'
+Need ($summary.vmId -ceq "$target" -and $summary.status -ceq 'LINUX_FILES_INSTALLED_FENCED' -and !$summary.dispatchable -and
+ [Security.Principal.WindowsIdentity]::GetCurrent().User.Value -ceq '@@VH_SID_11@@' -and
+ $serviceSid.Value -ceq $linuxSid) 'REGISTER_SCOPE'
+
+function ParseScm(){
+ Get-CimInstance Win32_Service -Filter "Name='$serviceName'"
+}
+function GrantReadOrState($p,$right,[switch]$Tree){
+ Plain $p
+ $actual=Get-Acl -LiteralPath $p
+ Need ($actual.GetOwner([Security.Principal.SecurityIdentifier]).Value -in $admins.Value,$system.Value) 'NODE_ACL_OWNER'
+ $inherit=if($Tree){'ContainerInherit,ObjectInherit'}else{'None'}
+ $rule=[Security.AccessControl.FileSystemAccessRule]::new($serviceSid,$right,$inherit,'None','Allow')
+ $actual.SetAccessRule($rule)
+ Set-Acl -LiteralPath $p -AclObject $actual
+}
+function SetReceipt($status,$detail){
+ $temp="$work\closed-register-$PID.tmp"
+ SaveText $temp (@{status=$status;vmId="$target";detail=$detail;dispatchable=$false}|ConvertTo-Json -Depth 7)
+ [IO.File]::Move($temp,"$work\WORKSTATION-RUNTIME-LIVE.json",$true)
+}
+
+$phase='VERIFY_REGISTRATION_INPUTS'
+try{
+ Check-WorkstationWindows "WORKSTATION-WINDOWS-REGISTER-BEFORE-$PID.json"
+ foreach($f in $program,$cfg,$newAdmin,$protectedControl,$isoGuard,$pairSource,$publisher,"$cfg\dev.pause"){Private $f}
+ $r1="$program\Controller\build\VhController-R1.exe"
+ $node="$program\Controller\build\node.exe"
+ $manifest="$protectedControl\active.sha256"
+ $load=ParseScm
+ $oldCmd='"@@VH_HOST_ROOT_12@@\VirtualHypoV3-Dev\A1\Controller\build\VhController-R1.exe" scm a2 linux'
+ $newCmd='"'+$r1+'" scm a2 linux'
+ Need ($load.State -eq 'Stopped' -and $load.StartMode -eq 'Disabled' -and $load.PathName -ceq $oldCmd -and
+  $load.StartName -ieq "NT SERVICE\$serviceName" -and
+  (Digest $r1) -ceq '@@VH_HEX_13@@' -and
+  (Digest $node) -ceq '@@VH_HEX_14@@' -and
+  (Digest $manifest) -ceq $summary.detail.installed -and
+  (Digest $publisher) -ceq '@@VH_HEX_15@@') 'REGISTER_ARTIFACTS'
+ $enrollment=Json "$cfg\fresh-enrollment.json"
+ $permit=Json "$cfg\dev.json"
+ $guest=Json $isoGuard
+ $pair=Json $pairSource
+ $driveVm=Get-VM -Id $target
+ $disks=@(Get-VMHardDiskDrive -VM $driveVm)
+ Need ($driveVm.State -eq 'Running' -and $driveVm.Name -ceq '@@VH_HOSTNAME_16@@' -and
+   !@(Get-VMNetworkAdapter -VM $driveVm).Count -and !@(Get-VMDvdDrive -VM $driveVm).Count -and
+   $disks.Count -eq 1 -and $disks[0].ControllerNumber -eq 0 -and $disks[0].ControllerLocation -eq 0 -and
+   $disks[0].Path -ieq $pair.path -and [DrFile]::Id($pair.path) -ceq $pair.childFile -and
+   $guest.vmId -ceq "$target" -and $guest.high -eq @@VH_HISTORIC_17@@ -and !$guest.dispatchable -and
+   $permit.vmId -ceq "$target" -and !$permit.production -and $enrollment.dbId -ceq $permit.dbId -and
+   $permit.storeId -ceq $guest.storeId -and $enrollment.prior.controllerEpoch -eq @@VH_HISTORIC_18@@ -and
+   $permit.id -ceq '@@VH_GUID_19@@' -and $permit.revision -eq 2 -and
+   $pair.policy -ceq (Digest "$cfg\dev.json") -and (Digest "$cfg\dev-tools.json").ToLowerInvariant() -ceq $guest.toolsSha256 -and
+   !(Test-Path -LiteralPath "$cfg\dev.open.json")) 'NEW_TRUST_DOMAIN'
+ $childAcl=Get-Acl -LiteralPath $pair.path
+ $childPrincipals=$childAcl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])
+ $vmSid=[Security.Principal.NTAccount]::new("NT VIRTUAL MACHINE\$target").Translate([Security.Principal.SecurityIdentifier])
+ $cap='@@VH_CAPABILITY_9001@@'
+ Need ($childAcl.GetOwner([Security.Principal.SecurityIdentifier]).Equals($admins) -and
+   !@($childPrincipals|Where-Object {$_.AccessControlType -ne 'Allow' -or
+      $_.IdentityReference.Value -notin $admins.Value,$system.Value,$vmSid.Value,$cap}).Count -and
+   @($childPrincipals|Where-Object {$_.IdentityReference.Equals($vmSid) -and !$_.IsInherited}).Count -eq 1) 'CHILD_ACL'
+ $phase='ESTABLISH_CLOSED_BINDING'
+ $childDacl=$childAcl.GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::Access)
+ SaveText "$newAdmin\dr-02\running-dacl.sha256" (Hash ($utf.GetBytes($childDacl)))
+ $null=[IO.Directory]::CreateDirectory("$newAdmin\delegations")
+ Private "$newAdmin\delegations"
+ SaveText "$newAdmin\delegations\$target.json" (([ordered]@{service=$serviceSid.Value;vmId="$target";installation=$permit.installation;
+  authority=$permit.dbId;storeId=$permit.storeId;prior=$enrollment.prior})|ConvertTo-Json -Compress -Depth 7)
+ SaveText "$protectedControl\writer-@@VH_HISTORIC_20@@.json" ((@{pin=$enrollment.prior;identity='FRESH_INITIAL_ENROLLMENT'})|ConvertTo-Json -Compress -Depth 7)
+ SaveText "$cfg\dev.gui-hold" 'Hold while owner verifies the XFCE enhanced session'
+ $facts=[ordered]@{operationId=$enrollment.operationId;dbId=$permit.dbId;installation=$permit.installation;vmId="$target";
+  nodeId=$permit.nodeId;storeId=$permit.storeId;deploymentId=$permit.deploymentId;initialHigh=@@VH_HISTORIC_21@@;floorEpoch=@@VH_HISTORIC_22@@;
+  chain=$guest.chain;permitId=$permit.id;permitHash=(Digest "$cfg\dev.json").ToLowerInvariant();revision=$permit.revision;
+  tools=$guest.toolsSha256;taskKey=(Digest "$newAdmin\channel.key").ToLowerInvariant();
+  maintenanceKey=(Digest "$newAdmin\er2-02\maintenance.key").ToLowerInvariant();release=(Digest $manifest).ToLowerInvariant();
+  file=$pair.childFile;pair=(Digest $pairSource).ToLowerInvariant()}
+ SaveText "$newAdmin\workstation-registration-input.json" ($facts|ConvertTo-Json -Compress)
+ $pubDest="$program\Controller\deploy\publish-workstation-registration.mjs"
+ $null=[IO.Directory]::CreateDirectory((Split-Path -Parent $pubDest))
+ [IO.File]::Copy($publisher,$pubDest,$false)
+ Push-Location -LiteralPath $fresh
+ try{
+  $readback=& $node --disable-warning=ExperimentalWarning $pubDest --publish-closed
+  Need (!$LASTEXITCODE -and $readback) 'PUBLISH_REGISTRATION'
+ }finally{Pop-Location}
+ [IO.File]::Move($pubDest,"$newAdmin\publish-workstation-registration.used.mjs")
+
+ $phase='GRANT_MINIMUM_LINUX_ACCESS'
+ foreach($p in $fresh,"$fresh\linux",$program,$cfg){GrantReadOrState $p 'ReadAndExecute'}
+ GrantReadOrState "$program\Controller" 'ReadAndExecute' -Tree
+ foreach($leaf in 'service.json','dev.json','dev.current','dev.pause','dev.gui-hold','dev-tools.json','fresh-enrollment.json',
+  'fresh-registration.json','fresh-registration.sha256','ipc.key'){GrantReadOrState "$cfg\$leaf" 'Read'}
+ foreach($p in $nodeSetup,"$fresh\linux\logs"){
+  $null=[IO.Directory]::CreateDirectory($p)
+  GrantReadOrState $p 'Modify' -Tree
+ }
+ foreach($file in @(Get-ChildItem -LiteralPath $nodeSetup -File -Force)){GrantReadOrState $file.FullName 'Modify'}
+
+ $phase='REGISTER_DISABLED_LINUX_ENTRIES'
+ $regRoot='HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\GuestCommunicationServices'
+ foreach($def in @(@{id='0000c351-facb-11e6-bd58-64006a7986d3';name='@@VH_HOSTNAME_23@@ C1 Offline Probe'},
+  @{id='0000c352-facb-11e6-bd58-64006a7986d3';name='@@VH_HOSTNAME_24@@ ER2 read-only maintenance'})){
+  $regPath=Join-Path $regRoot $def.id
+  if(!(Test-Path -LiteralPath $regPath)){
+   $key=New-Item -Path $regPath
+   $key.SetValue('ElementName',$def.name,[Microsoft.Win32.RegistryValueKind]::String)
+  }
+  Need ((Get-ItemProperty -LiteralPath $regPath).ElementName -ceq $def.name) 'LINUX_ENDPOINT_COLLISION'
+ }
+ Need (!(Get-ScheduledTask -TaskPath '\' -TaskName $adapterName -ErrorAction SilentlyContinue)) 'LINUX_TASK_COLLISION'
+ $adp="$program\A1C\Adapter\dev-adapter.ps1"
+ $act=@{Execute='@@VH_HOST_ROOT_25@@\PowerShell\7\pwsh.exe';WorkingDirectory=(Split-Path -Parent $adp);
+  Argument=('-NoProfile -NonInteractive -File "'+$adp+'"')}
+ $action=New-ScheduledTaskAction @act
+ $opt=@{ExecutionTimeLimit=[TimeSpan]::Zero;MultipleInstances='IgnoreNew';RestartCount=2;
+  RestartInterval=(New-TimeSpan -Minutes 1);AllowStartIfOnBatteries=$true;DontStopIfGoingOnBatteries=$true}
+ $settings=New-ScheduledTaskSettingsSet @opt
+ $settings.Enabled=$false
+ $principal=New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
+ $null=Register-ScheduledTask -TaskPath '\' -TaskName $adapterName -Action $action -Principal $principal -Settings $settings
+ $sched=New-Object -ComObject 'Schedule.Service'
+ $sched.Connect()
+ $entry=$sched.GetFolder('\').GetTask($adapterName)
+ $entry.SetSecurityDescriptor("D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;$($serviceSid.Value))",16)
+ Need (!$entry.Enabled -and $entry.Definition.Triggers.Count -eq 0 -and
+   $entry.Definition.Actions.Item(1).Arguments -ceq $act.Argument) 'LINUX_TASK_READBACK'
+ $scTool='@@VH_SYSTEM_ROOT_26@@\System32\sc.exe'
+ $aclBefore=(& $scTool sdshow $serviceName|Out-String).Trim()
+ Need (!$LASTEXITCODE -and $aclBefore.StartsWith('D:')) 'LINUX_SCM_DACL'
+ $null=& $scTool config $serviceName binPath= $newCmd
+ Need (!$LASTEXITCODE -and (ParseScm).PathName -ceq $newCmd -and (ParseScm).StartMode -eq 'Disabled' -and
+  ((& $scTool sdshow $serviceName|Out-String).Trim()) -ceq $aclBefore) 'LINUX_SCM_READBACK'
+ Check-WorkstationWindows "WORKSTATION-WINDOWS-REGISTER-AFTER-$PID.json"
+ SetReceipt 'LINUX_RUNTIME_REGISTERED_CLOSED' @{active=(Digest $manifest);r1=(Digest $r1);guestBoot='Running';
+  scm='Disabled';adapter='Disabled';businessLaunched=$false}
+}catch{
+ SetReceipt 'LINUX_REGISTRATION_BLOCKED' @{stage=$phase;reason=$_.Exception.GetBaseException().Message;line=$_.InvocationInfo.ScriptLineNumber}
+ throw
+}

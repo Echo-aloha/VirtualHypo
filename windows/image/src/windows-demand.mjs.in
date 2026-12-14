@@ -1,0 +1,106 @@
+import {execFile} from 'node:child_process';
+import {readFile} from 'node:fs/promises';
+import {promisify} from 'node:util';
+import {performance} from 'node:perf_hooks';
+import {setTimeout as sleep} from 'node:timers/promises';
+import {failure} from './local-protocol.mjs';
+import {requireRunning} from './er-lifecycle.mjs';
+
+const run = promisify(execFile);
+const task = '\\@@VH_HOSTNAME_1@@-Session';
+const statusFile = '@@VH_HOST_ROOT_2@@\\VirtualHypoV3-Windows03\\Controller\\automatic-status\\last.json';
+const transitional = new Set(['SCM_NOT_RUNNING', 'SERVICE_UNAVAILABLE', 'PIPE_BUSY', 'PIPE_NOT_FOUND', 'NO_SERVER']);
+
+export function windowsControlAvailable(lifecycle) {
+  return lifecycle?.Phase==='READY' || lifecycle?.Phase==='BOOTING' && lifecycle.ControlState==='RUNNING';
+}
+
+export async function requireWindowsControlRunning(lifecycle, query=run) {
+  if(!windowsControlAvailable(lifecycle))throw failure('SCM_NOT_RUNNING');
+  // The published milestone prevents cold probes during the authorized
+  // boot. Query SCM as well to reject stale READY after a service restart.
+  const env=Object.fromEntries(Object.entries(process.env).filter(([name])=>name.toUpperCase()!=='VH3_WINDOWS_DOMAIN_TOKEN'));
+  await requireRunning('windows',(file,args,options)=>query(file,args,{...options,env}));
+}
+
+export async function readWindowsLifecycle() {
+  try {
+    const value=JSON.parse(await readFile(statusFile,'utf8'));
+    return value?.VmId==='@@VH_GUID_3@@' && value.Dispatchable===false ? value : null;
+  } catch (error) {
+    if (error.code==='ENOENT' || error instanceof SyntaxError) return null;
+    throw error;
+  }
+}
+
+async function start() {
+  try {
+    const env={...process.env};
+    for(const key of Object.keys(env))if(key.toUpperCase()==='VH3_WINDOWS_DOMAIN_TOKEN')delete env[key];
+    await run('@@VH_SYSTEM_ROOT_4@@\\System32\\schtasks.exe', ['/Run','/TN',task],
+      {windowsHide:true, timeout:10000, maxBuffer:16384, env});
+  } catch {
+    throw failure('WINDOWS_WAKE_REFUSED');
+  }
+}
+
+export async function wakeWindows(readStatus, io = {}) {
+  const now = io.now ?? (() => performance.now());
+  const pause = io.pause ?? sleep;
+  const end = now() + (io.limit ?? 330000);
+  let requested = false;
+  let priorInvocation;
+  async function request(lifecycle) {
+    requested=true;
+    priorInvocation=lifecycle?.Invocation;
+    await (io.start ?? start)();
+  }
+  while (now() < end) {
+    const lifecycle=await (io.lifecycle ?? readWindowsLifecycle)();
+    const phase=lifecycle?.Phase;
+    if (phase==='BLOCKED') throw failure('WINDOWS_LIFECYCLE_FENCED');
+    const changed=lifecycle?.Invocation && lifecycle.Invocation!==priorInvocation;
+    if (requested && changed && phase==='RESET_DONE') throw failure('WINDOWS_RUNTIME_RESET_COMPLETE');
+    if (requested && changed && phase==='RECOVERED' && lifecycle.Continued===true)
+      throw failure('WINDOWS_RUNTIME_RECOVERY_COMPLETE');
+    if (phase==='RECOVERY_PENDING') {
+      if (lifecycle?.PersistentRuntime!==true) throw failure('WINDOWS_LIFECYCLE_FENCED');
+      if(!requested) await request(lifecycle);
+      else if(changed) throw failure('WINDOWS_RUNTIME_RECOVERY_PENDING');
+      await pause(Math.min(750,Math.max(0,end-now())));
+      continue;
+    }
+    const elapsed=Date.now()-Date.parse(lifecycle?.ObservedAt);
+    if (!requested && lifecycle?.PersistentRuntime===true && ['BOOTING','READY','RECOVERING'].includes(phase) &&
+        Number.isFinite(elapsed) && elapsed>90000) {
+      await request(lifecycle); // The fixed task ignores duplicate starts and resumes only protected recovery state.
+    }
+    const transitioning=phase==='BOOTING' || phase==='RECOVERING';
+    let status;
+    if (!transitioning) {
+      try { status = await readStatus(); }
+      catch (error) {
+        if (!transitional.has(error.code)) throw error;
+      }
+    }
+    if (status) {
+      if (status.platform !== 'windows' || status.scope !== 'windows-dev' ||
+          status.identity !== 'OS_PIPE' || status.dispatchable !== false) throw failure('SERVICE_SCOPE');
+      if (status.acceptsDevelopmentJobs === true && status.taskGrant && status.project?.version === 2) return status;
+      if (status.runtimeBlock) {
+        const code = /^[A-Z][A-Z0-9_]{1,55}$/.test(status.runtimeBlock) ? status.runtimeBlock : 'WINDOWS_ADMISSION_CLOSED';
+        throw failure(code);
+      }
+      if (status.activeJobId || status.queued || (status.taskAuthorization === 'WINDOWS_DEV' && phase!=='RECOVERING')) {
+        throw failure('WINDOWS_SESSION_OCCUPIED');
+      }
+    }
+    if (!requested && !transitioning) {
+      await request(lifecycle);
+    }
+    await pause(Math.min(750, Math.max(0,end-now())));
+  }
+  throw Object.assign(failure('WINDOWS_WAKE_DEADLINE'), {
+    diagnostic:{platform:'windows',stage:'BEFORE_SUBMIT',delivery:'NONE'}
+  });
+}

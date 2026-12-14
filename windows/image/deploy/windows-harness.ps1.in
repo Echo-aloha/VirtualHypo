@@ -1,0 +1,113 @@
+#requires -Version 7.0
+[CmdletBinding()]
+param(
+    [ValidateSet('Enroll','Check','CLI','MCP')][string]$Mode,
+    [Parameter(ValueFromRemainingArguments)][string[]]$ClientArguments
+)
+
+function Open-WindowsHarnessProfile([string]$Directory,[string]$Sid,[switch]$Create) {
+    $owner=[Security.Principal.SecurityIdentifier]::new($Sid)
+    $parent=Get-Item -LiteralPath (Split-Path -Parent $Directory) -Force -ErrorAction Stop
+    for($item=$parent;$item;$item=$item.Parent){
+        if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'WINDOWS_HARNESS_PROFILE_REPARSE'}
+    }
+    if($Create -and -not [IO.Directory]::Exists($Directory)){
+        $acl=[Security.AccessControl.DirectorySecurity]::new()
+        $acl.SetSecurityDescriptorSddlForm("O:$($Sid)D:P(A;OICI;FA;;;$Sid)(A;OICI;FA;;;SY)")
+        [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($Directory),$acl)
+    }
+    $item=Get-Item -LiteralPath $Directory -Force -ErrorAction Stop
+    $acl=Get-Acl -LiteralPath $Directory
+    $rules=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+    if($item -isnot [IO.DirectoryInfo] -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        -not $acl.AreAccessRulesProtected -or $acl.GetOwner([Security.Principal.SecurityIdentifier]) -ne $owner -or
+        (($rules.IdentityReference.Value | Sort-Object) -join ',') -cne (('S-1-5-18',$Sid | Sort-Object) -join ',') -or
+        @($rules | Where-Object { $_.IsInherited -or $_.AccessControlType -ne 'Allow' -or
+            $_.FileSystemRights -ne 'FullControl' -or $_.InheritanceFlags -ne 'ContainerInherit,ObjectInherit' -or
+            $_.PropagationFlags -ne 'None' }).Count){throw 'WINDOWS_HARNESS_PROFILE_ACL'}
+}
+
+function Get-WindowsHarnessCredential([string]$Directory,[string]$Sid,[switch]$Enroll) {
+    Open-WindowsHarnessProfile $Directory $Sid -Create:$Enroll
+    $path=Join-Path $Directory 'domain.dpapi'
+    $entropy=[Text.Encoding]::UTF8.GetBytes('VirtualHypoV3.WindowsHarness.v1')
+    if($Enroll){
+        $key=[Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
+        try {
+            $protected=[Security.Cryptography.ProtectedData]::Protect($key,$entropy,'CurrentUser')
+            $stream=[IO.File]::Open($path,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+            try {$stream.Write($protected,0,$protected.Length);$stream.Flush($true)}finally{$stream.Dispose()}
+        } finally {[Array]::Clear($key)}
+    }
+    $file=Get-Item -LiteralPath $path -Force -ErrorAction Stop
+    $acl=Get-Acl -LiteralPath $path
+    $rules=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+    if($file -isnot [IO.FileInfo] -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $file.Length -lt 32 -or $file.Length -gt 2048 -or
+        $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -cne $Sid -or
+        (($rules.IdentityReference.Value | Sort-Object) -join ',') -cne (('S-1-5-18',$Sid | Sort-Object) -join ',') -or
+        @($rules | Where-Object {$_.AccessControlType -ne 'Allow' -or $_.FileSystemRights -ne 'FullControl'}).Count) {
+        throw 'WINDOWS_HARNESS_CREDENTIAL_FILE'
+    }
+    $data=[Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($path),$entropy,'CurrentUser')
+    if($data.Length -ne 32){[Array]::Clear($data);throw 'WINDOWS_HARNESS_CREDENTIAL_LENGTH'}
+    ,$data
+}
+
+if($MyInvocation.InvocationName -eq '.'){return}
+
+$ErrorActionPreference='Stop'
+if(-not $Mode){throw 'WINDOWS_HARNESS_MODE'}
+$identity=[Security.Principal.WindowsIdentity]::GetCurrent()
+if($identity.IsSystem -or [Security.Principal.WindowsPrincipal]::new($identity).IsInRole('Administrator')){
+    throw 'WINDOWS_HARNESS_REQUIRES_ORDINARY_USER'
+}
+$sid=$identity.User.Value
+$directory=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'VirtualHypoV3-WindowsHarness'
+if($Mode -cin 'CLI','MCP'){
+    $app='@@VH_HOST_ROOT_1@@\VirtualHypoV3-Windows03\Controller'
+    if($PSCommandPath -ine (Join-Path $app 'deploy\windows-harness.ps1')){throw 'WINDOWS_HARNESS_NOT_INSTALLED'}
+    $entry=if($Mode -ceq 'CLI'){'cli.mjs'}else{'mcp.mjs'}
+    $manifest=Get-Content -LiteralPath (Join-Path $app 'deploy\windows-release.json') -Raw | ConvertFrom-Json
+    if($manifest.Source -cne 'WINDOWS_DEV' -or $manifest.VmId -ine '@@VH_GUID_2@@' -or
+        $manifest.Dispatchable -ne $false){throw 'WINDOWS_HARNESS_RELEASE'}
+    # The client loads the demand path before the SYSTEM lifecycle can verify the release.
+    $clientFiles='build\node.exe',$entry,'deploy\windows-harness.ps1',
+        'src\access.mjs','src\windows-demand.mjs','src\er-lifecycle.mjs','src\local-protocol.mjs',
+        'src\service-config.mjs','src\e-profile.mjs','src\request.mjs','src\task-model.mjs',
+        'src\project-client.mjs','src\project-model.mjs','src\windows-file-stream.mjs','src\windows-package-acceptance.mjs'
+    if($Mode -ceq 'CLI'){$clientFiles+='src\dev-policy.mjs'}
+    if((Get-Item -LiteralPath (Join-Path $app 'src') -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){
+        throw 'WINDOWS_HARNESS_RELEASE'
+    }
+    foreach($relative in $clientFiles){
+        $rows=@($manifest.Files | Where-Object RelativePath -EQ $relative)
+        $file=Get-Item -LiteralPath (Join-Path $app $relative) -Force
+        if($rows.Count -ne 1 -or $rows[0].RelativePath -cne $relative -or $file -isnot [IO.FileInfo] -or
+            ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -cne $rows[0].Sha256){
+            throw 'WINDOWS_HARNESS_RELEASE'
+        }
+    }
+}
+$key=Get-WindowsHarnessCredential $directory $sid -Enroll:($Mode -ceq 'Enroll')
+try {
+    if($Mode -cin 'Enroll','Check'){
+        [ordered]@{HarnessSid=$sid;DomainSha256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($key)).ToLowerInvariant()} |
+            ConvertTo-Json -Compress
+        return
+    }
+    $start=[Diagnostics.ProcessStartInfo]::new((Join-Path $app 'build\node.exe'))
+    $start.UseShellExecute=$false
+    $start.WorkingDirectory=(Get-Location).ProviderPath
+    $start.ArgumentList.Add((Join-Path $app $entry))
+    foreach($arg in $ClientArguments){$start.ArgumentList.Add($arg)}
+    foreach($name in @($start.Environment.Keys)){
+        if($name -ieq 'VH3_WINDOWS_DOMAIN_TOKEN'){$null=$start.Environment.Remove($name)}
+    }
+    $start.Environment['VH3_SCOPE']='windows-dev'
+    $start.Environment['VH3_WINDOWS_DOMAIN_TOKEN']=[Convert]::ToHexString($key).ToLowerInvariant()
+    try {$process=[Diagnostics.Process]::Start($start)}
+    finally {$null=$start.Environment.Remove('VH3_WINDOWS_DOMAIN_TOKEN');[Array]::Clear($key)}
+    try {$process.WaitForExit();exit $process.ExitCode}finally{$process.Dispose()}
+} finally {[Array]::Clear($key)}

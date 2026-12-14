@@ -1,0 +1,61 @@
+using System.Diagnostics;
+using System.Text;
+
+namespace VirtualHypo.Windows;
+
+internal static class WindowsWorkVolume
+{
+    private const string Check = """
+        $ErrorActionPreference = 'Stop'
+        $file = '@@VH_HOST_ROOT_1@@\VirtualHypoV3-Windows\supervisor\workspace.vhdx'
+        foreach ($path in $file,(Split-Path -Parent $file),'@@VH_HOST_ROOT_2@@\VirtualHypoV3-Windows') {
+            $item = Get-Item -LiteralPath $path -Force
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Workspace image path changed.' }
+        }
+        $image = Get-DiskImage -ImagePath $file
+        $disk = @($image | Get-Disk)
+        $partition = @(Get-Partition -DriveLetter @@VH_DRIVE_3@@)
+        $volume = Get-Volume -DriveLetter @@VH_DRIVE_4@@
+        if (-not $image.Attached -or $disk.Count -ne 1 -or $disk[0].IsBoot -or $disk[0].IsSystem -or
+            $disk[0].Size -ne 128MB -or $partition.Count -ne 1 -or $partition[0].DiskNumber -ne $disk[0].Number -or
+            $volume.FileSystem -ne 'NTFS' -or $volume.FileSystemLabel -cne 'VH3Work') {
+            throw 'The current temporary Windows work volume could not be confirmed.'
+        }
+        """;
+
+    private const string RemoveImage = """
+        Dismount-DiskImage -ImagePath $file | Out-Null
+        if ((Get-DiskImage -ImagePath $file).Attached -or (Get-Volume -DriveLetter @@VH_DRIVE_5@@ -ErrorAction SilentlyContinue)) {
+            throw 'The temporary volume is still attached.'
+        }
+        Remove-Item -LiteralPath $file
+        if (Test-Path -LiteralPath $file) { throw 'The temporary image still exists.' }
+        """;
+
+    internal static async Task Verify(bool remove, CancellationToken stop)
+    {
+        var code = remove ? Check + Environment.NewLine + RemoveImage : Check;
+        var shell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
+        var info = new ProcessStartInfo(shell)
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true
+        };
+        foreach (var argument in new[] {"-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand",
+            Convert.ToBase64String(Encoding.Unicode.GetBytes(code))})
+            info.ArgumentList.Add(argument);
+        using var process = Process.Start(info) ?? throw new IOException("WINDOWS_VOLUME_PROCESS");
+        process.StandardInput.Close();
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        deadline.CancelAfter(TimeSpan.FromSeconds(20));
+        try { await process.WaitForExitAsync(deadline.Token); }
+        catch (OperationCanceledException)
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+            using var exitDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await process.WaitForExitAsync(exitDeadline.Token);
+            if (!stop.IsCancellationRequested) throw new TimeoutException("WINDOWS_VOLUME_TIMEOUT");
+            throw;
+        }
+        if (process.ExitCode != 0) throw new IOException("WINDOWS_VOLUME_IDENTITY");
+    }
+}

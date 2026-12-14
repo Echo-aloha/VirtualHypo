@@ -1,0 +1,57 @@
+#requires -Version 7.0
+$ErrorActionPreference='Stop'
+$initial=Join-Path $PSScriptRoot 'windows-package-maintenance.ps1'
+. $initial
+
+. (Load-Function $automatic 'Start-Component')
+. (Load-Function $automatic 'Stop-Component')
+class StagedService {
+    [string]$Name
+    [ServiceProcess.ServiceControllerStatus]$Status
+    [string]$Behavior
+    [int]$Starts
+    [int]$Stops
+    StagedService([string]$name,[string]$behavior) {
+        $this.Name=$name
+        $this.Status=[ServiceProcess.ServiceControllerStatus]::Stopped
+        $this.Behavior=$behavior
+    }
+    [void]Start() {
+        $this.Starts++
+        $this.Status=[ServiceProcess.ServiceControllerStatus]::StartPending
+    }
+    [void]WaitForStatus([ServiceProcess.ServiceControllerStatus]$target,[TimeSpan]$deadline) {
+        if($this.Behavior -eq 'TIMEOUT' -or $this.Behavior -eq 'EXIT'){
+            if($this.Behavior -eq 'EXIT'){$this.Status=[ServiceProcess.ServiceControllerStatus]::Stopped}
+            throw [TimeoutException]::new('fixture timeout')
+        }
+        $this.Status=$target
+    }
+    [void]Refresh() {}
+    [void]Stop() {
+        $this.Stops++
+        $this.Status=[ServiceProcess.ServiceControllerStatus]::StopPending
+    }
+}
+function Get-Service([string]$Name) {
+    Check ($Name -ceq $script:mock.Name) 'unexpected fixture service'
+    $script:mock
+}
+foreach($role in 'controller','adapter'){
+    $timing=@{}
+    $script:mock=[StagedService]::new($role,'NORMAL')
+    Start-Component $role
+    Check ($script:mock.Status -eq 'Running' -and $script:mock.Starts -eq 1) 'SCM never attained Running'
+    Stop-Component $role
+    Check ($script:mock.Status -eq 'Stopped' -and $script:mock.Stops -eq 1) 'SCM stop was not confirmed'
+    foreach($event in 'TIMEOUT','EXIT'){
+        $timing=@{}
+        $script:mock=[StagedService]::new($role,$event)
+        try{Start-Component $role;throw 'failed component accepted'}
+        catch{Check ($_.Exception.Message -ceq 'WINDOWS_COMPONENT_START_UNCONFIRMED') 'component failure is ambiguous'}
+        $expected=if($event -eq 'EXIT'){'Stopped'}else{'StartPending'}
+        Check ($timing.componentStartFailure.State -ceq $expected -and
+            $timing.componentStartFailure.Service -ceq $role) 'worker exit or timeout evidence missing'
+    }
+}
+'WINDOWS_STABILITY_SCM_PASS'

@@ -1,0 +1,67 @@
+import {canonical,normalizeTask,requireThat as need,shape} from './task-model.mjs';
+import {verifySnapshot} from './request.mjs';
+
+export const target=Object.freeze({platform:'linux',vmId:'@@VH_GUID_1@@',
+  nodeId:'@@VH_GUID_2@@',configGeneration:2,resourcePolicyVersion:1});
+export const storeId='@@VH_GUID_3@@';
+export const deploymentId='@@VH_GUID_4@@';
+export const limits=Object.freeze({profile:'linux-python-offline',frame:16384,request:8400,response:8200,
+  files:8,fileBytes:3072,totalBytes:4096,arguments:8,argumentBytes:128,artifacts:2,artifactBytes:1536,
+  outputBytesPerStream:1024,maxSeconds:60,parallel:1,network:'offline'});
+export const budget=Object.freeze({rpc:9500,boot:180000,recovery:120000,tries:96,interval:450,
+  executionGrace:30000,cleanup:30000});
+export function packLocal(value){return Buffer.from(canonical(value)).toString('base64');}
+export function unpackLocal(data){
+  need(typeof data==='string' && data.length<=48000,'FRAME_LIMIT');
+  const raw=Buffer.from(data,'base64');
+  need(raw.toString('base64')===data,'INVALID_ENCODING');
+  const parsed=JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(raw));
+  need(packLocal(parsed)===data,'NONCANONICAL');
+  return parsed;
+}
+export function paths(names){
+  const used=new Map();
+  for(const name of names){
+    const parts=name.split('/');
+    need(name.length<=120 && parts.length<=5,'PROFILE_PATH');
+    for(const [i,s] of parts.entries()){
+      need(/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,47}$/.test(s) && !s.endsWith('.') &&
+        !/^(con|prn|aux|nul|com\d|lpt\d|node_modules|venv|__pycache__|credentials|private-evidence|id_rsa|id_ed25519)(\.|$)/i.test(s) &&
+        !/\.(key|pem|pfx|p12|kdbx)$/i.test(s),'PROFILE_PATH');
+      const part=parts.slice(0,i+1).join('/'), key=part.toLowerCase(),dir=i+1<parts.length;
+      need(!used.has(key)||(dir&&used.get(key)===part),'PROFILE_COLLISION');
+      used.set(key,dir?part:null);
+    }
+  }
+}
+export function wireBudget(pin,binding,input,development){
+  const raw=Buffer.from(canonical(development?{binding,input,development}:{binding,input}));
+  need(raw.length<=limits.request,'REQUEST_BUDGET');
+  const envelope={major:3,minor:0,op:'run',requestId:binding.jobId,deadlineUtc:Number.MAX_SAFE_INTEGER,
+    binding:{...pin,agentInstanceId:binding.agentInstanceId,bootId:binding.bootId},payload:{data:raw.toString('base64')}};
+  const body=Buffer.from(JSON.stringify(envelope)).toString('base64');
+  // System.Text.Json can escape plus signs. Reserve the space before accepting the job.
+  const outer=Buffer.byteLength(JSON.stringify({body,mac:'0'.repeat(64)}))+5*(body.match(/\+/g)?.length??0);
+  need(outer<=limits.frame,'FRAME_LIMIT');
+  return {inner:raw.length,outer};
+}
+export function admit(pin,value,development){
+  shape(value,['task','files']);
+  const {task,files}=value;
+  need(task?.platform==='linux' && Array.isArray(files) && files.length>=1 && files.length<=limits.files,'PROFILE_FILES');
+  need(files.every(f=>Number.isSafeInteger(f?.size)&&f.size>=0&&f.size<=limits.fileBytes) &&
+    files.reduce((n,f)=>n+f.size,0)<=limits.totalBytes,'PROFILE_SIZE');
+  const normalized=normalizeTask(target,task,files);
+  const {request,snapshot,requestDigest}=normalized;
+  need(request.timeoutSeconds<=limits.maxSeconds && request.artifacts.length<=limits.artifacts &&
+    request.arguments.length<=limits.arguments && request.arguments.every(a=>Buffer.byteLength(a)<=limits.argumentBytes),'PROFILE_LIMIT');
+  paths([...snapshot.map(f=>f.path)]);
+  paths(request.artifacts);
+  verifySnapshot(snapshot,request.entrypoint);
+  const id='ffffffff-ffff-4fff-8fff-ffffffffffff';
+  // Size for the widest future controller epoch, even after a pending job survives restart.
+  const bound={...target,controllerInstanceId:id,controllerEpoch:Number.MAX_SAFE_INTEGER,agentInstanceId:id,
+    bootId:id,leaseId:id,attemptId:id,jobId:id,requestDigest};
+  wireBudget({...pin,controllerEpoch:Number.MAX_SAFE_INTEGER},bound,{request,snapshot},development);
+  return normalized;
+}

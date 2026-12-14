@@ -1,0 +1,171 @@
+#requires -Version 5.1
+$ErrorActionPreference='Stop'
+$source=[IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\guest\windows\WindowsColdBoot.cs'))
+$definition=[regex]::Match($source,'(?ms)private const string Prepare = """\r?\n(.*?)^        """;')
+if (-not $definition.Success) { throw 'Missing production Guest startup script.' }
+$prepare=$definition.Groups[1].Value
+$null=[scriptblock]::Create($prepare)
+if ($source -notmatch '(?s)if \(process\.ExitCode != 0\).*WindowsWorkspaceAcl\.Verify\(\).*File\.Move\(' -or
+    $source -match 'WindowsWorkVolume\.Verify') { throw 'The production C# publication gates changed.' }
+
+$supervisor=[IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\guest\windows\WindowsSupervisor.cs'))
+if ([regex]::Matches($supervisor,'WindowsWorkVolume\.Verify\(remove: false, stop\)').Count -ne 2 -or
+    $supervisor -notmatch 'WindowsWorkVolume\.Verify\(remove: true, stop\)') { throw 'Missing independent task or Release verifier.' }
+
+# Fixtures exercise the unchanged production logic. Replace only the fixed roots and
+# native executable calls; mock storage and platform cmdlets in a child process.
+$mocks=@'
+$root=$env:VH3_FIXTURE
+$mode=$env:VH3_CASE
+$stateFixture=Join-Path $root 'ProgramData\VirtualHypoV3-Windows\supervisor'
+$script:attached=$mode -notin 'attach','new'
+$script:preparing=$mode -eq 'new'
+$script:letter=$mode -notin 'restore','bad-after-restore','new'
+$diskId=[guid]'@@VH_GUID_1@@'
+$partId=[guid]'@@VH_GUID_2@@'
+$volId='\\?\Volume{@@VH_GUID_3@@}\'
+function Event-Workspace([string]$Name){[IO.File]::AppendAllText((Join-Path $root 'events.log'),$Name+[Environment]::NewLine)}
+function Invoke-FixtureDiskPart {
+    $script:attached=$true
+    Event-Workspace Attach
+    if ($script:preparing) {[IO.File]::WriteAllBytes((Join-Path $stateFixture 'workspace.vhdx'),[byte[]](1))}
+    $global:LASTEXITCODE=0
+}
+function Invoke-FixtureWinRe {$global:LASTEXITCODE=0; 'OK'}
+function Get-LocalUser {[pscustomobject]@{Enabled=$true;SID=[Security.Principal.SecurityIdentifier]::new('S-1-5-21-111-222-333-1001')}}
+function Get-LocalGroupMember {}
+function Get-CimInstance {
+    param($ClassName,$Filter)
+    if ($ClassName -eq 'Win32_OperatingSystem') {[pscustomobject]@{LastBootUpTime=[datetime]'@@VH_TIME_4@@'}}
+}
+function Get-Tpm {[pscustomobject]@{TpmReady=$true}}
+function Get-TpmEndorsementKeyInfo {[pscustomobject]@{PublicKeyHash='test'}}
+function Get-BitLockerVolume {[pscustomobject]@{VolumeStatus='FullyEncrypted';ProtectionStatus='On';EncryptionPercentage=100;LockStatus='Unlocked'}}
+function Confirm-SecureBootUEFI {Event-Workspace BeforeFinal; $true}
+function Get-DiskImage {
+    param($ImagePath)
+    Event-Workspace Image
+    [pscustomobject]@{ImagePath=$ImagePath;Attached=$script:attached}
+}
+function Get-Disk {
+    param([Parameter(ValueFromPipeline)]$InputObject)
+    process {
+        Event-Workspace Disk
+        [pscustomobject]@{Number=42;Guid=$diskId;PartitionStyle=$(if($script:preparing){'RAW'}else{'GPT'});
+            Size=$(if($mode -eq 'size'){64MB}else{128MB});IsBoot=($mode -eq 'system');IsSystem=$false;IsOffline=$false}
+    }
+}
+function Get-Partition {
+    [CmdletBinding()]param($DriveLetter,$DiskNumber)
+    if ($DriveLetter -and -not $script:letter) {return}
+    [pscustomobject]@{Guid=$partId;DiskNumber=42;DriveLetter=$(if($script:letter){'@@VH_WORK_DRIVE_9001@@'}else{$null})}
+}
+function Get-Volume {
+    [CmdletBinding()]param($DriveLetter,$Partition)
+    if ($DriveLetter -and -not $script:letter) {return}
+    Event-Workspace Volume
+    $wrong=$mode -eq 'volume' -or ($mode -eq 'bad-after-restore' -and $script:letter)
+    [pscustomobject]@{UniqueId=$(if($wrong){'\\?\Volume{@@VH_GUID_5@@}\'}else{$volId});
+        DriveLetter=$(if($script:letter){'@@VH_WORK_DRIVE_9002@@'}else{$null});FileSystem=$(if($mode -eq 'filesystem'){'ReFS'}else{'NTFS'});
+        FileSystemLabel=$(if($mode -eq 'label'){'Other'}else{'VH3Work'})}
+}
+function Set-Partition {
+    param($InputObject,$NewDriveLetter)
+    Event-Workspace Assign
+    $script:letter=$true
+}
+function Initialize-Disk {
+    param($InputObject,$PartitionStyle,$Confirm)
+    Event-Workspace Initialize
+    $script:preparing=$false
+}
+function New-Partition {
+    param($DiskNumber,[switch]$UseMaximumSize,$DriveLetter)
+    $script:letter=$true
+}
+function Format-Volume {
+    param($DriveLetter,$FileSystem,$NewFileSystemLabel,$Confirm)
+    Event-Workspace Format
+}
+function Set-Acl { param($LiteralPath,$AclObject) }
+'@
+$parent=Join-Path ([IO.Path]::GetTempPath()) ('vh3-work-volume-'+[guid]::NewGuid().ToString('N'))
+$null=[IO.Directory]::CreateDirectory($parent)
+$shell=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+try {
+    foreach ($case in 'attached','attach','restore','new','volume','bad-after-restore','filesystem','label','size','system',
+        'redirect-ancestor','redirect-job','dirty','pending') {
+        $root=Join-Path $parent $case
+        $data=Join-Path $root 'ProgramData'
+        $environment=Join-Path $data 'VirtualHypoV3-Windows'
+        $state=Join-Path $environment 'supervisor'
+        $work=Join-Path $root 'work'
+        $old=Join-Path $state 'boot.json'
+        $null=[IO.Directory]::CreateDirectory($state)
+        $null=[IO.Directory]::CreateDirectory($work)
+        [IO.File]::WriteAllText((Join-Path $state 'session.json'),'{"generation":"@@VH_GUID_6@@","persistent":true}')
+        $oldBoot='{"BootAtUtc":"@@VH_TIME_7@@","EnvironmentId":"@@VH_GUID_8@@"}'
+        if ($case -ne 'new') {
+            [IO.File]::WriteAllText($old,$oldBoot)
+            [IO.File]::WriteAllText((Join-Path $state 'workspace-identity.json'), '{"EnvironmentId":"@@VH_GUID_9@@","DiskId":"@@VH_GUID_10@@","PartitionId":"@@VH_GUID_11@@","VolumeId":"\\\\?\\Volume{@@VH_GUID_12@@}\\"}')
+            [IO.File]::WriteAllBytes((Join-Path $state 'workspace.vhdx'),[byte[]](1))
+            $null=[IO.Directory]::CreateDirectory((Join-Path $work 'job\project'))
+            $null=[IO.Directory]::CreateDirectory((Join-Path $work 'job\scratch'))
+        }
+        $junction=$null
+        if ($case -eq 'redirect-ancestor') {
+            $outside=Join-Path $root 'redirected'
+            [IO.Directory]::Move($environment,$outside)
+            $junction=New-Item -ItemType Junction -Path $environment -Target $outside
+        }
+        if ($case -eq 'redirect-job') {
+            $project=Join-Path $work 'job\project'
+            [IO.Directory]::Delete($project)
+            $outside=[IO.Directory]::CreateDirectory((Join-Path $root 'redirected'))
+            $junction=New-Item -ItemType Junction -Path $project -Target $outside.FullName
+        }
+        $pending=Join-Path $state 'boot.pending'
+        if ($case -eq 'dirty') {[IO.File]::WriteAllText((Join-Path $work 'job\project\leftover.txt'),'leftover')}
+        if ($case -eq 'pending') {[IO.File]::WriteAllText($pending,'incomplete')}
+        $test=$prepare.Replace('@@VH_PROGRAM_ROOT_13@@',$data).Replace('@@VH_WORKDIR_14@@\',($work+'\')).Replace(
+            '& "$env:SystemRoot\System32\diskpart.exe" /s $commands','Invoke-FixtureDiskPart').Replace(
+            '& "$env:SystemRoot\System32\reagentc.exe" /info','Invoke-FixtureWinRe')
+        $script=Join-Path $root 'prepare.ps1'
+        [IO.File]::WriteAllText($script,('$env:COMPUTERNAME=''@@VH_HOSTNAME_15@@'''+[Environment]::NewLine+$mocks+[Environment]::NewLine+$test),
+            [Text.UTF8Encoding]::new($true))
+        $env:VH3_FIXTURE=$root
+        $env:VH3_CASE=$case
+        try {
+            & $shell -NoLogo -NoProfile -NonInteractive -File $script
+            $exitCode=$LASTEXITCODE
+            $success=$case -in 'attached','attach','restore','new'
+            if ($success -ne ($exitCode -eq 0)) {throw "$case unexpected startup status $exitCode"}
+            $events=if(Test-Path -LiteralPath (Join-Path $root 'events.log')){Get-Content (Join-Path $root 'events.log')}
+            if ($success) {
+                $receipt=Get-Content -LiteralPath $pending -Raw -Encoding UTF8|ConvertFrom-Json
+                if (-not [guid]$receipt.BootId -or $receipt.EnvironmentId -cne '@@VH_GUID_16@@') {
+                    throw "$case missing new identity"
+                }
+                $before=[array]::IndexOf($events,'BeforeFinal')
+                $last=[array]::LastIndexOf($events,'Disk')
+                if ($last -le $before -or [array]::LastIndexOf($events,'Volume') -le $last) {throw "$case did not read final live storage"}
+                if ($case -in 'attached','attach' -and @($events -eq 'Disk').Count -ne 1) {throw "$case repeated disk enumeration"}
+                if ($case -eq 'attach' -and [array]::IndexOf($events,'Attach') -lt 0) {throw 'Attach not tested'}
+                if ($case -eq 'restore' -and [array]::IndexOf($events,'Assign') -lt 0) {throw 'Letter restoration not tested'}
+                if ($case -eq 'new' -and ([array]::IndexOf($events,'Format') -lt 0 -or
+                    !(Test-Path -LiteralPath (Join-Path $state 'workspace-identity.json')))) {throw 'First preparation not tested'}
+            } elseif ($case -eq 'pending') {
+                if ([IO.File]::ReadAllText($pending) -cne 'incomplete') {throw 'Existing pending marker changed'}
+            } elseif (Test-Path -LiteralPath $pending) {throw "$case wrote pending proof after failure"}
+            if ($case -eq 'new') {
+                if (Test-Path -LiteralPath $old) {throw 'The startup script published final proof'}
+            } elseif ([IO.File]::ReadAllText($old) -cne $oldBoot) {throw "$case replaced the old final proof"}
+        } finally {
+            if ($junction) {[IO.Directory]::Delete($junction.FullName)}
+        }
+    }
+    'WINDOWS_GUEST_WORK_VOLUME_TEST_PASS'
+} finally {
+    Remove-Item Env:\VH3_FIXTURE,Env:\VH3_CASE -ErrorAction SilentlyContinue
+    [IO.Directory]::Delete($parent,$true)
+}

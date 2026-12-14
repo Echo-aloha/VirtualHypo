@@ -1,0 +1,196 @@
+using System.Diagnostics;
+using System.Text;
+
+namespace VirtualHypo.Windows;
+
+internal static class WindowsTaskRunner
+{
+    internal sealed record Input(string Entrypoint, string Language, string ResourceProfile, string[] Arguments,
+        string[] Artifacts, int TimeoutSeconds, WindowsProject.Descriptor Project);
+    internal sealed record Stage(string State, int? ExitCode, long ElapsedMs);
+    internal sealed record Output(string Text, long TotalBytes, bool Truncated);
+    internal sealed record Result(Stage Compile, Stage Run, Output Stdout, Output Stderr,
+        IReadOnlyList<WindowsProject.Artifact> Artifacts);
+    private static readonly Stage NotRun = new("NOT_RUN", null, 0);
+    private const string Tools = @"@@VH_HOST_ROOT_1@@\VirtualHypoV3-Windows\Tools";
+    private const string Compilers = @"@@VH_HOST_ROOT_2@@\VirtualHypoV3-Windows\BuildTools\VC\Tools\MSVC";
+
+    internal static async Task<Result> Execute(byte[] projectBytes, Input input, string workspace,
+        string scratch, CancellationToken cancellation, Action onProcessStarted)
+    {
+        using var project = new MemoryStream(projectBytes, writable: false);
+        return await Execute(project, input, workspace, scratch, cancellation, onProcessStarted);
+    }
+
+    internal static async Task<Result> Execute(Stream project, Input input, string workspace,
+        string scratch, CancellationToken cancellation, Action onProcessStarted)
+    {
+        bool build = input.Language is "dotnet" or "c" or "cpp";
+        bool buildResources = build || (input.Language is "powershell" or "cmd") && input.ResourceProfile == "build";
+        var extension = Path.GetExtension(input.Entrypoint).ToLowerInvariant();
+        var suffix = input.Language switch
+        {
+            "powershell" => extension == ".ps1",
+            "cmd" => extension is ".cmd" or ".bat",
+            "python" => extension == ".py",
+            "node" => extension is ".js" or ".mjs" or ".cjs",
+            "dotnet" => extension == ".csproj",
+            "c" => extension == ".c",
+            "cpp" => extension is ".cpp" or ".cc" or ".cxx",
+            _ => false
+        };
+        if (!suffix || input.ResourceProfile != (buildResources ? "build" : "dev") ||
+            input.TimeoutSeconds < 1 || input.TimeoutSeconds > (buildResources ? 300 : 120) ||
+            input.Arguments.Length > 8 || input.Arguments.Any(x => x.Contains('\0') || Encoding.UTF8.GetByteCount(x) > 128) ||
+            input.Language == "cmd" && input.Arguments.Any(x => x.Length == 0 ||
+                x.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '.' and not '_' and not '-')))
+            throw new InvalidDataException("WINDOWS_TASK_PROFILE");
+        WorkspaceFiles.ValidatePaths(input.Artifacts);
+        WorkspaceFiles.VerifyEmptyDirectory(scratch);
+        if (!string.Equals(Path.GetPathRoot(workspace), Path.GetPathRoot(scratch), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("WORKSPACE_VOLUME");
+        if (cancellation.IsCancellationRequested)
+        {
+            WorkspaceFiles.VerifyEmptyDirectory(workspace);
+            var cancelled = new Stage("CANCELLED", null, 0);
+            var empty = new Output("", 0, false);
+            return new Result(build ? cancelled : NotRun, build ? NotRun : cancelled, empty, empty,
+                WindowsProject.ReadArtifacts(workspace, input.Artifacts));
+        }
+        WindowsProject.Unpack(project, input.Project, input.Entrypoint, workspace);
+
+        using var token = TaskAccount.Open();
+        using var profile = new TaskProfile(token);
+        var environment = MakeEnvironment(profile, scratch);
+        var entry = Path.Combine(workspace, input.Entrypoint.Replace('/', Path.DirectorySeparatorChar));
+        var via = Path.Combine(Tools, @"dotnet\dotnet.exe");
+        var exe = Path.Combine(scratch, "compiled.exe");
+        var stdout = new StringBuilder();
+        var stderr = new StringBuilder();
+        long stdoutOmitted = 0;
+        long stderrOmitted = 0;
+        var clock = Stopwatch.StartNew();
+
+        async Task<Stage> Launch(string application, string[] args)
+        {
+            long start = clock.ElapsedMilliseconds;
+            var remaining = TimeSpan.FromSeconds(input.TimeoutSeconds) - clock.Elapsed;
+            if (cancellation.IsCancellationRequested) return new Stage("CANCELLED", null, 0);
+            if (remaining <= TimeSpan.Zero) return new Stage("TIMED_OUT", null, 0);
+            try
+            {
+                var limits = new BoundedProcess.Limits(buildResources ? 2 : 1, buildResources ? 1024 : 512,
+                    buildResources ? 64 : 48, remaining);
+                var outcome = await BoundedProcess.Run(token, application, args, workspace, environment, limits,
+                    cancellation, onProcessStarted);
+                stdout.Append(Decode(outcome.Stdout.Prefix));
+                stderr.Append(Decode(outcome.Stderr.Prefix));
+                stdoutOmitted += outcome.Stdout.TotalBytes - outcome.Stdout.Prefix.Length;
+                stderrOmitted += outcome.Stderr.TotalBytes - outcome.Stderr.Prefix.Length;
+                var state = outcome.Cancelled ? "CANCELLED" : outcome.TimedOut ? "TIMED_OUT" :
+                    outcome.ExitCode == 0 ? "SUCCEEDED" : "FAILED";
+                var businessExitCode = outcome.Cancelled || outcome.TimedOut ? (int?)null : outcome.ExitCode;
+                return new Stage(state, businessExitCode, clock.ElapsedMilliseconds - start);
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+            {
+                return new Stage("CANCELLED", null, clock.ElapsedMilliseconds - start);
+            }
+        }
+
+        Stage compile = NotRun;
+        Stage run = NotRun;
+        if (build)
+        {
+            if (input.Language == "dotnet")
+            {
+                var offline = Path.Combine(scratch, "nuget.config");
+                File.WriteAllText(offline, "<configuration><packageSources><clear /></packageSources></configuration>");
+                compile = await Launch(via, ["build", entry, "--configuration", "Release", "--nologo",
+                    "--configfile", offline, "-p:NuGetAudit=false", "--disable-build-servers", "-o", scratch]);
+                if (compile.State == "SUCCEEDED")
+                {
+                    var assembly = Path.Combine(scratch, Path.GetFileNameWithoutExtension(entry) + ".dll");
+                    run = await Launch(via, [assembly, ..input.Arguments]);
+                }
+            }
+            else
+            {
+                var compiler = Path.Combine(environment["PATH"].Split(';')[0], "cl.exe");
+                compile = await Launch(compiler, ["/nologo", input.Language == "c" ? "/TC" : "/EHsc",
+                    "/MT", "/W4", "/Fe:" + exe, "/Fo:" + Path.Combine(scratch, "compiled.obj"), entry]);
+                if (compile.State == "SUCCEEDED") run = await Launch(exe, input.Arguments);
+            }
+        }
+        else
+        {
+            var system = Environment.GetFolderPath(Environment.SpecialFolder.System);
+            (string Application, string[] Arguments) command = input.Language switch
+            {
+                "powershell" => (Path.Combine(system, @"WindowsPowerShell\v1.0\powershell.exe"),
+                    ["-NoLogo", "-NoProfile", "-NonInteractive", "-File", entry, ..input.Arguments]),
+                "cmd" => (environment["ComSpec"], ["/d", "/c", entry, ..input.Arguments]),
+                "python" => (Path.Combine(Tools, @"Python314\python.exe"), ["-B", entry, ..input.Arguments]),
+                "node" => (Path.Combine(Tools, @"node-v24.23.0-win-x64\node.exe"), [entry, ..input.Arguments]),
+                _ => throw new InvalidDataException("WINDOWS_TASK_PROFILE")
+            };
+            run = await Launch(command.Application, command.Arguments);
+        }
+        // BoundedProcess has verified Job quiescence before the supervisor
+        // opens any declared file by handle.
+        return new Result(compile, run, CompleteOutput(stdout, stdoutOmitted), CompleteOutput(stderr, stderrOmitted),
+            WindowsProject.ReadArtifacts(workspace, input.Artifacts));
+    }
+
+    private static Output CompleteOutput(StringBuilder output, long omittedBytes)
+    {
+        var text = output.ToString();
+        return new Output(text, Encoding.UTF8.GetByteCount(text) + omittedBytes, omittedBytes != 0);
+    }
+
+    private static Dictionary<string, string> MakeEnvironment(TaskProfile profile, string scratch)
+    {
+        var env = profile.DiagnosticEnvironment();
+        var system = Environment.GetFolderPath(Environment.SpecialFolder.System);
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var program = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        var program32 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        var compiler = Directory.GetDirectories(Compilers).Single(path =>
+            File.Exists(Path.Combine(path, @"bin\Hostx64\x64\cl.exe")));
+        var sdk = Path.Combine(program32, @"Windows Kits\10");
+        var headers = Directory.GetDirectories(Path.Combine(sdk, "Include"))
+            .Where(path => File.Exists(Path.Combine(path, @"ucrt\stdio.h")) &&
+                File.Exists(Path.Combine(sdk, "Lib", Path.GetFileName(path), @"um\x64\kernel32.lib")))
+            .OrderByDescending(path => Version.TryParse(Path.GetFileName(path), out var version) ? version : new Version()).First();
+        var libraries = Path.Combine(sdk, "Lib", Path.GetFileName(headers));
+        env["SystemRoot"] = windows;
+        env["SystemDrive"] = Path.GetPathRoot(windows)!.TrimEnd(Path.DirectorySeparatorChar);
+        env["ProgramData"] = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        env["ProgramFiles"] = program;
+        env["ProgramFiles(x86)"] = program32;
+        env["ComSpec"] = Path.Combine(system, "cmd.exe");
+        env["PATH"] = string.Join(';', Path.Combine(compiler, @"bin\Hostx64\x64"), system,
+            Path.Combine(system, @"WindowsPowerShell\v1.0"), Path.Combine(Tools, "Python314"),
+            Path.Combine(Tools, "node-v24.23.0-win-x64"), Path.Combine(Tools, "dotnet"));
+        env["INCLUDE"] = string.Join(';', Path.Combine(compiler, "include"), Path.Combine(headers, "ucrt"),
+            Path.Combine(headers, "shared"), Path.Combine(headers, "um"));
+        env["LIB"] = string.Join(';', Path.Combine(compiler, @"lib\x64"), Path.Combine(libraries, @"ucrt\x64"),
+            Path.Combine(libraries, @"um\x64"));
+        env["TEMP"] = env["TMP"] = env["DOTNET_CLI_HOME"] = scratch;
+        env["NUGET_PACKAGES"] = Path.Combine(scratch, "packages");
+        env["DOTNET_NOLOGO"] = "1";
+        env["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = "false";
+        env["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
+        return env;
+    }
+
+    private static string Decode(byte[] bytes)
+    {
+        try { return new UTF8Encoding(false, true).GetString(bytes); }
+        catch (DecoderFallbackException)
+        {
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            return Encoding.GetEncoding(System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage).GetString(bytes);
+        }
+    }
+}

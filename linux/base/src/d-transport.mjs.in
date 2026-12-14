@@ -1,0 +1,159 @@
+// Private operator transport. No service, listener, public entry point or power API.
+import {canonical, digest, uuid, requireThat} from './task-model.mjs';
+import {randomUUID} from 'node:crypto';
+import {validatePin} from './c1-controller.mjs';
+
+const ops = new Set(['projectV2','hello','health','identity','networkStatus','ping','run','cancel',
+  'queryExecution','queryResult','ackArtifacts','finalize','queryCleanupReceipt']);
+const plain=v=>v!==null && typeof v==='object' && Object.getPrototypeOf(v)===Object.prototype;
+function fields(v,list){
+  requireThat(plain(v) && Object.keys(v).length===list.length && list.every(k=>Object.hasOwn(v,k)),
+    'GUEST_SCHEMA','EVIDENCE');
+}
+const outcome={
+  projectV2:{TRANSFER:'meta'},
+  run:{ACCEPTED:'duplicate'},
+  cancel:{ACCEPTED:'',ALREADY_TERMINAL:'',ABSENT:''},
+  ackArtifacts:{STORED:'',ABSENT:''},
+  finalize:{PRESENT:'body receiptDigest',ABSENT:''},
+  queryCleanupReceipt:{PRESENT:'body receiptDigest',IN_PROGRESS:'',ABSENT:''},
+  queryResult:{PRESENT:'body resultDigest manifestDigest zero peak endedAt unit transportStatus',
+    IN_PROGRESS:'',HISTORY_UNAVAILABLE:'',ABSENT:''},
+};
+function validateSuccess(op,b){
+  const common=['status','storeId','highWater','targetBinding'];
+  if(!Object.hasOwn(outcome,op)&&op!=='queryExecution'){
+    fields(b,['status','storeId','highWater','writerConfirmed','active','fenced','zero','workEmpty',
+      'cgroupV2','runner','freeBytes','selftest','uid','gid','pid','network','python','machineDigest','port','dispatchable','operations']);
+    requireThat(b.status==='ONLINE' && b.writerConfirmed===true && plain(b.network) &&
+      (b.active===null||uuid(b.active)) && ['fenced','zero','workEmpty','cgroupV2'].every(k=>typeof b[k]==='boolean'),'GUEST_SCHEMA','EVIDENCE');
+    return;
+  }
+  requireThat(typeof b.status==='string','GUEST_SCHEMA','EVIDENCE');
+  if(op==='queryExecution'){
+    requireThat(['ABSENT','FINISHED','IN_PROGRESS','UNKNOWN'].includes(b.status),'GUEST_SCHEMA','EVIDENCE');
+    fields(b,b.status==='ABSENT'?common:common.concat(
+      'decision start stop launchDigest starts decisions fault cancel fenced originalRequest fixture'.split(' ')));
+  }else{
+    requireThat(Object.hasOwn(outcome[op],b.status),'GUEST_SCHEMA','EVIDENCE');
+    fields(b,common.concat(outcome[op][b.status].split(' ').filter(Boolean)));
+  }
+  if(op==='run')requireThat(typeof b.duplicate==='boolean','GUEST_SCHEMA','EVIDENCE');
+  if(b.status==='PRESENT')requireThat(plain(b.body),'GUEST_SCHEMA','EVIDENCE');
+}
+function validateError(b,inputDigest){
+  const available=b.ledger==='AVAILABLE';
+  fields(b,['status','kind','code','stage','effects','ledger','requestDigest',...(available?['storeId','highWater']:[])]);
+  requireThat((available||b.ledger==='UNAVAILABLE') && b.effects==='UNKNOWN' &&
+    ['REFUSED','INTERNAL','LEDGER_ERROR'].includes(b.kind) &&
+    ['BINDING','AUTHORITY','LOOKUP','ADMISSION','INTENT','LAUNCH','MUTATION','LEDGER'].includes(b.stage) &&
+    typeof b.code==='string' && /^[A-Z][A-Z0-9_]{0,47}$/.test(b.code),'GUEST_SCHEMA','EVIDENCE');
+  requireThat(b.requestDigest===inputDigest,'ORIGINAL_BINDING','EVIDENCE');
+  return available;
+}
+export const beforeSendReasons=Object.freeze(['HOST_PREP_DEADLINE','WORKER_STALE','PEER_QUERY_FAILED',
+  'WORKER_IDENTITY','SCM_NOT_RUNNING','REGISTRATION','ADMIN_PAUSED','HOST_INVENTORY','TOOLS']);
+
+export function openLinuxGuest(pin, exchange, audit, live=null) {
+  validatePin(pin);
+  requireThat(pin.vmId==='@@VH_GUID_1@@' && pin.configGeneration===2 &&
+    (live ? pin.controllerEpoch>live.priorEpoch && pin.deploymentId===live.deploymentId && pin.nodeId===live.nodeId : pin.controllerEpoch===2),'DEPLOYMENT');
+  let session, busy=false, store;
+  return async function rpc(op,params={},ms=live?.splitDeadlines?24500:9500) {
+    requireThat(ops.has(op) && !busy && (session || op==='hello'),'NO_SESSION');
+    const raw=Buffer.from(canonical(params));
+    const bulk=op==='projectV2';
+    requireThat(!bulk||live?.projects===true,'NO_PROJECT');
+    requireThat(raw.length<=(bulk?270336:8400),'FRAME_LIMIT');
+    const split=live?.splitDeadlines===true;
+    requireThat(ms>(split?850:100),'DEADLINE','PEER');
+    const preparation=split?Math.min(15000,Math.floor(ms*0.62)):0;
+    const rpcBudgetMs=Math.min(9500,ms-preparation);
+    const started=Date.now();
+    const q={op,requestId:randomUUID(),binding:op==='hello'?pin:session,
+      major:3,minor:0,deadlineUtc:started+(split?preparation:rpcBudgetMs),payload:{data:raw.toString('base64')},
+      ...(split?{rpcBudgetMs}:{})};
+    const meta={op,requestId:q.requestId,jobId:params.binding?.jobId,attemptId:params.binding?.attemptId,
+      inputDigest:digest(params),session:q.binding};
+    busy=true;
+    try {
+      audit({event:'INTENT',...meta});
+      const r=await exchange(q);
+      const received=Date.now();
+      requireThat(r.requestId===q.requestId && received<=q.deadlineUtc+(split?rpcBudgetMs:500),'CORRELATION');
+      if(split&&op==='run'&&r.notSent!==undefined){
+        fields(r,['ok','requestId','notSent']);
+        const p=r.notSent;
+        fields(p,['kind','requestId','binding','reason','recordedAt']);
+        requireThat(r.ok===false && p.kind==='ADAPTER_RUN_NOT_SENT' && p.requestId===q.requestId &&
+          digest(p.binding)===digest(params.binding) && beforeSendReasons.includes(p.reason) &&
+          Number.isSafeInteger(p.recordedAt) && started<=p.recordedAt && p.recordedAt<=received,
+          'NOT_SENT_EVIDENCE','EVIDENCE');
+        audit({event:'RUN_NOT_SENT',...meta,receiptDigest:digest(p),reason:p.reason,recordedAt:p.recordedAt});
+        return {status:'NOT_SENT',receipt:p};
+      }
+      const wireDeadline=split?r.rpcDeadlineUtc:q.deadlineUtc;
+      if(split&&r.ok===true)requireThat(Number.isSafeInteger(wireDeadline) &&
+        wireDeadline>=started+rpcBudgetMs && wireDeadline<=q.deadlineUtc+rpcBudgetMs &&
+        received<=wireDeadline+500,'RPC_DEADLINE','EVIDENCE');
+      const reason=['AUTH_FAILED','RESPONSE_BINDING','STORE_IDENTITY','HIGH_WATER','GUEST_SCHEMA'].includes(r.reason)
+        ?r.reason:'TRANSPORT_FAILURE';
+      const sendObservation=split&&op==='run'?
+        (['header','response','end','verify','reply'].includes(r.stage)?'FRAME_SENT':'SEND_UNCERTAIN'):undefined;
+      audit({event:'TRANSPORT',...meta,sendObservation,stage:typeof r.stage==='string'&&/^[a-zA-Z_]{1,24}$/.test(r.stage)?r.stage:'unknown',
+        hostTiming:split?r.hostTiming:undefined,bytes:Number.isSafeInteger(r.sent)?r.sent:null,received:Number.isSafeInteger(r.received)?r.received:null,reason:r.ok===true?undefined:reason,
+        native:Number.isInteger(r.native)?r.native:null,peer:r.peer===pin.vmId+'/'+pin.serviceId?r.peer:null});
+      if(r.ok!==true)throw Object.assign(Error(reason),{code:reason,category:reason==='TRANSPORT_FAILURE'?'PEER':'EVIDENCE',
+        effects:'UNKNOWN',transport:{stage:reason==='TRANSPORT_FAILURE'?r.stage:'rejected',sent:r.sent,
+          ...(sendObservation?{sendObservation}:{})}});
+      const a=r.reply;
+      fields(a,['requestId','binding','op','major','minor','deadlineUtc','payload']);
+      fields(a.payload,['data']);
+      requireThat(plain(a.binding) && typeof a.payload.data==='string' && r.peer===pin.vmId+'/'+pin.serviceId && r.sent>0 && a.major===3 && a.minor===0 &&
+        a.op===op && a.requestId===q.requestId && a.deadlineUtc===wireDeadline &&
+        Object.keys(a.binding).length===9 && uuid(a.binding.bootId) && uuid(a.binding.agentInstanceId) &&
+        Object.entries(q.binding).every(([k,v])=>a.binding[k]===v),'RESPONSE_BINDING');
+      const bytes=Buffer.from(a.payload.data,'base64');
+      requireThat(bytes.length<=(bulk?270336:8200) && bytes.toString('base64')===a.payload.data,'FRAME');
+      const body=JSON.parse(bytes.toString('utf8'));
+      requireThat(bytes.equals(Buffer.from(canonical(body))),'NONCANONICAL');
+      requireThat(plain(body),'GUEST_SCHEMA','EVIDENCE');
+      const error=body.status==='ERROR';
+      let available=true;
+      if(error)available=validateError(body,meta.inputDigest);
+      else{
+        validateSuccess(op,body);
+        if(params.binding)requireThat(plain(body.targetBinding)&&digest(body.targetBinding)===digest(params.binding),
+          'ORIGINAL_BINDING','EVIDENCE');
+      }
+      if(available){
+        requireThat(uuid(body.storeId) && (!store||body.storeId===store.id) &&
+          (!live?.storeId||live.storeId===body.storeId),'STORE_IDENTITY','EVIDENCE');
+        requireThat(Number.isSafeInteger(body.highWater) && body.highWater>=(store?.high??0),'HIGH_WATER','EVIDENCE');
+        if(live)live.observe(body.storeId,body.highWater);
+        store={id:body.storeId,high:body.highWater};
+      }
+      if(error){
+        const detail={kind:body.kind,code:body.code,stage:body.stage,ledger:body.ledger,effects:'UNKNOWN'};
+        audit({event:'GUEST_ERROR',...meta,...detail,replyDigest:digest(body)});
+        // Guest codes are data. Never use them as scheduler control codes.
+        const code=!available?'LEDGER_UNAVAILABLE':'GUEST_'+body.kind;
+        throw Object.assign(Error(code),{code,category:'EVIDENCE',diagnostic:detail,effects:'UNKNOWN'});
+      }
+      if(op==='hello' || !params.binding) {
+        requireThat(body.status==='ONLINE' && body.uid===38101 && body.gid===38101 && body.runner===38102 &&
+          body.dispatchable===false && body.network.offline===true && body.network.loopback===true &&
+          body.network.nonLoopback===0 && body.network.externalRoutes===0 && body.port===49921 &&
+          body.machineDigest==='@@VH_HEX_2@@','OFFLINE');
+        session=Object.freeze(a.binding);
+      }
+      audit({event:'REPLY',...meta,binding:a.binding,replyDigest:digest(body),status:body.status,store,
+        ...(split&&op==='run'?{sendObservation:'GUEST_ACCEPTED'}:{})});
+      return {...body,currentSession:a.binding,requestId:a.requestId};
+    } catch(error) {
+      session=undefined;
+      if(error.category!=='STORAGE')error.effects='UNKNOWN';
+      throw error; // the caller can only resolve uncertainty by reading the original attempt
+    } finally {busy=false;}
+  };
+}

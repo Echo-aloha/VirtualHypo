@@ -1,0 +1,79 @@
+# Prepare review copies only. No protected tree writes.
+$ErrorActionPreference='Stop'
+$out=$PSScriptRoot
+$perf="$(Split-Path $out)\Linux-Perf2-@@VH_PERIOD_1@@"
+$repo="@@VH_WORKTREE_2@@"
+$runtime="$out\bound\A1C\Adapter"
+$source="$out\source"
+$null=New-Item -ItemType Directory -Path $runtime,$source -Force
+$utf=[Text.UTF8Encoding]::new($false,$true)
+function Digest-String([string]$s){[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf.GetBytes($s)))}
+function Read-Source($path,$pin){
+ $text=$utf.GetString([IO.File]::ReadAllBytes($path))
+ if((Digest-String $text) -cne $pin){throw "wrong base $path"}
+ $text
+}
+function Change([string]$s,[string]$x,[string]$y){
+ $i=$s.IndexOf($x,[StringComparison]::Ordinal)
+ if($i -lt 0 -or $i -ne $s.LastIndexOf($x,[StringComparison]::Ordinal)){throw "anchor $x"}
+ $s.Replace($x,$y)
+}
+function Limit-Connect($text){
+ $text=Change $text '    public byte[] Exchange(Guid vm,byte[] frame) {' @'
+    public long? ColdConnectUtcMs {get; private set;}
+    public byte[] Exchange(Guid vm,byte[] frame) => Exchange(vm,frame,false);
+    public byte[] Exchange(Guid vm,byte[] frame,bool coldHello) {
+'@
+ $text=Change $text '        Stage="connect";' @'
+        Stage="connect";
+        if(coldHello) ColdConnectUtcMs=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+'@
+ Change $text '            Socket.Select(null,wr,er,Remaining()*1000);' @'
+            // Only a cold hello can give up early, before any frame is sent.
+            int waitMs=Remaining();
+            if(coldHello) waitMs=Math.Min(waitMs,1000);
+            Socket.Select(null,wr,er,waitMs*1000);
+'@
+}
+function Select-Cold($text,$oldHash,$newHash){
+ $text=Change $text $oldHash $newHash
+ $text=Change $text '  $script:agent=$null;$script:boot=$null;$script:idle=$false' '  $script:agent=$null;$script:boot=$null;$script:idle=$false;$script:coldHello=$false'
+ $text=Change $text '   Record "OFF vm=$vmId"' ('   $script:coldHello=$false'+[char]10+'   Record "OFF vm=$vmId"')
+ $text=Change $text '   Record "START vm=$vmId' ('   $script:coldHello=$true'+[char]10+'   Record "START vm=$vmId')
+ $text=Change $text ' $c=[VirtualHypo.C1.Channel]::new([int]($left-60),$bulk)' @'
+ $coldProbe=($op -ceq 'hello' -and $script:coldHello -and !$script:boot -and !$script:agent)
+ $c=[VirtualHypo.C1.Channel]::new([int]($left-60),$bulk)
+'@
+ $text=Change $text '$c.Exchange($vmId,$wire)' '$c.Exchange($vmId,$wire,$coldProbe)'
+ $text=Change $text (' }'+[char]10+' $failure=''AUTH_FAILED''') @'
+ }finally{
+  if($coldProbe -and $context -and $null -ne $c.ColdConnectUtcMs){$context.timing.coldConnectUtcMs=$c.ColdConnectUtcMs}
+ }
+ $failure='AUTH_FAILED'
+'@
+ Change $text '  $script:boot=$reply.binding.bootId' ('  $script:boot=$reply.binding.bootId'+[char]10+'  $script:coldHello=$false')
+}
+$oldChannel=Read-Source "$out\C1Channel.baseline.cs" '@@VH_HEX_3@@'
+$oldPeer=Read-Source "$perf\candidate\bound.ps1" '@@VH_HEX_4@@'
+$linuxSource=$oldChannel.Replace('0000c351','0000c301')
+if((Digest-String $linuxSource) -cne '@@VH_HEX_5@@'){throw 'pinned source'}
+$channel=Limit-Connect $oldChannel
+$peer=Select-Cold $oldPeer (Digest-String $oldChannel) (Digest-String $channel)
+$generic=Read-Source "$repo\native\C1Channel.cs" '@@VH_HEX_6@@'
+$adapter=Read-Source "$repo\deploy\dev-adapter.ps1" '@@VH_HEX_7@@'
+$nextLinux=Limit-Connect $linuxSource
+$src=Select-Cold $adapter (Digest-String $linuxSource) (Digest-String $nextLinux)
+if($nextLinux.Replace('0000c301','0000c351') -cne $channel){throw 'binding'}
+[IO.File]::WriteAllText("$runtime\C1Channel.cs",$channel)
+[IO.File]::WriteAllText("$runtime\dev-adapter.ps1",$peer)
+[IO.File]::WriteAllText("$source\C1Channel.cs",(Limit-Connect $generic))
+[IO.File]::WriteAllText("$source\dev-adapter.ps1",$src)
+$manifest=Read-Source "$perf\candidate\proposed.sha256" '@@VH_HEX_8@@'
+$manifest=Change $manifest (Digest-String $oldChannel) (Digest-String $channel)
+$manifest=Change $manifest (Digest-String $oldPeer) (Digest-String $peer)
+[IO.File]::WriteAllText("$out\bound\proposed.sha256",$manifest)
+foreach($path in "$runtime\dev-adapter.ps1","$source\dev-adapter.ps1"){
+ $errors=$null;$null=[Management.Automation.Language.Parser]::ParseFile($path,[ref]$null,[ref]$errors)
+ if($errors){throw $errors[0]}
+}
+Get-ChildItem -LiteralPath "$out\bound",$source -Recurse -File|ForEach-Object {"$((Get-FileHash $_.FullName).Hash) $($_.FullName)"}

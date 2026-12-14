@@ -1,0 +1,50 @@
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {failure} from './local-protocol.mjs';
+const exec=promisify(execFile);
+const names={linux:'VirtualHypoV3-A2-Linux',windows:'VirtualHypoV3-A2-Windows'};
+
+// A readiness hint only. R1 still authenticates pipe owner, live SCM PID and
+// client identity. A racing stop or identity mismatch is always fatal to this call.
+export async function requireRunning(role,query=exec){
+  if(!Object.hasOwn(names,role))throw failure('INVALID_PLATFORM');
+  let stdout;
+  try{
+    ({stdout}=await query('@@VH_SYSTEM_ROOT_1@@\\System32\\sc.exe',['query',names[role]],
+      {timeout:1500,windowsHide:true,maxBuffer:8192,encoding:'utf8'}));
+  }catch{throw failure('SCM_STATUS_UNAVAILABLE');}
+  if(!/^[^:\r\n]+:\s*4\s+RUNNING\s*$/mi.test(stdout))throw failure('SCM_NOT_RUNNING');
+}
+
+// READY acknowledges local initialization only. Guest operations begin on a
+// separate tick, never in OnStart's synchronous dependency chain.
+export function lifecycle(scheduler,audit,fatal){
+  let phase='LOCAL_READY',work,closing=false;
+  function transition(next){
+    phase=next;
+    audit({event:'LIFECYCLE',phase});
+  }
+  return {
+    get phase(){return phase;},
+    get ready(){return phase==='CONTROL_READY' && !closing;},
+    begin(){
+      if(work || closing)throw Error('INVALID_START');
+      work=new Promise(resolve=>setImmediate(resolve)).then(async()=>{
+        if(closing)return;
+        transition('RECOVERING');
+        await scheduler.start(fatal);
+        if(!closing){
+          transition('CONTROL_READY');
+          scheduler.wake?.();
+        }
+      }).catch(e=>{phase='BLOCKED';fatal(e);});
+      return work;
+    },
+    async close(){
+      closing=true;
+      if(work)await work;
+      await scheduler.stop();
+      transition('STOPPED');
+    }
+  };
+}

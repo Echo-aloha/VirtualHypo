@@ -1,0 +1,160 @@
+#requires -Version 7.5
+#requires -RunAsAdministrator
+param([Parameter(Mandatory)][ValidatePattern('^[0-9A-F]{64}$')][string]$RenderedSha256)
+$ErrorActionPreference='Stop'
+$work='@@VH_ARCHIVE_1@@'
+$fresh='@@VH_HOST_ROOT_2@@\@@VH_NAMESPACE_3@@'
+$program='@@VH_HOST_ROOT_4@@\@@VH_NAMESPACE_5@@'
+$target=[guid]'@@VH_GUID_6@@'
+$service='VirtualHypoV3-A2-Linux'
+$operator=[Security.Principal.WindowsIdentity]::GetCurrent().User
+if($operator.Value -cne '@@VH_SID_7@@'){throw 'OPERATOR'}
+$common='@@VH_HOST_ROOT_8@@\VirtualHypoV3-Dev\A1\Adapter\dev-common.ps1'
+if((Get-FileHash -LiteralPath $common).Hash -cne '@@VH_HEX_9@@'){throw 'COMMON'}
+. $common
+$guard=Join-Path $PSScriptRoot 'protect-workstation-boundary.ps1'
+Private $guard
+Need ((Digest $guard) -ceq '@@VH_HEX_10@@') 'BOUNDARY_PIN'
+. $guard
+$operatorData="$fresh\admin"
+$closedCfg="$fresh\linux\config"
+$liveControl="$operatorData\dev-a1"
+$arrival="$operatorData\runtime-host-incoming"
+$archive="$operatorData\bootstrap-before-runtime"
+$expectedR1='@@VH_HEX_11@@'
+$serviceSid=[Security.Principal.NTAccount]::new("NT SERVICE\$service").Translate([Security.Principal.SecurityIdentifier])
+Need ($serviceSid.Value -ceq $linuxSid) 'LINUX_SERVICE_ID'
+
+function SaveReport($status,$detail){
+ $temp="$work\closed-install-$PID.tmp"
+ SaveText $temp (@{status=$status;vmId="$target";detail=$detail;dispatchable=$false}|ConvertTo-Json -Depth 7)
+ [IO.File]::Move($temp,"$work\WORKSTATION-RUNTIME-INSTALL.json",$true)
+}
+function SetArchiveFence($p){
+ Plain $p
+ $s=Get-Acl -LiteralPath $p
+ $owner=$s.GetOwner([Security.Principal.SecurityIdentifier])
+ Need ($owner.Value -in $admins.Value,$system.Value,$serviceSid.Value) 'OLD_LINUX_ASSET_OWNER'
+ if($owner.Equals($serviceSid)){$s.SetOwner($admins)}
+ $inherit=if((Get-Item -LiteralPath $p).PSIsContainer){'ContainerInherit,ObjectInherit'}else{'None'}
+ $rule=[Security.AccessControl.FileSystemAccessRule]::new($serviceSid,'FullControl',$inherit,'None','Deny')
+ $s.SetAccessRule($rule)
+ Set-Acl -LiteralPath $p -AclObject $s
+ $readback=Get-Acl -LiteralPath $p
+ $denial=@($readback.GetAccessRules($true,$false,[Security.Principal.SecurityIdentifier]) | Where-Object {
+   $_.IdentityReference.Equals($serviceSid) -and $_.AccessControlType -eq 'Deny' -and
+   ([int]$_.FileSystemRights -band 2032127) -eq 2032127
+ })
+ Need ($denial.Count -eq 1 -and !$readback.GetOwner([Security.Principal.SecurityIdentifier]).Equals($serviceSid)) 'OLD_LINUX_SID_FENCE'
+}
+function VerifyPriorLedgers {
+ $frozen=[ordered]@{
+  '@@VH_HOST_ROOT_12@@\VirtualHypoV3-E1\linux\state\authority.sqlite'='@@VH_HEX_13@@'
+  '@@VH_HOST_ROOT_14@@\VirtualHypoV3-E1\linux\state\jobs.sqlite'='@@VH_HEX_15@@'
+  '@@VH_HOST_ROOT_16@@\VirtualHypoV3-E1\linux\state\project-v2.sqlite'='@@VH_HEX_17@@'
+  '@@VH_HOST_ROOT_18@@\VirtualHypoV3-E1\admin\dr-02\domain-@@VH_GUID_19@@\stages.sqlite'='@@VH_HEX_20@@'
+  '@@VH_HOST_ROOT_21@@\VirtualHypoV3-Linux-Fresh-@@VH_PERIOD_22@@\linux\state\authority.sqlite'='@@VH_HEX_23@@'
+ }
+ foreach($file in $frozen.Keys){
+  Plain $file
+  foreach($suffix in '-wal','-shm','-journal'){
+   Need (!(Test-Path -LiteralPath ($file+$suffix))) 'ARCHIVE_SIDECAR'
+  }
+  Need ((Digest $file) -ceq $frozen[$file]) 'ARCHIVED_LEDGER_DRIFT'
+ }
+}
+
+$phase='VERIFY_BOUNDARIES'
+try{
+ Check-WorkstationWindows "WORKSTATION-WINDOWS-INSTALL-CHECK-$PID.json"
+ $current=Get-CimInstance Win32_Service -Filter "Name='$service'"
+ Need ($current.State -eq 'Stopped' -and $current.StartMode -eq 'Disabled' -and
+  $current.StartName -ieq "NT SERVICE\$service" -and
+  $current.PathName -ceq '"@@VH_HOST_ROOT_24@@\VirtualHypoV3-Dev\A1\Controller\build\VhController-R1.exe" scm a2 linux') 'SERVICE_MUST_BE_FENCED'
+ foreach($previous in '@@VH_GUID_25@@','@@VH_GUID_26@@'){
+  $oldVm=Get-VM -Id ([guid]$previous)
+  Need ($oldVm.State -eq 'Off' -and !@(Get-VMHardDiskDrive -VM $oldVm).Count) 'RETIRED_VM'
+ }
+ foreach($name in '@@VH_HOSTNAME_27@@-Adapter','@@VH_HOSTNAME_28@@-Fresh-@@VH_PERIOD_29@@-Adapter'){
+  $t=Get-ScheduledTask -TaskPath '\' -TaskName $name -ErrorAction SilentlyContinue
+  Need (!$t -or $t.State -eq 'Disabled') 'RETIRED_ADAPTER'
+ }
+ foreach($p in $operatorData,$program,$liveControl,$closedCfg,"$closedCfg\dev.pause",
+   "$operatorData\dr-02\running.json","$operatorData\fresh-guest-initialized.json"){Private $p}
+ Need (!(Test-Path -LiteralPath "$closedCfg\dev.open.json") -and !(Test-Path -LiteralPath $arrival) -and
+  !(Test-Path -LiteralPath $archive)) 'CLOSED_INSTALL_CONFLICT'
+ $actual=Get-VM -Id $target
+ $drives=@(Get-VMHardDiskDrive -VM $actual)
+ $pairPath="$operatorData\dr-02\running.json"
+ $pair=Json $pairPath
+ $knownDisk=Json "$work\WORKSTATION-DISK-STATUS.json"
+ Need ($actual.Name -ceq '@@VH_HOSTNAME_30@@' -and $actual.State -eq 'Running' -and
+   $actual.EnhancedSessionTransportType -eq 'HvSocket' -and !@(Get-VMNetworkAdapter -VM $actual).Count -and
+   !@(Get-VMDvdDrive -VM $actual).Count -and $drives.Count -eq 1 -and $drives[0].Path -ieq $pair.path -and
+   $drives[0].ControllerNumber -eq 0 -and $drives[0].ControllerLocation -eq 0 -and
+   (Digest $pairPath) -ceq $knownDisk.pairSha256 -and [DrFile]::Id($pair.path) -ceq $pair.childFile -and
+   [DrFile]::Id($pair.parent) -ceq $pair.parentFile -and (Get-VHD -Path $pair.path).ParentPath -ieq $pair.parent -and
+   (Get-Item -LiteralPath $pair.parent).IsReadOnly) 'LIVE_GUEST_BINDING'
+ $candidates=@(Get-ChildItem -LiteralPath $operatorData -Filter 'workstation-runtime-stage-*.json' -File |
+  ForEach-Object {Private $_.FullName;Json $_.FullName} | Where-Object {$_.vmId -ceq "$target" -and $_.sha256 -ceq $RenderedSha256})
+ Need ($candidates.Count -eq 1 -and $candidates[0].count -eq 3697 -and
+   $candidates[0].root -cmatch ('^'+[regex]::Escape($operatorData)+'\\workstation-runtime-render-[0-9]+\\linux-runtime-staging$')) 'RENDER_SELECTION'
+ $build=$candidates[0]
+ Private $build.root
+ Private $build.manifest
+ Need ((Digest $build.manifest) -ceq $RenderedSha256 -and
+  (Digest "$($build.root)\Controller\build\VhController-R1.exe") -ceq $expectedR1) 'RENDERED_MANIFEST'
+ $hostLines=[Collections.Generic.List[string]]::new()
+ $paths=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+ foreach($entry in [IO.File]::ReadAllLines($build.manifest)){
+  Need ($entry -cmatch '^([A-F0-9]{64})  ((?:Controller|Adapter|A1C|Guest)/[A-Za-z0-9_.@+/-]+)$') 'RELEASE_ROW'
+  $relative=$Matches[2];$pin=$Matches[1]
+  Need (!$relative.Contains('..') -and $paths.Add($relative)) 'RELEASE_PATH'
+  $origin=Join-Path $build.root $relative
+  Private $origin
+  Need ((Digest $origin) -ceq $pin) 'RENDERED_HASH'
+  if(!$relative.StartsWith('Guest/')){$hostLines.Add($entry)}
+ }
+ Need ($hostLines.Count -eq 3695) 'RELEASE_COUNT'
+ $retiredRoots='@@VH_HOST_ROOT_31@@\VirtualHypoV3-E1','@@VH_HOST_ROOT_32@@\VirtualHypoV3-Linux-Fresh-@@VH_PERIOD_33@@'
+ $retiredFiles=@(foreach($retiredRoot in $retiredRoots){
+  foreach($oldSecret in "$retiredRoot\admin\channel.key","$retiredRoot\admin\er2-02\maintenance.key",
+    "$retiredRoot\admin\dev-a1"){Private $oldSecret}
+  Plain "$retiredRoot\linux"
+  "$retiredRoot\linux"
+  Get-ChildItem -LiteralPath "$retiredRoot\linux" -Force -Recurse |
+   ForEach-Object {Plain $_.FullName;$_.FullName}
+ })
+ $phase='SEAL_SHARED_LINUX_SID'
+ VerifyPriorLedgers
+ foreach($retiredFile in $retiredFiles){SetArchiveFence $retiredFile}
+ VerifyPriorLedgers
+ $phase='PLACE_LINUX_FILES_DISABLED'
+ $null=[IO.Directory]::CreateDirectory($arrival)
+ Private $arrival
+ foreach($entry in $hostLines){
+  $pin,$relative=$entry -split '  ',2
+  $destFile=Join-Path $arrival $relative
+  $null=[IO.Directory]::CreateDirectory((Split-Path -Parent $destFile))
+  [IO.File]::Copy((Join-Path $build.root $relative),$destFile,$false)
+  Private $destFile
+  Need ((Digest $destFile) -ceq $pin) 'INSTALL_COPY_HASH'
+ }
+ [IO.Directory]::Move($program,$archive)
+ [IO.Directory]::Move($arrival,$program)
+ $activeManifest="$liveControl\active.sha256"
+ SaveText $activeManifest ($hostLines -join [Environment]::NewLine)
+ $activeDigest=Digest $activeManifest
+ $adaptDigest=Digest "$program\A1C\Adapter\dev-adapter.ps1"
+ $release=Json "$closedCfg\dev.json"
+ SaveText "$liveControl\tools.adapter.sha256" $adaptDigest
+ SaveText "$liveControl\personal-host-release.json" (([ordered]@{version=1;scope='linux-dev';production=$false;allowSacOff=$true;
+  installation=$release.installation;vmId="$target";sourceCommit='@@VH_HEX_34@@';
+  manifestSha256=$activeDigest;adapterSha256=$adaptDigest})|ConvertTo-Json -Compress)
+ Check-WorkstationWindows "WORKSTATION-WINDOWS-PROGRAM-STAGED-$PID.json"
+ SaveReport 'LINUX_FILES_INSTALLED_FENCED' @{versionBase='@@VH_HEX_35@@';rendered=$RenderedSha256;
+  installed=$activeDigest;files=$hostLines.Count;r1=$expectedR1;archivesFenced=$retiredFiles.Count;serviceRemains='Disabled'}
+}catch{
+ SaveReport 'INSTALL_BLOCKED' @{phase=$phase;error=$_.Exception.GetBaseException().Message;line=$_.InvocationInfo.ScriptLineNumber}
+ throw
+}

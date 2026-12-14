@@ -1,0 +1,147 @@
+"""One online development permit handoff on the original Linux instance. No task transport."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import sqlite3
+import subprocess as sp
+import sys
+
+MEDIA = Path('/mnt')
+BASE = Path('/usr/local/lib/vh3d')
+CONF = Path('/etc/vh3d')
+DB = Path('/var/lib/vh3receipts')
+WORK = Path('/var/lib/vh3work')
+FENCE = CONF/'er2.json'
+ARCHIVE = CONF/'er2.json.m1'
+BACK = CONF/'f-01'
+PIN = {
+    'd_agent.py': ('@@VH_HEX_1@@',
+                   '@@VH_HEX_2@@'),
+    'd_supervisor.py': ('@@VH_HEX_3@@',
+                        '@@VH_HEX_4@@')
+}
+CLOSED = '@@VH_HEX_5@@'
+TARGET = CONF/'dev-permit.json'
+ATTEMPTS = ["@@VH_GUID_6@@","@@VH_GUID_7@@","@@VH_GUID_8@@","@@VH_GUID_9@@"]
+def sha(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+def digest(obj):
+    return sha(json.dumps(obj,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode())
+
+
+def ledger():
+    chain = digest(json.loads((CONF/'binding.json').read_bytes()))
+    store = '@@VH_GUID_10@@'
+    c = sqlite3.connect((DB/'receipts.db').as_uri()+'?mode=ro',uri=True)
+    try:
+        need(c.execute('PRAGMA quick_check').fetchall() == [('ok',)] and
+             c.execute('SELECT * FROM identity').fetchall() == [(store,chain)], 'DB')
+        seq = 0
+        rows = {a:{} for a in ATTEMPTS}
+        for i,a,k,t,b,h in c.execute('SELECT * FROM audit ORDER BY seq'):
+            need(i == seq+1 and h == digest([chain,i,a,k,t,sha(b)]),'CHAIN')
+            seq,chain = i,h
+            if i == 125:
+                need(h == '@@VH_HEX_11@@','BASE')
+            if i > 125:
+                need(a in rows and k not in rows[a],'UNEXPECTED')
+                rows[a][k] = json.loads(b)
+        need(seq > 125 and json.loads((DB/'head').read_bytes()) == [store,seq,chain],'HEAD')
+        for a,r in rows.items():
+            need('intent' in r and 'fault' not in r and r['receipt']['success'] is True and
+                 (DB/('launch-'+a+'.json')).is_file(),'HISTORY')
+    finally:
+        c.close()
+    return chain
+
+
+def need(ok, code):
+    if not ok:
+        raise SystemExit('STOP '+code)
+
+
+def same(p, want):
+    st = p.lstat()
+    need(stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_uid == 0 and
+         not st.st_mode & 0o022 and p.resolve() == p, 'FILE '+p.name)
+    need(hashlib.sha256(p.read_bytes()).hexdigest() == want, 'DIGEST '+p.name)
+    return st
+
+
+def run(*args):
+    return sp.run(args, capture_output=True, text=True, timeout=40, env={'PATH':'/usr/sbin:/usr/bin:/sbin:/bin','LC_ALL':'C'})
+
+
+def check():
+    need(os.listdir('/sys/class/net') == ['lo'] and WORK.is_mount() and not any(WORK.iterdir()), 'WORK')
+    need(run('pgrep','-u','38102').returncode == 1 and
+         'populated 0' in Path('/sys/fs/cgroup/vh3tasks.slice/cgroup.events').read_text().splitlines(), 'BUSY')
+    same(ARCHIVE,CLOSED)
+    need(not any(os.path.lexists(p) for p in (FENCE,TARGET,CONF/'dev.revoked',CONF/'dev.pause')), 'CONFLICT')
+    v = json.loads((DB/'writer.json').read_bytes())
+    need(v['controllerEpoch'] == 17 and v['controllerInstanceId'] == '@@VH_GUID_12@@'
+         and v['configGeneration'] == 2 and v['vmId'] == '@@VH_GUID_13@@', 'WRITER')
+    need(not os.path.lexists(DB/'launch-@@VH_GUID_14@@.json'), 'WITNESS')
+    for service in ('xrdp','xrdp-sesman'):
+        drop = Path('/etc/systemd/system')/(service+'.service.d')/'vhdesk.conf'
+        need('ConditionPathExists=/etc/vh3d/er2.json' in drop.read_text().splitlines(), 'DESKTOP')
+
+
+    return ledger()
+
+
+def install():
+    need(os.geteuid() == 0 and os.environ.get('SUDO_USER') == '@@VH_SERVICE_ACCOUNT_15@@' and len(sys.argv) == 1, 'OPERATOR')
+    need(Path(__file__).resolve() == MEDIA/'f.py' and MEDIA.is_mount() and
+         os.statvfs(MEDIA).f_flag & os.ST_RDONLY and not os.path.lexists(BACK),'MEDIA')
+    chain = check()
+    need(run('systemctl','is-active','vh3-agent','vh3-supervisor','vh3-maint').stdout.split() ==
+         ['active']*3, 'SERVICES')
+    for name,(old,new) in PIN.items():
+        same(BASE/name,old)
+        same(MEDIA/'guest'/name,new)
+        ast.parse((MEDIA/'guest'/name).read_bytes())
+    ref = json.loads((MEDIA/'permit.json').read_bytes())
+    need(set(ref) == {'type','id','scope','revision','sha256'} and ref['type'] == 'PERMANENT' and
+         ref['scope'] == 'linux-dev' and ref['id'] == '@@VH_GUID_16@@' and
+         ref['revision'] == 2 and len(bytes.fromhex(ref['sha256'])) == 32, 'REFERENCE')
+    print('F CHECK OK | verified ledger | idle | offline',flush=True)
+    need(input('Press Enter to install and shut down. Any other text cancels. ') == '', 'CANCEL')
+    need(check() == chain,'CHANGED')
+    os.umask(0o077)
+    BACK.mkdir(mode=0o700)
+    for name,(old,new) in PIN.items():
+        st = same(BASE/name,old)
+        for dst,src,sha in [(BACK/name,BASE/name,old),(BASE/('.f-'+name),MEDIA/'guest'/name,new)]:
+            with dst.open('xb') as f:
+                f.write(src.read_bytes())
+                f.flush()
+                os.fchown(f.fileno(),st.st_uid,st.st_gid)
+                os.fchmod(f.fileno(),stat.S_IMODE(st.st_mode))
+                os.fsync(f.fileno())
+            same(dst,sha)
+    need(run('systemctl','stop','vh3-agent.service','vh3-supervisor.service').returncode == 0,'STOP')
+    need(run('systemctl','is-active','vh3-agent','vh3-supervisor').stdout.split() == ['inactive']*2,'ACTIVE')
+    need(check() == chain,"CHANGED")
+    for name,(old,new) in PIN.items():
+        same(BASE/name,old)
+        os.replace(BASE/('.f-'+name),BASE/name)
+        same(BASE/name,new)
+    need(check() == chain,"CHANGED")
+    with TARGET.open('xb') as f:
+        f.write(json.dumps(ref,sort_keys=True,separators=(',',':')).encode())
+        f.flush()
+        os.fsync(f.fileno())
+    need(json.loads(TARGET.read_bytes()) == ref and ledger() == chain,'VERIFY')
+    os.sync()
+    print('F SWITCH OK | poweroff',flush=True)
+    need(run('systemctl','poweroff').returncode == 0,'POWER')
+
+
+if __name__ == '__main__':
+    install()

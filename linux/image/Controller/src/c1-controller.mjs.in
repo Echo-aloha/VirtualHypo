@@ -1,0 +1,86 @@
+// Controller-private, no CLI/MCP route. Call only from an approved C1 operator
+// process. This module neither elevates nor registers a service.
+import {execFile} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {performance} from 'node:perf_hooks';
+
+const root = '@@VH_HOST_ROOT_1@@\\VirtualHypoV3-C1';
+const shell = '@@VH_HOST_ROOT_2@@\\PowerShell\\7\\pwsh.exe';
+export const serviceId = '0000c351-facb-11e6-bd58-64006a7986d3';
+const ops = ['inspectVm','checkOffline','start','shutdown','hello','health','identity','networkStatus','ping'];
+const requiresSession = new Set(['health','identity','networkStatus','ping']);
+const uuid = x => typeof x === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(x) && !/^0{8}(-0+){4}$/.test(x);
+const assert = (ok,code) => { if (!ok) throw new Error(code); };
+const exact = (x,keys) => x && typeof x === 'object' && !Array.isArray(x)
+  && Object.keys(x).length === keys.length && keys.every(k=>Object.hasOwn(x,k));
+export function validatePin(pin) {
+  const ids = ['vmId','deploymentId','controllerInstanceId','nodeId'];
+  assert(exact(pin,[...ids,'controllerEpoch','configGeneration','serviceId']) &&
+    ids.every(k=>uuid(pin[k])) && pin.serviceId === serviceId &&
+    ['controllerEpoch','configGeneration'].every(k=>Number.isSafeInteger(pin[k]) && pin[k]>0) &&
+    !['@@VH_GUID_3@@','@@VH_GUID_4@@'].includes(pin.vmId),
+    'INVALID_C1_BINDING');
+}
+export function makeRequest(pin,op,session) {
+  validatePin(pin);
+  assert(ops.includes(op),'OP_NOT_ALLOWED');
+  const binding={...pin};
+  if (requiresSession.has(op)) {
+    assert(exact(session,['bootId','agentInstanceId']) && uuid(session.bootId) && uuid(session.agentInstanceId),'HELLO_REQUIRED');
+    Object.assign(binding,session);
+  }
+  const timeout = ['start','shutdown'].includes(op) ? 120000 : 10000;
+  return {major:3,minor:0,op,requestId:randomUUID(),deadlineUtc:Date.now()+timeout,binding,payload:{}};
+}
+export function validateResponse(request,reply) {
+  const b=reply?.binding;
+  assert(reply?.ok === true && reply.requestId === request.requestId && reply.op === request.op &&
+    reply.dispatchable === false && reply.vm?.vmId === request.binding.vmId &&
+    reply.vm.offline === true && reply.vm.nics === 0 &&
+    Object.keys(request.binding).every(k=>b?.[k]===request.binding[k]),'RESPONSE_BINDING');
+  if (request.op === 'hello' || requiresSession.has(request.op)) {
+    assert(uuid(b.bootId) && uuid(b.agentInstanceId) && reply.guest?.dispatchable===false &&
+      reply.guest.network?.offline===true && reply.peer===b.vmId+'/'+serviceId,'UNVERIFIED_GUEST');
+  }
+  return reply;
+}
+export function openC1Controller() {
+  assert(process.platform==='win32','WINDOWS_REQUIRED');
+  const pin=Object.freeze(JSON.parse(readFileSync(root+'\\binding.json','utf8')).binding);
+  validatePin(pin);
+  let session=null, busy=false;
+  return Object.freeze({
+    platform:'linux',dispatchable:false,
+    async request(op) {
+      assert(!busy,'BUSY');
+      const t=performance.now();
+      const request=makeRequest(pin,op,session);
+      const timeout=request.deadlineUtc-Date.now();
+      assert(timeout>0,'DEADLINE');
+      busy=true;
+      try {
+        const result=await new Promise((resolve,reject)=>{
+          const child=execFile(shell,['-NoProfile','-NonInteractive','-File',root+'\\adapter\\c1-host.ps1'],
+            {cwd:root,timeout,windowsHide:true,maxBuffer:32768,encoding:'utf8',shell:false},
+            (err,stdout)=>{
+              let data;
+              try { data=JSON.parse(stdout); } catch { /* Never forward arbitrary stderr. */ }
+              if (err || !data?.ok) return reject(Object.assign(new Error(err?.killed?'DEADLINE':'ADAPTER_FAILED'),
+                {requestId:request.requestId,stage:data?.stage,reasonCode:data?.reasonCode,
+                  nativeCode:data?.nativeCode,bytesSent:data?.bytesSent,peer:data?.peer,retry:false}));
+              resolve(data);
+            });
+          child.stdin.on('error',()=>{}); // The exit handler owns completion.
+          child.stdin.end(JSON.stringify(request));
+        });
+        assert(performance.now()-t<=timeout && Date.now()<=request.deadlineUtc,'DEADLINE');
+        validateResponse(request,result);
+        if(op==='hello') session={bootId:result.binding.bootId,agentInstanceId:result.binding.agentInstanceId};
+        if(op==='shutdown'||op==='start') session=null;
+        return {request,result};
+      } catch(error) {session=null; throw error;}
+      finally {busy=false;}
+    }
+  });
+}

@@ -1,0 +1,456 @@
+#requires -Version 7.0
+#requires -RunAsAdministrator
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][ValidateSet('Apply','Rollback','PrepareLostDomain','CompleteLostDomain')][string]$Action,
+    [Parameter(Mandatory)][ValidatePattern('^[A-F0-9]{64}$')][string]$CandidateReleaseSha256,
+    [ValidatePattern('^[a-f0-9]{64}$')][string]$ReplacementDomainSha256,
+    [ValidatePattern('^S-[0-9-]{5,160}$')][string]$HarnessSid
+)
+
+$ErrorActionPreference='Stop'
+$app='@@VH_HOST_ROOT_1@@\VirtualHypoV3-Windows03\Controller'
+$security='@@VH_HOST_ROOT_2@@\VirtualHypoV3-Windows03\windows\security'
+$automatic=Join-Path $security 'automatic'
+$releasePath=Join-Path $app 'deploy\windows-release.json'
+$staged=Split-Path -Parent $PSScriptRoot
+$candidateManifest=Join-Path $PSScriptRoot 'windows-release.json'
+$stableRelease='@@VH_HEX_3@@'
+$stableCommit='@@VH_HEX_4@@'
+$r1='@@VH_HEX_5@@'
+$vmId=[guid]'@@VH_GUID_6@@'
+$parent='@@VH_LOCATION_7@@\@@VH_HOSTNAME_8@@\recovery\windows-base.vhdx'
+$journal=Join-Path $automatic 'storage-migration.json'
+$clock=[Diagnostics.Stopwatch]::StartNew()
+
+function Require([bool]$Condition,[string]$Code) { if (-not $Condition) { throw $Code } }
+function Hash([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
+function Read-Release([string]$Path,[string]$Digest) {
+    Require ((Hash $Path) -ceq $Digest) 'STORAGE_MIGRATION_RELEASE'
+    $value=Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+    Require ($value.Source -ceq 'WINDOWS_DEV' -and $value.VmId -ieq "$vmId" -and $value.Dispatchable -eq $false -and
+        $value.PersistentRuntime -eq $true -and $value.AutomaticHostPower -eq $true -and
+        $value.SourceCommit -cmatch '^[0-9a-f]{40}$' -and
+        @($value.Files.RelativePath | Sort-Object -Unique).Count -eq $value.Files.Count) 'STORAGE_MIGRATION_RELEASE'
+    $value
+}
+function Verify-PlainFile([string]$Path,[string]$Digest) {
+    $file=Get-WindowsRuntimePlainItem $Path
+    Require ($file -is [IO.FileInfo] -and (Hash $Path) -ceq $Digest) 'STORAGE_MIGRATION_FILE'
+}
+function Set-ProtectedDirectory([string]$Path) {
+    $acl=[Security.AccessControl.DirectorySecurity]::new()
+    $acl.SetSecurityDescriptorSddlForm('O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
+    [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($Path),$acl)
+    Assert-WindowsRuntimeAcl $Path 'PreservedDirectory'
+}
+function Assert-MaintenanceQuiescent {
+    $scheduler=New-Object -ComObject 'Schedule.Service'
+    $scheduler.Connect()
+    $task=$scheduler.GetFolder('\').GetTask('@@VH_HOSTNAME_9@@-Session')
+    $definition=Get-ScheduledTask -TaskPath '\' -TaskName '@@VH_HOSTNAME_10@@-Session'
+    $command=@($definition.Actions)
+    Require (-not $task.Enabled -and $task.GetInstances(0).Count -eq 0 -and $command.Count -eq 1 -and
+        $definition.Settings.MultipleInstances -eq 'IgnoreNew' -and
+        $command[0].Execute -ieq '@@VH_HOST_ROOT_11@@\PowerShell\7\pwsh.exe' -and
+        $command[0].Arguments -ceq '-NoLogo -NoProfile -NonInteractive -File "@@VH_HOST_ROOT_12@@\VirtualHypoV3-Windows03\Controller\deploy\windows-run-automatic.ps1"' -and
+        $definition.Principal.UserId -in 'SYSTEM','S-1-5-18','NT AUTHORITY\SYSTEM') 'STORAGE_MIGRATION_TASK'
+    $services=@(Get-Service -Name 'VirtualHypoV3-A2-Windows','VirtualHypoV3-Windows03-Adapter')
+    Require ($services.Count -eq 2 -and -not @($services | Where-Object Status -ne 'Stopped').Count -and
+        -not (Test-Path -LiteralPath (Join-Path $automatic 'active.json')) -and
+        -not (Test-Path -LiteralPath (Join-Path $security 'business.json'))) 'STORAGE_MIGRATION_ACTIVE'
+}
+function Read-IdleLedger {
+    $node=Join-Path $app 'build\node.exe'
+    $reply=& $node (Join-Path $app 'deploy\windows-job-state.mjs') 'auto-preflight'
+    Require ($LASTEXITCODE -eq 0 -and $reply) 'STORAGE_MIGRATION_LEDGER'
+    $ledger=$reply | ConvertFrom-Json
+    Require ($ledger.permit.dispatchable -eq $false -and $ledger.permit.scope -ceq 'windows-dev') 'STORAGE_MIGRATION_LEDGER'
+    $ledger
+}
+function Get-QuiescentRuntime {
+    Assert-MaintenanceQuiescent
+    $runtime=Read-WindowsRuntimeState $automatic
+    Require ($runtime.Phase -ceq 'REUSABLE' -and $runtime.VmId -ieq "$vmId") 'STORAGE_MIGRATION_RUNTIME'
+    $node=Join-Path $app 'build\node.exe'
+    $jobState=Join-Path $app 'deploy\windows-job-state.mjs'
+    $ledger=Read-IdleLedger
+    $last=& $node $jobState 'runtime-handoff' $runtime.EnvironmentId
+    Require ($LASTEXITCODE -eq 0 -and $last) 'STORAGE_MIGRATION_LEDGER'
+    $handoff=$last | ConvertFrom-Json
+    Require ($ledger.permit.dispatchable -eq $false -and $ledger.permit.scope -ceq 'windows-dev' -and
+        $handoff.retired -eq $true -and $handoff.generation -eq $ledger.generation -and
+        $handoff.sessionId -ceq $ledger.sessionId -and $handoff.fileId -ceq $runtime.FileId -and
+        $handoff.vhdId -ieq $runtime.VhdId) 'STORAGE_MIGRATION_LEDGER'
+    Require ((Wait-WindowsRuntimePower $automatic $runtime $ledger.sessionId 'VERIFY_OFF' '' $parent $lock) -ceq
+        'GRACEFUL') 'STORAGE_MIGRATION_POWER'
+    $observation=Read-WindowsPowerObservation $vmId
+    Require ((Get-WindowsPowerVerdict $observation $true).Off) 'STORAGE_MIGRATION_POWER'
+    $drives=@(Get-VMHardDiskDrive -VM $observation.Vm -ErrorAction Stop)
+    Require ($drives.Count -eq 1 -and $drives[0].ControllerType -eq 'SCSI' -and
+        $drives[0].ControllerNumber -eq 0 -and $drives[0].ControllerLocation -eq 0) 'STORAGE_MIGRATION_VM_BINDING'
+    @{Runtime=$runtime;Ledger=$ledger;Drive=$drives[0]}
+}
+function Read-DiskIdentity([string]$Path,$Budget,[string]$Kind) {
+    $item=Get-WindowsRuntimePlainItem $Path $Budget
+    Require ($item -is [IO.FileInfo]) 'STORAGE_MIGRATION_DISK'
+    $image=Get-VHD -Path $Path -ErrorAction Stop
+    Require ($image.VhdType -eq 'Differencing' -and $image.VhdFormat -eq 'VHDX' -and
+        -not $image.Attached -and $null -eq $image.DiskNumber -and $image.ParentPath -ieq $parent) 'STORAGE_MIGRATION_DISK'
+    Assert-WindowsRuntimeAcl $Path $Kind (Get-WindowsRuntimeVmSid $vmId)
+    [ordered]@{Name=$item.Name; FileId=(Get-WindowsRuntimeFileId $Path); VhdId=([guid]$image.DiskIdentifier).ToString('D');
+        Length=$item.Length;Acl=(Get-Acl -LiteralPath $Path).Sddl}
+}
+function Read-Preserved([string]$Directory,$Budget) {
+    $null=Get-WindowsRuntimePlainItem $Directory $Budget
+    Assert-WindowsRuntimeAcl $Directory 'PreservedDirectory'
+    $files=@(Get-ChildItem -LiteralPath $Directory -Force | Sort-Object Name)
+    Require ($files.Count -eq 4) 'STORAGE_MIGRATION_PRESERVED'
+    foreach($file in $files){
+        Require ($file.Name -cmatch '^runtime-[0-9a-f]{32}\.vhdx$') 'STORAGE_MIGRATION_PRESERVED'
+        Read-DiskIdentity $file.FullName $Budget 'PreservedFile'
+    }
+}
+function Assert-HistoricalContinuations($Inventory,[string]$EnvironmentId) {
+    $records=@(Get-ChildItem -LiteralPath $automatic -Filter 'continuation-*.json' -Force)
+    foreach($item in $records){
+        $file=Get-WindowsRuntimePlainItem $item.FullName
+        Require ($file -is [IO.FileInfo] -and $file.Length -le 4096 -and
+            $file.Name -cmatch '^continuation-[0-9a-f]{32}\.json$') 'STORAGE_MIGRATION_CONTINUATION'
+        $record=Read-WindowsRuntimeJson $file.FullName
+        Require ($record.EnvironmentId -cmatch '^[0-9a-f]{32}$' -and $record.EnvironmentId -cne $EnvironmentId -and
+            $record.Phase -ceq 'BLOCKED') 'STORAGE_MIGRATION_CONTINUATION'
+        $archive=Get-WindowsRuntimePlainItem (Join-Path $automatic ('reset-'+$record.EnvironmentId+'\runtime.json'))
+        Require ($archive -is [IO.FileInfo] -and $archive.Length -le 4096) 'STORAGE_MIGRATION_CONTINUATION'
+        $state=Read-WindowsRuntimeJson $archive.FullName
+        Assert-WindowsRuntimeState $state
+        $known=@($Inventory | Where-Object Name -CEQ ('runtime-'+$record.EnvironmentId+'.vhdx'))
+        Require ($known.Count -eq 1 -and $state.Phase -ceq 'ISOLATED' -and $state.VmId -ieq "$vmId" -and
+            $state.EnvironmentId -ceq $record.EnvironmentId -and $state.FileId -ceq $known[0].FileId -and
+            $state.VhdId -ieq $known[0].VhdId) 'STORAGE_MIGRATION_CONTINUATION'
+    }
+    $records.Count
+}
+
+function Format-Preserved($Inventory) { ConvertTo-Json -InputObject @($Inventory) -Depth 5 -Compress }
+function Install-VerifiedFile([string]$From,[string]$To,[string]$Digest) {
+    Verify-PlainFile $From $Digest
+    $dir=Get-WindowsRuntimePlainItem (Split-Path -Parent $To)
+    $tmp=Join-Path $dir.FullName ('storage-migration-'+[guid]::NewGuid().ToString('N')+'.partial')
+    try {
+        [IO.File]::Copy($From,$tmp,$false)
+        Verify-PlainFile $tmp $Digest
+        if (Test-Path -LiteralPath $To) {
+            $null=Get-WindowsRuntimePlainItem $To
+            [IO.File]::Replace($tmp,$To,[System.Management.Automation.Language.NullString]::Value)
+        } else { [IO.File]::Move($tmp,$To) }
+        Verify-PlainFile $To $Digest
+    } finally { if (Test-Path -LiteralPath $tmp) { [IO.File]::Delete($tmp) } }
+}
+
+function Invoke-LostDomainMaintenance($Storage) {
+    Assert-MaintenanceQuiescent
+    Require ($Storage.Phase -ceq 'COMPLETE' -and (Hash $releasePath) -ceq $CandidateReleaseSha256 -and
+        $ReplacementDomainSha256 -and $HarnessSid -ceq (Get-Content -LiteralPath (Join-Path (Split-Path -Parent $security) 'config\client.sid') -Raw).Trim()) 'WINDOWS_HARNESS_DOMAIN_MAINTENANCE'
+    foreach($row in $candidate.Files){Verify-PlainFile (Join-Path $app $row.RelativePath) $row.Sha256}
+    $policy=Read-WindowsRuntimePolicy $automatic
+    $budget=Get-WindowsRuntimeBudget $policy
+    $path=Join-Path $automatic 'domain-reset.json'
+    $saved=$null
+    if(Test-Path -LiteralPath $path){
+        $file=Get-WindowsRuntimePlainItem $path
+        Require ($file -is [IO.FileInfo] -and $file.Length -le 4096) 'WINDOWS_HARNESS_DOMAIN_MAINTENANCE'
+        $saved=Read-WindowsRuntimeJson $path
+        Require ($saved.Version -eq 1 -and $saved.ReleaseSha256 -ceq $CandidateReleaseSha256 -and
+            $saved.ReplacementDomain -ceq $ReplacementDomainSha256 -and $saved.HarnessSid -ceq $HarnessSid -and
+            $saved.EnvironmentId -ceq $Storage.OriginalRuntime.EnvironmentId) 'WINDOWS_HARNESS_DOMAIN_MAINTENANCE'
+    }
+    if($Action -ceq 'PrepareLostDomain'){
+        $current=Get-QuiescentRuntime
+        $identity=Read-DiskIdentity $Storage.NewPath $budget 'Child'
+        $inventory=@(Read-Preserved $budget.PreservedRoot $budget)
+        $null=Assert-HistoricalContinuations $inventory $current.Runtime.EnvironmentId
+        Require (-not $saved -and $current.Runtime.EnvironmentId -ceq $Storage.OriginalRuntime.EnvironmentId -and
+            $current.Runtime.ReleaseSha256 -ceq $CandidateReleaseSha256 -and $policy.DomainSha256 -ceq $current.Runtime.TrustDomain -and
+            $policy.DomainSha256 -cne $ReplacementDomainSha256 -and $current.Drive.Path -ieq $Storage.NewPath -and
+            $identity.FileId -ceq $current.Runtime.FileId -and $identity.VhdId -ieq $current.Runtime.VhdId) 'WINDOWS_HARNESS_DOMAIN_MAINTENANCE'
+        $saved=[ordered]@{Version=1;Phase='PENDING';ReleaseSha256=$CandidateReleaseSha256;Invocation=[guid]::NewGuid().ToString('N');
+            EnvironmentId=$current.Runtime.EnvironmentId;FileId=$identity.FileId;VhdId=$identity.VhdId;BudgetPin=$budget.Pin;
+            OriginalDomain=$policy.DomainSha256;ReplacementDomain=$ReplacementDomainSha256;HarnessSid=$HarnessSid;
+            Generation=$current.Ledger.generation;RetiredSession=$current.Ledger.sessionId;PreparedAt=[DateTimeOffset]::UtcNow.ToString('o')}
+        Write-WindowsRuntimeJson $path $saved
+        return [ordered]@{Phase='PENDING';EnvironmentId=$saved.EnvironmentId;Generation=$saved.Generation;Dispatchable=$false}
+    }
+    Require ($saved -and $saved.Phase -cin 'PENDING','COMPLETE' -and $saved.BudgetPin -ceq $budget.Pin -and
+        $policy.DomainSha256 -cin @($saved.OriginalDomain,$saved.ReplacementDomain) -and -not (Read-WindowsRuntimeState $automatic)) 'WINDOWS_HARNESS_DOMAIN_MAINTENANCE'
+    $last=Read-WindowsRuntimeJson (Join-Path $automatic 'last-reset.json')
+    $case=Join-Path $automatic ('reset-'+$saved.EnvironmentId)
+    $previous=Read-WindowsRuntimeJson (Join-Path $case 'runtime.json')
+    Assert-WindowsRuntimeState $previous
+    $isolation=Read-WindowsRuntimeJson (Join-Path $case 'isolation.json')
+    $ledger=Read-IdleLedger
+    Require ($last.EnvironmentId -ceq $saved.EnvironmentId -and $last.Generation -eq $saved.Generation -and
+        $last.LedgerSessionId -ceq $saved.RetiredSession -and $last.Disposition -ceq 'ISOLATED' -and $last.Admission -ceq 'CLOSED' -and
+        $ledger.generation -eq $saved.Generation -and $ledger.sessionId -ceq $saved.RetiredSession -and
+        $previous.Phase -ceq 'ISOLATED' -and $previous.EnvironmentId -ceq $saved.EnvironmentId -and $previous.TrustDomain -ceq $saved.OriginalDomain -and
+        $isolation.Disposition -ceq 'PRESERVED_DETACHED' -and $isolation.Power -ceq 'Off' -and $isolation.DiskAttached -eq $false -and
+        $isolation.FileId -ceq $saved.FileId -and $isolation.VhdId -ieq $saved.VhdId) 'WINDOWS_HARNESS_DOMAIN_RESET_PROOF'
+    $preserved=Join-Path $budget.PreservedRoot ('runtime-'+$saved.EnvironmentId+'.vhdx')
+    Require ($isolation.Child -ieq $preserved) 'WINDOWS_HARNESS_DOMAIN_RESET_PROOF'
+    $id=Read-DiskIdentity $preserved $budget 'PreservedFile'
+    Require ($id.FileId -ceq $saved.FileId -and $id.VhdId -ieq $saved.VhdId) 'WINDOWS_HARNESS_DOMAIN_RESET_PROOF'
+    foreach($entry in $Storage.Preserved){
+        $disk=Read-DiskIdentity (Join-Path $budget.PreservedRoot $entry.Name) $budget 'PreservedFile'
+        Require ($disk.FileId -ceq $entry.FileId -and $disk.VhdId -ieq $entry.VhdId -and $disk.Length -eq $entry.Length) 'WINDOWS_HARNESS_DOMAIN_RESET_PROOF'
+    }
+    $null=Wait-WindowsRuntimePower $automatic $previous $saved.RetiredSession 'VERIFY_OFF' '' $parent $lock
+    Require (-not @(Get-VMHardDiskDrive -VM (Get-VM -Id $vmId)).Count) 'WINDOWS_HARNESS_DOMAIN_RESET_PROOF'
+    Assert-WindowsRuntimeStorageReserve $budget.Free 0L
+    $policy.DomainSha256=$saved.ReplacementDomain
+    Write-WindowsRuntimeJson (Join-Path $automatic 'runtime-policy.json') $policy
+    $saved.Phase='COMPLETE'
+    $saved.CompletedAt=[DateTimeOffset]::UtcNow.ToString('o')
+    Write-WindowsRuntimeJson $path $saved
+    [ordered]@{Phase='COMPLETE';EnvironmentId=$saved.EnvironmentId;PreservedPath=$preserved;FileId=$id.FileId;
+        VhdId=$id.VhdId;Generation=$ledger.generation;ResetTiming=$last.TimingMs;Dispatchable=$false}
+}
+
+$candidate=Read-Release $candidateManifest $CandidateReleaseSha256
+$windowsFiles=@('deploy\windows-runtime-state.ps1','deploy\windows-run-automatic.ps1','deploy\windows-g1.ps1',
+    'deploy\windows-g3.ps1','deploy\windows-security-state.ps1','deploy\windows-open-session.ps1',
+    'deploy\windows-runtime-reset.ps1','deploy\windows-runtime-volume.ps1','deploy\windows-migrate-runtime-storage.ps1','deploy\windows-harness.ps1')
+Require ($candidate.Files.Count -eq 45 -and $candidate.SourceCommit -cne $stableCommit) 'STORAGE_MIGRATION_RELEASE'
+$targets=@{}
+foreach($row in $candidate.Files){
+    Require ($row.RelativePath -cmatch '^(?:(?:deploy|src|adapter|build)\\)?[a-zA-Z0-9][a-zA-Z0-9_.-]*$' -and
+        $row.Sha256 -cmatch '^[A-F0-9]{64}$') 'STORAGE_MIGRATION_RELEASE'
+    $targets[$row.RelativePath]=$row.Sha256
+}
+foreach($file in $windowsFiles){
+    $source=Join-Path $staged $file
+    Require ($targets.ContainsKey($file) -and (Hash $source) -ceq $targets[$file]) 'STORAGE_MIGRATION_STAGED'
+}
+. (Join-Path $PSScriptRoot 'windows-runtime-state.ps1')
+foreach($file in $windowsFiles){ Verify-PlainFile (Join-Path $staged $file) $targets[$file] }
+$lock=Enter-WindowsRuntimeLock $automatic
+try {
+    $backup=Join-Path $security ('release-before-'+$candidate.SourceCommit.Substring(0,7))
+    $oldManifest=Join-Path $backup 'windows-release.json'
+    $record=$null
+    if(Test-Path -LiteralPath $journal){
+        $null=Get-WindowsRuntimePlainItem $journal
+        Require ((Get-Item -LiteralPath $journal).Length -le 32768) 'STORAGE_MIGRATION_JOURNAL'
+        $record=Get-Content -LiteralPath $journal -Raw | ConvertFrom-Json -AsHashtable
+        Require ($record.Version -eq 1 -and $record.StableRelease -ceq $stableRelease -and
+            $record.CandidateRelease -ceq $CandidateReleaseSha256 -and
+            $record.Phase -cin 'PREPARED','COMPLETE','ROLLING_BACK','ROLLED_BACK') 'STORAGE_MIGRATION_JOURNAL'
+    }
+    if($record){ $old=Read-Release $oldManifest $stableRelease }
+    else{
+        Require ($Action -ceq 'Apply') 'STORAGE_MIGRATION_NO_JOURNAL'
+        $old=Read-Release $releasePath $stableRelease
+    }
+    Require ($old.SourceCommit -ceq $stableCommit -and $old.Files.Count -eq 42 -and
+        $targets['build\VhController-R1.exe'] -ceq $r1) 'STORAGE_MIGRATION_RELEASE'
+    $oldTargets=@{}
+    foreach($row in $old.Files){
+        $file=Join-Path $app $row.RelativePath
+        $oldTargets[$row.RelativePath]=$row.Sha256
+        Require ($targets.ContainsKey($row.RelativePath) -and
+            ($row.RelativePath -cin $windowsFiles -or $targets[$row.RelativePath] -ceq $row.Sha256)) 'STORAGE_MIGRATION_SCOPE'
+        $installedDigest=Hash $file
+        Require ($installedDigest -ceq $row.Sha256 -or
+            ($record -and $installedDigest -ceq $targets[$row.RelativePath])) 'STORAGE_MIGRATION_FILE'
+        Verify-PlainFile $file $installedDigest
+    }
+    foreach($file in @($targets.Keys | Where-Object { -not $oldTargets.ContainsKey($_) })){
+        Require ($file -cin $windowsFiles) 'STORAGE_MIGRATION_SCOPE'
+        $installed=Join-Path $app $file
+        if(Test-Path -LiteralPath $installed){
+            Require ($null -ne $record) 'STORAGE_MIGRATION_FILE'
+            Verify-PlainFile $installed $targets[$file]
+        }
+    }
+    Require ((Hash $releasePath) -cin @($stableRelease,$CandidateReleaseSha256)) 'STORAGE_MIGRATION_RELEASE'
+    if($Action -cin 'PrepareLostDomain','CompleteLostDomain'){
+        Require ($null -ne $record) 'STORAGE_MIGRATION_NO_JOURNAL'
+        Invoke-LostDomainMaintenance $record
+        return
+    }
+    Require (-not (Test-Path -LiteralPath (Join-Path $automatic 'domain-reset.json'))) 'WINDOWS_HARNESS_DOMAIN_RESET_STARTED'
+    $current=Get-QuiescentRuntime
+    $runtime=$current.Runtime
+    if(-not $record){
+        $legacy=Read-WindowsRuntimePolicy $automatic -AllowLegacy
+        Require ($legacy.Version -eq 1 -and $legacy.VolumeLetter -ceq 'R' -and
+            $runtime.ReleaseSha256 -ceq $stableRelease -and $runtime.TrustDomain -ceq $legacy.DomainSha256) 'STORAGE_MIGRATION_BASELINE'
+        $oldRoot=$legacy.VolumeLetter+':\'
+        $part=Get-Partition -DriveLetter $legacy.VolumeLetter -ErrorAction Stop
+        $volume=Get-Volume -Partition $part -ErrorAction Stop
+        $backingPath=Get-WindowsBudgetPath
+        $mountPath=Get-WindowsBudgetMountPath
+        Require ($volume.UniqueId -ceq $legacy.VolumeUniqueId -and $volume.FileSystem -eq 'NTFS') 'STORAGE_MIGRATION_VOLUME'
+        Assert-WindowsRuntimeAcl $oldRoot 'PreservedDirectory'
+        Assert-WindowsBudgetAnchor $mountPath
+        if(-not (Test-Path -LiteralPath $mountPath)){ Set-ProtectedDirectory $mountPath }
+        $null=Get-WindowsRuntimePlainItem $mountPath
+        Initialize-WindowsMountNative
+        $policy=[ordered]@{Version=2;DomainSha256=$legacy.DomainSha256;VolumeUniqueId=$legacy.VolumeUniqueId;
+            BackingDiskId=$legacy.BackingDiskId;BackingPath=$backingPath;MountPath=$mountPath;
+            BackingFileId=(Get-WindowsRuntimeFileId $backingPath);MountDirectoryId=[Vh3.WindowsMount]::DirectoryIdentity($mountPath);
+            PartitionId=([guid]$part.Guid).ToString('D');VolumePath=$volume.Path;BackingBytes=144GB;VolumeBytes=$volume.Size}
+        Assert-WindowsRuntimePolicy $policy
+        Require ((Get-WindowsBudgetMountEntry $policy) -ceq 'Empty') 'STORAGE_MIGRATION_MOUNT_EXISTS'
+        $storage=Get-WindowsBudgetPartition $policy (Get-WindowsBudgetBacking $policy)
+        Require ($storage.Partition.DiskNumber -eq $part.DiskNumber -and
+            @($storage.Partition.AccessPaths | Where-Object { $_ -and $_ -ine $oldRoot -and $_ -ine $policy.VolumePath }).Count -eq 0 -and
+            $runtime.BudgetPin -ceq (Get-WindowsRuntimeBudgetPin $policy)) 'STORAGE_MIGRATION_VOLUME'
+        $oldDisk=Get-WindowsRuntimeDiskPath (Join-Path $oldRoot 'VirtualHypoV3-WindowsRuntime') $runtime
+        $newDisk=Get-WindowsRuntimeDiskPath (Join-Path $mountPath 'VirtualHypoV3-WindowsRuntime') $runtime
+        Require ($current.Drive.Path -ieq $oldDisk) 'STORAGE_MIGRATION_VM_BINDING'
+        $disk=Read-DiskIdentity $oldDisk $null 'Child'
+        Require ($disk.FileId -ceq $runtime.FileId -and $disk.VhdId -ieq $runtime.VhdId) 'STORAGE_MIGRATION_DISK'
+        $null=Read-WindowsRuntimeParentSeal $automatic $runtime $parent $lock $oldDisk $null
+        $preserved=@(Read-Preserved (Join-Path $oldRoot 'VirtualHypoV3-WindowsPreserved') $null)
+        $null=Assert-HistoricalContinuations $preserved $runtime.EnvironmentId
+        if(-not (Test-Path -LiteralPath $backup)){ Set-ProtectedDirectory $backup }
+        $null=Get-WindowsRuntimePlainItem $backup
+        Assert-WindowsRuntimeAcl $backup 'PreservedDirectory'
+        foreach($file in @($windowsFiles | Where-Object { $oldTargets.ContainsKey($_) })){
+            $name=Split-Path -Leaf $file
+            Install-VerifiedFile (Join-Path $app $file) (Join-Path $backup $name) $oldTargets[$file]
+        }
+        Install-VerifiedFile $releasePath $oldManifest $stableRelease
+        foreach($name in 'runtime-policy.json','runtime.json'){
+            $from=Join-Path $automatic $name
+            Install-VerifiedFile $from (Join-Path $backup $name) (Hash $from)
+        }
+        $record=[ordered]@{Version=1;Phase='PREPARED';StableRelease=$stableRelease;CandidateRelease=$CandidateReleaseSha256;
+            LegacyPolicy=$legacy;NewPolicy=$policy;OriginalRuntime=$runtime;OldPath=$oldDisk;NewPath=$newDisk;
+            Disk=$disk;Preserved=$preserved;LedgerGeneration=$current.Ledger.generation;LedgerSession=$current.Ledger.sessionId;
+            StartedAt=[DateTimeOffset]::UtcNow.ToString('o');PendingAccess=$null}
+        Write-WindowsRuntimeJson $journal $record -DepthOverride 12
+    }
+    Require ((Get-Item -LiteralPath $journal).Length -le 32768) 'STORAGE_MIGRATION_JOURNAL'
+    $policy=$record.NewPolicy
+    Assert-WindowsRuntimePolicy $policy
+    $legacy=$record.LegacyPolicy
+    Assert-WindowsRuntimePolicy $legacy -AllowLegacy
+    $oldRoot=$legacy.VolumeLetter+':\'
+    $mount=$policy.MountPath+'\'
+    Require ($runtime.EnvironmentId -ceq $record.OriginalRuntime.EnvironmentId -and
+        $runtime.TrustDomain -ceq $policy.DomainSha256 -and $runtime.FileId -ceq $record.Disk.FileId -and
+        $runtime.VhdId -ieq $record.Disk.VhdId -and $runtime.ParentSha256 -ceq $record.OriginalRuntime.ParentSha256 -and
+        $runtime.BudgetPin -ceq $record.OriginalRuntime.BudgetPin -and
+        $runtime.ReleaseSha256 -cin @($stableRelease,$CandidateReleaseSha256) -and
+        ($current.Drive.Path -ieq $record.OldPath -or $current.Drive.Path -ieq $record.NewPath)) 'STORAGE_MIGRATION_IDENTITY'
+    Require (($Action -ceq 'Apply' -and $record.Phase -cin 'PREPARED','COMPLETE') -or
+        ($Action -ceq 'Rollback' -and $record.Phase -cin 'PREPARED','COMPLETE','ROLLING_BACK','ROLLED_BACK')) 'STORAGE_MIGRATION_DIRECTION'
+
+    $storage=Get-WindowsBudgetPartition $policy (Get-WindowsBudgetBacking $policy)
+    if($record.PendingAccess){
+        $paths=@($storage.Partition.AccessPaths)
+        $op=$record.PendingAccess
+        Require (($op -ceq 'RemoveLetter' -and $oldRoot -notin $paths) -or
+            ($op -ceq 'RestoreLetter' -and $oldRoot -in $paths) -or
+            ($op -ceq 'RemoveMount' -and $mount -notin $paths)) 'WINDOWS_RUNTIME_MOUNT_PENDING'
+        $record.PendingAccess=$null
+        Write-WindowsRuntimeJson $journal $record -DepthOverride 12
+    }
+
+    if($Action -ceq 'Apply'){
+        Require (-not (Test-Path -LiteralPath (Join-Path $automatic 'active.json'))) 'STORAGE_MIGRATION_ACTIVE'
+        $budget=Initialize-WindowsRuntimeBudget $policy $automatic $lock -Migration
+        Require ($budget.Pin -ceq $runtime.BudgetPin) 'STORAGE_MIGRATION_VOLUME'
+        $target=$record.NewPath
+        $inventory=@(Read-Preserved $budget.PreservedRoot $budget)
+        $identity=Read-DiskIdentity $target $budget 'Child'
+        if($oldRoot -in $storage.Partition.AccessPaths){
+            $alias=Read-DiskIdentity $record.OldPath $null 'Child'
+            Require ($alias.FileId -ceq $identity.FileId -and
+                [Vh3.WindowsMount]::VolumeName($oldRoot) -ieq $policy.VolumePath) 'STORAGE_MIGRATION_ALIAS'
+        }
+    } else {
+        Require (-not (Test-Path -LiteralPath (Join-Path $automatic 'volume-control.json'))) 'WINDOWS_RUNTIME_MOUNT_PENDING'
+        $record.Phase='ROLLING_BACK'
+        Write-WindowsRuntimeJson $journal $record -DepthOverride 12
+        if($oldRoot -notin $storage.Partition.AccessPaths){
+            Require (-not (Get-Volume -DriveLetter $legacy.VolumeLetter -ErrorAction SilentlyContinue) -and
+                -not (Get-PSDrive -Name $legacy.VolumeLetter -ErrorAction SilentlyContinue)) 'STORAGE_MIGRATION_DRIVE_IN_USE'
+            $record.PendingAccess='RestoreLetter'
+            Write-WindowsRuntimeJson $journal $record -DepthOverride 12
+            Invoke-WindowsBudgetStorageOperation 'AddAccessPath' $storage.Partition $oldRoot
+            Require ([Vh3.WindowsMount]::VolumeName($oldRoot) -ieq $policy.VolumePath) 'STORAGE_MIGRATION_ALIAS'
+            $record.PendingAccess=$null
+            Write-WindowsRuntimeJson $journal $record -DepthOverride 12
+        }
+        Require ([Vh3.WindowsMount]::VolumeName($oldRoot) -ieq $policy.VolumePath) 'STORAGE_MIGRATION_ALIAS'
+        $target=$record.OldPath
+        $inventory=@(Read-Preserved (Join-Path $oldRoot 'VirtualHypoV3-WindowsPreserved') $null)
+        $identity=Read-DiskIdentity $target $null 'Child'
+    }
+    Require ($identity.FileId -ceq $record.Disk.FileId -and $identity.VhdId -ieq $record.Disk.VhdId -and
+        (Format-Preserved $inventory) -ceq (Format-Preserved $record.Preserved)) 'STORAGE_MIGRATION_CUSTODY'
+    $historical=Assert-HistoricalContinuations $inventory $runtime.EnvironmentId
+    $null=Read-WindowsRuntimeParentSeal $automatic $runtime $parent $lock $target $budget
+    if($current.Drive.Path -ine $target){
+        Set-VMHardDiskDrive -VMHardDiskDrive $current.Drive -Path $target -ErrorAction Stop
+    }
+    $after=Get-QuiescentRuntime
+    Require ($after.Drive.Path -ieq $target -and $after.Ledger.generation -eq $current.Ledger.generation -and
+        $after.Ledger.sessionId -ceq $current.Ledger.sessionId) 'STORAGE_MIGRATION_VM_BINDING'
+    foreach($file in $windowsFiles){
+        $to=Join-Path $app $file
+        if($Action -ceq 'Apply'){
+            Install-VerifiedFile (Join-Path $staged $file) $to $targets[$file]
+        } elseif($oldTargets.ContainsKey($file)){
+            Install-VerifiedFile (Join-Path $backup (Split-Path -Leaf $file)) $to $oldTargets[$file]
+        } elseif(Test-Path -LiteralPath $to){
+            Verify-PlainFile $to $targets[$file]
+            [IO.File]::Delete($to)
+        }
+    }
+    if($Action -ceq 'Apply'){
+        Install-VerifiedFile $candidateManifest $releasePath $CandidateReleaseSha256
+        Write-WindowsRuntimeJson (Join-Path $automatic 'runtime-policy.json') $policy
+        $runtime.ReleaseSha256=$CandidateReleaseSha256
+        $remove=$oldRoot
+        $operation='RemoveLetter'
+    } else {
+        Install-VerifiedFile $oldManifest $releasePath $stableRelease
+        Write-WindowsRuntimeJson (Join-Path $automatic 'runtime-policy.json') $legacy
+        $runtime.ReleaseSha256=$stableRelease
+        $remove=$mount
+        $operation='RemoveMount'
+    }
+    Write-WindowsRuntimeState $automatic $runtime
+    $storage=Get-WindowsBudgetPartition $policy (Get-WindowsBudgetBacking $policy)
+    if($remove -in $storage.Partition.AccessPaths){
+        $record.PendingAccess=$operation
+        Write-WindowsRuntimeJson $journal $record -DepthOverride 12
+        Invoke-WindowsBudgetStorageOperation 'RemoveAccessPath' $storage.Partition $remove
+        $storage=Get-WindowsBudgetPartition $policy (Get-WindowsBudgetBacking $policy)
+        Require ($remove -notin $storage.Partition.AccessPaths) 'WINDOWS_RUNTIME_MOUNT_PENDING'
+        $record.PendingAccess=$null
+    }
+    if($Action -ceq 'Apply'){ $null=Get-WindowsRuntimeBudget $policy } else {
+        Require ([Vh3.WindowsMount]::VolumeName($oldRoot) -ieq $policy.VolumePath -and
+            (Get-WindowsBudgetMountEntry $policy) -ceq 'Empty') 'STORAGE_MIGRATION_ROLLBACK_PATH'
+    }
+    $final=if($Action -ceq 'Apply'){$candidate}else{$old}
+    foreach($row in $final.Files){ Verify-PlainFile (Join-Path $app $row.RelativePath) $row.Sha256 }
+    $verifyDir=Join-Path $backup ('verify-'+[guid]::NewGuid().ToString('N'))
+    Set-ProtectedDirectory $verifyDir
+    & (Join-Path $app 'deploy\windows-open-session.ps1') -EvidenceRoot $verifyDir -VerifyOnly
+    $verification=Read-WindowsRuntimeJson (Join-Path $verifyDir 'installed-entry-verification.json')
+    Require ($verification.Status -ceq 'VERIFIED' -and $verification.VerifiedFiles -eq $final.Files.Count) 'STORAGE_MIGRATION_VERIFY'
+    $record.Phase=if($Action -ceq 'Apply'){'COMPLETE'}else{'ROLLED_BACK'}
+    $record.CompletedAt=[DateTimeOffset]::UtcNow.ToString('o')
+    $record.VerifiedLedgerGeneration=$after.Ledger.generation
+    Write-WindowsRuntimeJson $journal $record -DepthOverride 12
+    [ordered]@{Phase=$record.Phase;Release=$runtime.ReleaseSha256;Commit=$final.SourceCommit;Files=$final.Files.Count;
+        Volume=$policy.VolumePath;BackingFileId=$policy.BackingFileId;BackingDiskId=$policy.BackingDiskId;PartitionId=$policy.PartitionId;
+        VolumeBytes=$policy.VolumeBytes;CapacityBytes=$policy.BackingBytes;RuntimePath=$target;EnvironmentId=$runtime.EnvironmentId;
+        RuntimeFileId=$runtime.FileId;RuntimeVhdId=$runtime.VhdId;Preserved=@($inventory | Select-Object Name,FileId,VhdId,Length);
+        HistoricalContinuations=$historical;Generation=$after.Ledger.generation;ElapsedMs=$clock.ElapsedMilliseconds;Dispatchable=$false}
+} finally { $lock.Dispose() }

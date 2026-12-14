@@ -1,0 +1,22 @@
+# Ordinary in-memory codec tests. No VM lookup, socket creation or system changes.
+$ErrorActionPreference='Stop'
+if(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'ordinary user only'}
+Add-Type -Path "$PSScriptRoot\..\native\C1Channel.cs"
+$key=[Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
+$utf=[Text.Encoding]::UTF8
+$raw=$utf.GetBytes('{"major":3,"minor":0,"op":"hello","payload":{}}')
+$msg=[VirtualHypo.C1.Channel]::Pack($key,$raw,'host')
+$parsed=[VirtualHypo.C1.Channel]::Unpack($key,$msg,'host')
+if([Convert]::ToHexString($raw) -cne [Convert]::ToHexString($parsed)){throw 'roundtrip'}
+function Deny($action) {
+ try{& $action}catch{return}
+ throw 'accepted invalid data'
+}
+Deny {[VirtualHypo.C1.Channel]::Unpack($key,$msg,'guest')}
+Deny {[VirtualHypo.C1.Channel]::ValidateJson($utf.GetBytes('{"a":1,"a":2}'))}
+Deny {[VirtualHypo.C1.Channel]::ValidateJson([byte[]]::new(16385))}
+Deny {[VirtualHypo.C1.Channel]::ValidateJson([byte[]](0x7b,0xff,0x7d))}
+Deny {[VirtualHypo.C1.Channel]::new(10001)}
+$key[0]=$key[0] -bxor 1
+Deny {[VirtualHypo.C1.Channel]::Unpack($key,$msg,'host')}
+'PASS codec roundtrip, role, duplicate, limit, UTF-8, deadline and key rejection'

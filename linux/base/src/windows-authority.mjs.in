@@ -1,0 +1,366 @@
+import {randomUUID} from 'node:crypto';
+import {lstatSync, openSync, closeSync, readFileSync, realpathSync, writeFileSync} from 'node:fs';
+import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {digest, requireThat as need, shape, uuid} from './task-model.mjs';
+
+const scope = 'windows-dev';
+const version = 1;
+const deploymentRoot = '@@VH_HOST_ROOT_1@@\\VirtualHypoV3-Windows03\\windows';
+const installation = '@@VH_HOST_ROOT_2@@\\VirtualHypoV3-Windows03\\Controller\\src';
+const windowsVm = '@@VH_GUID_3@@';
+const sha256 = /^[a-f0-9]{64}$/i;
+const sessionKey = /^[a-f0-9]{32}$/;
+const schema = [
+  'CREATE TABLE identity (singleton INTEGER PRIMARY KEY CHECK(singleton=1), pin TEXT NOT NULL) STRICT',
+  "CREATE TABLE host_state (singleton INTEGER PRIMARY KEY CHECK(singleton=1), generation INTEGER NOT NULL CHECK(generation>=1), admission TEXT NOT NULL CHECK(admission IN ('CLOSED','WINDOWS_DEV'))) STRICT",
+  "CREATE TABLE session (generation INTEGER PRIMARY KEY, sessionId TEXT UNIQUE NOT NULL, parentDigest TEXT NOT NULL, bootId TEXT, state TEXT NOT NULL CHECK(state IN ('RESERVED','READY','INVALIDATED','RETIRED')), changedAt INTEGER NOT NULL, CHECK(state<>'READY' OR bootId IS NOT NULL)) STRICT",
+  "CREATE TABLE grants (id TEXT PRIMARY KEY, digest TEXT UNIQUE NOT NULL, scope TEXT NOT NULL CHECK(scope='windows-dev'), deploymentId TEXT NOT NULL, ownerSid TEXT NOT NULL, issued INTEGER NOT NULL, expires INTEGER, revokedAt INTEGER, CHECK(expires IS NULL OR expires>issued)) STRICT",
+  'CREATE TABLE consumed (requestId TEXT PRIMARY KEY, generation INTEGER UNIQUE NOT NULL REFERENCES session(generation), grantId TEXT NOT NULL REFERENCES grants(id), bodyDigest TEXT NOT NULL, usedAt INTEGER NOT NULL) STRICT',
+  'CREATE TRIGGER keep_consumed_update BEFORE UPDATE ON consumed BEGIN SELECT RAISE(ABORT,\'immutable submission\'); END',
+  'CREATE TRIGGER keep_consumed_delete BEFORE DELETE ON consumed BEGIN SELECT RAISE(ABORT,\'immutable submission\'); END',
+  'CREATE TRIGGER forward_generation BEFORE UPDATE ON host_state WHEN NEW.generation < OLD.generation BEGIN SELECT RAISE(ABORT,\'stale generation\'); END',
+  'CREATE TRIGGER keep_revocation BEFORE UPDATE ON grants WHEN OLD.id<>NEW.id OR OLD.digest<>NEW.digest OR OLD.scope<>NEW.scope OR OLD.deploymentId<>NEW.deploymentId OR OLD.ownerSid<>NEW.ownerSid OR OLD.issued<>NEW.issued OR OLD.expires IS NOT NEW.expires OR OLD.revokedAt IS NOT NULL OR NEW.revokedAt IS NULL BEGIN SELECT RAISE(ABORT,\'immutable grant\'); END',
+  'CREATE TRIGGER keep_grant BEFORE DELETE ON grants BEGIN SELECT RAISE(ABORT,\'immutable grant\'); END'
+];
+
+function files(root) {
+  return {anchor:path.join(root,'security','identity.json'), database:path.join(root,'security','ledger','authority.sqlite')};
+}
+
+export function openWindowsAuthority(root, binding, clientSid) {
+  const {anchor,database}=files(root);
+  regular(anchor,4096);
+  regular(database,16*1024*1024);
+  const pinned=JSON.parse(readFileSync(anchor,'utf8'));
+  const expected=identity(binding,clientSid,pinned.dbId);
+  shape(pinned,Object.keys(expected));
+  need(digest(pinned)===digest(expected),'WINDOWS_SECURITY_IDENTITY','STORAGE');
+  const db=new DatabaseSync(database,{timeout:1000});
+  try {
+    db.exec('PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL');
+    need(db.prepare('PRAGMA quick_check').get().quick_check==='ok' &&
+      db.prepare('PRAGMA journal_mode').get().journal_mode==='delete','WINDOWS_SECURITY_INTEGRITY','STORAGE');
+    currentSession(db,expected);
+    return {db,pin:expected};
+  } catch(error) { db.close(); throw error; }
+}
+
+function regular(file, max) {
+  const stat = lstatSync(file);
+  need(stat.isFile() && stat.nlink === 1 && stat.size > 0 && stat.size <= max &&
+    realpathSync(file).toLowerCase() === file.toLowerCase(), 'WINDOWS_SECURITY_FILE','STORAGE');
+}
+
+function identity(binding, clientSid, dbId) {
+  need(binding.vmId === windowsVm && uuid(binding.nodeId) && uuid(binding.deploymentId) && uuid(dbId) &&
+    /^S-1-5-21-(?:[0-9]+-){3}[0-9]+$/.test(clientSid), 'WINDOWS_SECURITY_BINDING','AUTH');
+  return {version, scope, dbId, vmId:binding.vmId, nodeId:binding.nodeId, deploymentId:binding.deploymentId, clientSid};
+}
+
+function transaction(db, work) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = work();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+function currentSession(db, pin) {
+  const current = db.prepare(
+    'SELECT host_state.generation,host_state.admission,identity.pin,session.sessionId,session.bootId,session.state,session.parentDigest ' +
+    'FROM host_state JOIN identity ON identity.singleton=host_state.singleton ' +
+    'JOIN session ON session.generation=host_state.generation WHERE host_state.singleton=1'
+  ).get();
+  need(current?.pin === digest(pin),'WINDOWS_SECURITY_IDENTITY','STORAGE');
+  return current;
+}
+
+function approvedBoot(receipt) {
+  return receipt.G1 === 'PASS' && receipt.Admission === 'CLOSED' && uuid(receipt.BootChallenge) &&
+    Number.isSafeInteger(receipt.BootAtMs) && receipt.Guest?.Challenge === receipt.BootChallenge &&
+    sha256.test(receipt.BeforeProtector?.Sha256) && sha256.test(receipt.AfterProtector?.Sha256);
+}
+
+export function initializeClosedWindowsAuthority(db, binding, clientSid, dbId, receipt) {
+  const retired = receipt.Status === 'COMPLETE' && receipt.WindowsDevelopmentAdmission === false;
+  const reserved = approvedBoot(receipt);
+  const sessionId = retired ? receipt.PilotId : receipt.SessionId;
+  need((retired || reserved) && receipt.VmId === binding.vmId && sessionKey.test(sessionId) &&
+    sha256.test(receipt.ParentSha256),
+    'WINDOWS_PILOT_RECEIPT','AUTH');
+  const pinned = identity(binding,clientSid,dbId);
+  db.exec('PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA journal_mode=DELETE');
+  transaction(db,() => {
+    db.exec(schema.join(';\n') + ';');
+    db.prepare('INSERT INTO identity VALUES (1,?)').run(digest(pinned));
+    db.exec("INSERT INTO host_state VALUES (1,1,'CLOSED')");
+    db.prepare('INSERT INTO session VALUES (1,?,?,NULL,?,?)')
+      .run(sessionId,receipt.ParentSha256.toLowerCase(),retired?'RETIRED':'RESERVED',Date.now());
+  });
+  return pinned;
+}
+
+// Internal only. Callers obtain the proof from the approved G1 management
+// transaction and authenticate the new agent through the Windows Adapter.
+export function markWindowsSessionReady(db, pin, proof, agent, now = Date.now()) {
+  need(proof && approvedBoot(proof) && proof.VmId === pin.vmId &&
+    sessionKey.test(proof.SessionId) && sha256.test(proof.ParentSha256) &&
+    agent?.vmId === pin.vmId && agent.sessionId === proof.SessionId && agent.bootId === proof.BootChallenge &&
+    uuid(agent.agentInstanceId) && Number.isSafeInteger(agent.observedAt) &&
+    agent.observedAt <= now && now-agent.observedAt <= 8000,'WINDOWS_UNVERIFIED_START','AUTH');
+  return transaction(db,() => {
+    const current=currentSession(db,pin);
+    need(current.admission==='CLOSED' && current.state==='RESERVED' && current.sessionId===proof.SessionId &&
+      current.bootId===null && current.parentDigest===proof.ParentSha256.toLowerCase(),'WINDOWS_SESSION_STALE','AUTH');
+    need(db.prepare("UPDATE session SET state='READY',bootId=?,changedAt=? WHERE generation=? AND state='RESERVED'")
+      .run(agent.bootId,now,current.generation).changes===1,'WINDOWS_SESSION_STALE','AUTH');
+    need(db.prepare("UPDATE host_state SET admission='WINDOWS_DEV' WHERE singleton=1 AND generation=? AND admission='CLOSED'")
+      .run(current.generation).changes===1,'WINDOWS_SESSION_STALE','AUTH');
+    return {generation:current.generation,sessionId:current.sessionId,bootId:agent.bootId,agentInstanceId:agent.agentInstanceId};
+  });
+}
+
+export function windowsCanReserveSession(db, previous) {
+  if(previous.admission!=='CLOSED')return false;
+  if(previous.state==='RETIRED')return true;
+  return previous.state==='INVALIDATED' &&
+    !!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='preserved_session'").get() &&
+    !!db.prepare('SELECT 1 FROM preserved_session WHERE generation=? AND sessionId=?').get(previous.generation,previous.sessionId);
+}
+
+export function reserveWindowsSession(db, pin, proof, now = Date.now()) {
+  need(proof && approvedBoot(proof) && proof.VmId===pin.vmId && sessionKey.test(proof.SessionId) &&
+    sha256.test(proof.ParentSha256),'WINDOWS_UNVERIFIED_START','AUTH');
+  return transaction(db,() => {
+    const previous=currentSession(db,pin);
+    const generation=previous.generation+1;
+    need(windowsCanReserveSession(db,previous) &&
+      previous.parentDigest===proof.ParentSha256.toLowerCase() && Number.isSafeInteger(generation),
+      'WINDOWS_SESSION_NOT_RETIRED','AUTH');
+    db.prepare("INSERT INTO session VALUES (?,?,?,NULL,'RESERVED',?)")
+      .run(generation,proof.SessionId,previous.parentDigest,now);
+    db.prepare("UPDATE host_state SET generation=? WHERE singleton=1 AND generation=? AND admission='CLOSED'")
+      .run(generation,previous.generation);
+    return generation;
+  });
+}
+
+function saveWindowsPreservation(db, current, proof, now) {
+  db.exec(`CREATE TABLE IF NOT EXISTS preserved_session(generation INTEGER PRIMARY KEY REFERENCES session(generation),
+    sessionId TEXT UNIQUE NOT NULL, evidenceDigest TEXT NOT NULL, recordedAt INTEGER NOT NULL) STRICT;
+    CREATE TRIGGER IF NOT EXISTS immutable_preserved_update BEFORE UPDATE ON preserved_session
+      BEGIN SELECT RAISE(ABORT,'immutable preservation'); END;
+    CREATE TRIGGER IF NOT EXISTS immutable_preserved_delete BEFORE DELETE ON preserved_session
+      BEGIN SELECT RAISE(ABORT,'immutable preservation'); END;`);
+  const sum=digest(proof);
+  const prior=db.prepare('SELECT evidenceDigest FROM preserved_session WHERE generation=?').get(current.generation);
+  if(prior)need(prior.evidenceDigest===sum,'WINDOWS_INCIDENT_EVIDENCE_CONFLICT','STORAGE');
+  else db.prepare('INSERT INTO preserved_session VALUES (?,?,?,?)')
+    .run(current.generation,current.sessionId,sum,now);
+  return {generation:current.generation,sessionId:current.sessionId,admission:'CLOSED',evidenceDigest:sum};
+}
+
+export function recordWindowsUnusedSessionPreserved(db, pin, proof, now=Date.now()) {
+  need(proof?.Disposition==='PRESERVED_DETACHED' && proof.G3==='UNRESOLVED' && proof.Admission==='CLOSED' &&
+    proof.Power==='Off' && proof.DiskAttached===false && proof.NoBusinessAccepted===true &&
+    proof.VmId===pin.vmId && sessionKey.test(proof.SessionId) && uuid(proof.BootChallenge) &&
+    /^0x[a-f0-9]{16,32}$/.test(proof.ChildFileId) && sha256.test(proof.ParentSha256),
+    'WINDOWS_INCIDENT_EVIDENCE_INVALID','AUTH');
+  return transaction(db,()=>{
+    const current=currentSession(db,pin);
+    need(['RESERVED','READY','INVALIDATED'].includes(current.state) &&
+      current.sessionId===proof.SessionId && current.generation===proof.Generation &&
+      (current.bootId===null || current.bootId===proof.BootChallenge) &&
+      current.parentDigest===proof.ParentSha256.toLowerCase() &&
+      !db.prepare('SELECT 1 FROM consumed WHERE generation=?').get(current.generation),
+      'WINDOWS_SESSION_ALREADY_USED','AUTH');
+    db.exec("UPDATE host_state SET admission='CLOSED' WHERE singleton=1");
+    db.prepare("UPDATE session SET state='INVALIDATED',changedAt=? WHERE generation=? AND state<>'INVALIDATED'")
+      .run(now,current.generation);
+    return saveWindowsPreservation(db,current,proof,now);
+  });
+}
+
+export function recordWindowsSessionPreserved(db, pin, proof, now = Date.now()) {
+  need(proof?.Disposition==='PRESERVED_DETACHED' && proof.G3==='UNRESOLVED' && proof.Admission==='CLOSED' &&
+    proof.Power==='Off' && proof.DiskAttached===false && proof.JobVerdict==='INDETERMINATE' &&
+    proof.VmId===pin.vmId && sessionKey.test(proof.SessionId) && uuid(proof.BootChallenge) &&
+    uuid(proof.JobId) && /^0x[a-f0-9]{16,32}$/.test(proof.ChildFileId) && sha256.test(proof.ParentSha256) &&
+    typeof proof.Child==='string' && proof.Child.toLowerCase().endsWith('\\session-disks\\run-'+proof.SessionId+'.vhdx'),
+    'WINDOWS_INCIDENT_EVIDENCE_INVALID','AUTH');
+  return transaction(db,() => {
+    const current=currentSession(db,pin);
+    need(current.state==='INVALIDATED' && current.admission==='CLOSED' && current.sessionId===proof.SessionId &&
+      current.generation===proof.Generation && current.bootId===proof.BootChallenge &&
+      current.parentDigest===proof.ParentSha256.toLowerCase() &&
+      db.prepare('SELECT 1 FROM consumed WHERE generation=?').get(current.generation),
+      'WINDOWS_INCIDENT_NOT_FENCED','AUTH');
+    return saveWindowsPreservation(db,current,proof,now);
+  });
+}
+
+// The Windows-only installer can reload the worker on an unchanged, empty
+// boot. The new worker still has to authenticate that boot before admission.
+export function restoreUnusedWindowsReservation(db, pin, proof, now = Date.now()) {
+  need(proof && approvedBoot(proof) && proof.VmId===pin.vmId && sessionKey.test(proof.SessionId) &&
+    sha256.test(proof.ParentSha256),'WINDOWS_UNVERIFIED_START','AUTH');
+  return transaction(db,() => {
+    const current=currentSession(db,pin);
+    need(current.admission==='CLOSED' && current.state==='INVALIDATED' && current.sessionId===proof.SessionId &&
+      current.bootId===proof.BootChallenge && current.parentDigest===proof.ParentSha256.toLowerCase() &&
+      !db.prepare('SELECT 1 FROM consumed WHERE generation=?').get(current.generation),
+      'WINDOWS_SESSION_ALREADY_USED','AUTH');
+    db.prepare("UPDATE session SET state='RESERVED',bootId=NULL,changedAt=? WHERE generation=? AND state='INVALIDATED'")
+      .run(now,current.generation);
+    return current.generation;
+  });
+}
+
+export function recordWindowsSessionRetired(db, pin, session, now = Date.now()) {
+  return transaction(db,() => {
+    const current=currentSession(db,pin);
+    need(current.admission==='CLOSED' && current.state==='INVALIDATED' &&
+      current.generation===session.generation && current.sessionId===session.sessionId &&
+      current.bootId===session.bootId,'WINDOWS_SESSION_NOT_INVALIDATED','AUTH');
+    db.prepare("UPDATE session SET state='RETIRED',changedAt=? WHERE generation=? AND state='INVALIDATED'")
+      .run(now,current.generation);
+  });
+}
+
+export function invalidateWindowsSession(db, pin, session, now = Date.now()) {
+  return transaction(db,() => {
+    const current=currentSession(db,pin);
+    need(current.generation===session.generation && current.sessionId===session.sessionId &&
+      current.bootId===session.bootId,'WINDOWS_SESSION_STALE','AUTH');
+    if (current.state==='INVALIDATED' && current.admission==='CLOSED') return;
+    need(current.state==='READY'||current.state==='RESERVED','WINDOWS_SESSION_STALE','AUTH');
+    db.prepare("UPDATE host_state SET admission='CLOSED' WHERE singleton=1 AND generation=?").run(current.generation);
+    db.prepare("UPDATE session SET state='INVALIDATED',changedAt=? WHERE generation=?").run(now,current.generation);
+  });
+}
+
+export function windowsSessionActive(db, pin, session) {
+  const current=currentSession(db,pin);
+  return current.admission==='WINDOWS_DEV' && current.state==='READY' &&
+    current.generation===session.generation && current.sessionId===session.sessionId && current.bootId===session.bootId;
+}
+
+// Called only after R1 authenticates the SID and a trusted Windows lifecycle
+// has recorded G1 and the boot identity.
+export function consumeWindowsSubmission(db, binding, clientSid, dbId, request, now = Date.now()) {
+  const pin = identity(binding,clientSid,dbId);
+  shape(request,['scope','vmId','deploymentId','nodeId','generation','sessionId','bootId','grantId',
+    'grantDigest','requestId','requestDigest','expires']);
+  need(request.scope === scope && request.vmId === pin.vmId && request.deploymentId === pin.deploymentId &&
+    request.nodeId === pin.nodeId && Number.isSafeInteger(request.generation) && request.generation >= 1 &&
+    sessionKey.test(request.sessionId) && uuid(request.bootId) && uuid(request.grantId) &&
+    sha256.test(request.grantDigest) && uuid(request.requestId) && sha256.test(request.requestDigest),
+    'WINDOWS_SUBMISSION_BINDING','AUTH');
+  need(Number.isSafeInteger(now) && Number.isSafeInteger(request.expires) && request.expires > now,
+    'WINDOWS_SUBMISSION_EXPIRED','AUTH');
+  return transaction(db,() => {
+    const current = currentSession(db,pin);
+    need(current.admission === 'WINDOWS_DEV' && current.state === 'READY','WINDOWS_ADMISSION_CLOSED','AUTH');
+    need(current.generation === request.generation && current.sessionId === request.sessionId &&
+      current.bootId === request.bootId,'WINDOWS_SESSION_STALE','AUTH');
+    const permit = db.prepare('SELECT digest,scope,deploymentId,ownerSid,issued,expires,revokedAt FROM grants WHERE id=?').get(request.grantId);
+    need(permit && permit.digest === request.grantDigest && permit.scope === scope &&
+      permit.deploymentId === pin.deploymentId && permit.ownerSid === pin.clientSid && permit.revokedAt === null &&
+      permit.issued <= now && (permit.expires === null || permit.expires >= request.expires),'WINDOWS_GRANT_INVALID','AUTH');
+    need(!db.prepare('SELECT 1 FROM consumed WHERE requestId=? OR generation=?')
+      .get(request.requestId,request.generation),'WINDOWS_REQUEST_CONSUMED','AUTH');
+    db.prepare('INSERT INTO consumed VALUES (?,?,?,?,?)')
+      .run(request.requestId,request.generation,request.grantId,request.requestDigest,now);
+    return {generation:request.generation,sessionId:request.sessionId,requestId:request.requestId};
+  });
+}
+
+// A cold start uses the durable deployment grant before opening any Guest.
+export function requireWindowsDevelopmentGrant(db, pin, grant, now=Date.now()) {
+  shape(grant,['id','kind','scope','ownerSid','deploymentId','vmId','issued','production']);
+  need(uuid(grant.id) && grant.kind==='PERMANENT' && grant.scope===scope && grant.ownerSid===pin.clientSid &&
+    grant.deploymentId===pin.deploymentId && grant.vmId===pin.vmId && grant.production===false &&
+    Number.isSafeInteger(grant.issued) && grant.issued<=now,'WINDOWS_GRANT_INVALID','AUTH');
+  const row=db.prepare('SELECT digest,scope,deploymentId,ownerSid,issued,expires,revokedAt FROM grants WHERE id=?').get(grant.id);
+  need(row?.digest===digest(grant) && row.scope===scope && row.deploymentId===pin.deploymentId &&
+    row.ownerSid===pin.clientSid && row.issued===grant.issued && row.expires===null && row.revokedAt===null,
+    'WINDOWS_GRANT_INVALID','AUTH');
+  return {id:grant.id,kind:grant.kind,scope,issued:grant.issued,dispatchable:false};
+}
+
+// The provisioning caller is the Windows-only administrator operation. A
+// normal worker only opens an existing, pinned store; absence never provisions.
+function initialize(root, binding, clientSid, receipt) {
+  const {anchor,database} = files(root);
+  closeSync(openSync(database,'wx'));
+  const db = new DatabaseSync(database);
+  let pinned;
+  try {
+    pinned = initializeClosedWindowsAuthority(db,binding,clientSid,randomUUID(),receipt);
+    if (receipt.G1 === 'PASS') {
+      const grant = {id:randomUUID(),kind:'PERMANENT',scope,ownerSid:clientSid,
+        deploymentId:binding.deploymentId,vmId:binding.vmId,issued:Date.now(),production:false};
+      transaction(db,() => db.prepare('INSERT INTO grants VALUES (?,?,?,?,?,?,NULL,NULL)')
+        .run(grant.id,digest(grant),scope,grant.deploymentId,clientSid,grant.issued));
+      writeFileSync(path.join(root,'security','development-grant.json'),JSON.stringify(grant),{flag:'wx'});
+    }
+  }
+  finally { db.close(); }
+  // Written after committing the independently stored identity. An interrupted
+  // provision remains visible but cannot activate a worker.
+  writeFileSync(anchor,JSON.stringify(pinned),{flag:'wx'});
+}
+
+export function windowsSecurityStatus(binding, clientSid) {
+  const {anchor,database} = files(deploymentRoot);
+  try {
+    if (!lstatSync(anchor,{throwIfNoEntry:false}) && !lstatSync(database,{throwIfNoEntry:false}))
+      return {hostSecurity:'NOT_PROVISIONED',sessionGeneration:null};
+    regular(anchor,4096);
+    regular(database,16*1024*1024);
+    const pinned = JSON.parse(readFileSync(anchor,'utf8'));
+    const expected = identity(binding,clientSid,pinned.dbId);
+    shape(pinned,Object.keys(expected));
+    need(digest(pinned)===digest(expected),'WINDOWS_SECURITY_IDENTITY','STORAGE');
+    const db = new DatabaseSync(database,{readOnly:true,timeout:100});
+    try {
+      db.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON');
+      const row = db.prepare(
+        'SELECT host_state.generation, host_state.admission, identity.pin, session.state ' +
+        'FROM host_state JOIN identity ON identity.singleton=host_state.singleton ' +
+        'JOIN session ON session.generation=host_state.generation WHERE host_state.singleton=1'
+      ).get();
+      const active=row?.admission==='WINDOWS_DEV' && row.state==='READY';
+      const closed=row?.admission==='CLOSED' && ['RETIRED','RESERVED','INVALIDATED'].includes(row.state);
+      need((active||closed) && row.pin===digest(expected) &&
+        Number.isSafeInteger(row.generation), 'WINDOWS_SECURITY_STATE','STORAGE');
+      return {hostSecurity:active?'READY':'CLOSED',sessionGeneration:row.generation};
+    } finally { db.close(); }
+  } catch {
+    return {hostSecurity:'UNAVAILABLE',sessionGeneration:null};
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
+  const [op,receiptPath,...extra] = process.argv.slice(2);
+  need(process.platform==='win32' && import.meta.dirname.toLowerCase()===installation.toLowerCase() &&
+    ['initialize-closed','reserve-closed'].includes(op) && path.isAbsolute(receiptPath??'') && !extra.length,
+    'WINDOWS_SECURITY_INSTALLATION','AUTH');
+  regular(receiptPath,65536);
+  const {binding} = JSON.parse(readFileSync(path.join(deploymentRoot,'config','channel.json'),'utf8'));
+  const sid = readFileSync(path.join(deploymentRoot,'config','client.sid'),'utf8').trim();
+  const receipt=JSON.parse(readFileSync(receiptPath,'utf8').replace(/^\uFEFF/,''));
+  if(op==='initialize-closed')initialize(deploymentRoot,binding,sid,receipt);
+  else {
+    const {db,pin}=openWindowsAuthority(deploymentRoot,binding,sid);
+    try { reserveWindowsSession(db,pin,receipt); } finally { db.close(); }
+  }
+  const observation = windowsSecurityStatus(binding,sid);
+  need(observation.hostSecurity==='CLOSED','WINDOWS_SECURITY_STATE','STORAGE');
+  process.stdout.write(JSON.stringify(observation)+'\n');
+}

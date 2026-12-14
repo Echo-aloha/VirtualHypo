@@ -1,0 +1,243 @@
+// Node 24, isolated Linux dev job. Put the frozen @@VH_HISTORY_9001@@ project-client.mjs
+// beside the candidate as previous-client.mjs. Never executes PowerShell.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawn} from 'node:child_process';
+import {PassThrough} from 'node:stream';
+import {registerHooks} from 'node:module';
+import {randomUUID as id,createHash} from 'node:crypto';
+import {setTimeout as wait} from 'node:timers/promises';
+import {digest} from '../src/task-model.mjs';
+import {requestFor,block} from '../src/project-model.mjs';
+
+assert.equal(process.platform,'linux');
+const lab=fs.mkdtempSync(path.join(process.env.VH_BUILD,'checker-'));
+const log=path.join(lab,'reads');
+const data=Buffer.from('linux-perf-0001\n');
+const hash=b=>createHash('sha256').update(b).digest('hex');
+const children=[],cases=[];
+let fault='',faultAt=1;
+const peer=String.raw`
+const fs=require('node:fs');
+const [log,loop,fault,at,dir]=process.argv.slice(1);
+let seq=0;
+function reply(text){
+  fs.writeFileSync(dir+'/writing',text+'\n');
+  fs.renameSync(dir+'/writing',dir+'/reply'+seq);
+}
+setInterval(()=>{
+  const q=dir+'/q'+(seq+1);
+  if(!fs.existsSync(q)){
+    if(fs.existsSync(dir+'/done')){
+      if(loop==='true')fs.writeFileSync(dir+'/last','END '+seq+'\n');
+      process.exit(0);
+    }
+    return;
+  }
+  const line=fs.readFileSync(q,'utf8');
+  const paths=JSON.parse(Buffer.from(line,'base64').toString());
+  for(const p of paths)if(fs.lstatSync(p).isSymbolicLink())process.exit(2);
+  fs.appendFileSync(log,JSON.stringify({pid:process.pid,paths})+'\n');
+  if(++seq===+at){
+    if(fault==='deny')process.exit(2);
+    if(fault==='eof')process.exit(0);
+    if(fault==='stale')return reply('OK 0');
+    if(fault==='duplicate')return reply('OK '+seq+'\nOK '+seq);
+    if(fault==='silent')return;
+  }
+  if(loop==='true')reply('OK '+seq);
+},5);`;
+globalThis.spawnFixture=(file,args,opts,callback)=>{
+  assert.equal(file,'@@VH_HOST_ROOT_1@@\\PowerShell\\7\\pwsh.exe');
+  assert.deepEqual(args.slice(0,3),['-NoProfile','-NonInteractive','-Command']);
+  const loop=args[3].includes('ReadLine()');
+  assert.match(args[3],/GetAttributes\(\$p\).*ReparsePoint/);
+  assert.ok(!args.join(' ').includes(lab));
+  if(loop)assert.ok(!Object.hasOwn(opts.env,'VH3_WINDOWS_DOMAIN_TOKEN'));
+  // Guest disallows socketpair. Use real children and a test-only file
+  // mailbox in the task's private build directory, with stream facades.
+  const dir=fs.mkdtempSync(path.join(lab,'io-'));
+  const p=spawn(process.execPath,['-e',peer,log,String(loop),fault,String(faultAt),dir],
+    {stdio:'ignore',timeout:opts.timeout});
+  assert.ok(p.pid);
+  p.stdin=new PassThrough();p.stdout=new PassThrough();
+  let sent=0,seen=0;
+  p.stdin.on('data',b=>{
+    fs.writeFileSync(dir+'/sending',b);
+    fs.renameSync(dir+'/sending',dir+'/q'+(++sent));
+  });
+  p.stdin.on('end',()=>fs.writeFileSync(dir+'/done',''));
+  const timer=setInterval(()=>{
+    const file=dir+'/reply'+(seen+1);
+    if(fs.existsSync(file)){seen++;p.stdout.write(fs.readFileSync(file));}
+  },5);
+  p.once('close',code=>{
+    clearInterval(timer);
+    if(fs.existsSync(dir+'/last'))p.stdout.write(fs.readFileSync(dir+'/last'));
+    p.stdout.end();
+    callback(code===0?null:Error('checker unavailable'));
+  });
+  children.push(p);
+  return p;
+};
+// Only substitute the platform guard and execFile boundary. Keep the real
+// stream, async context, identity, integrity, files and timeout code paths.
+const hooks=registerHooks({load(url,ctx,next){
+  if(!/\/(previous|project)-client\.mjs$/.test(url))return next(url,ctx);
+  const original=fs.readFileSync(new URL(url),'utf8');
+  return {shortCircuit:true,format:'module',source:original
+    .replaceAll("process.platform!=='win32'","false")
+    .replace("import {execFile} from 'node:child_process';","const execFile=globalThis.spawnFixture;")};
+}});
+const before=await import('../src/previous-client.mjs'),after=await import('../src/project-client.mjs');
+hooks.deregister();
+const reads=()=>fs.readFileSync(log,'utf8').trim().split('\n').filter(Boolean).map(s=>JSON.parse(s));
+const reset=()=>{fs.writeFileSync(log,'');children.length=0;fault='';faultAt=1;};
+function make(){
+  const source=fs.mkdtempSync(path.join(lab,'input-'));
+  const main=path.join(source,'main.js');
+  fs.writeFileSync(main,'// same bytes\n');
+  const input={source,platform:'linux',entrypoint:'main.js',language:'node',resourceProfile:'dev',
+    include:['main.js'],project:true,artifacts:['result.txt'],idempotencyKey:id()};
+  const jobId=id(),targetBinding={jobId},result={targetBinding,files:[
+    {path:'result.txt',size:data.length,sha256:hash(data),external:true}]};
+  const resultDigest=digest(result),receipt={targetBinding,resultDigest,success:true};
+  const job={platform:'linux',jobId,result,resultDigest,receipt,receiptDigest:digest(receipt),
+    temporaryProject:true,phase:'CLOSED',cleanupSucceeded:true,verdict:'PASSED'};
+  const events=[];
+  let requestDigest;
+  async function send(q){
+    events.push(q.action);
+    switch(q.action){
+      case 'begin':
+        requestDigest=requestFor(q.task,q.project).requestDigest;
+        return {requestDigest,uploadId:id(),offset:0};
+      case 'put':return {offset:q.block.offset+q.block.length};
+      case 'commit':return {jobId,requestDigest};
+      case 'release':assert.equal(q.delivered[0].sha256,hash(data));return {state:'RELEASED'};
+      case 'stat':return {size:data.length,sha256:hash(data)};
+      case 'get':return {size:data.length,sha256:hash(data),block:block(0,data)};
+      default:assert.fail(q.action);
+    }
+  }
+  const upload=(client,ready)=>client.uploadProject(input,send,ready);
+  const save=(client,write=(...a)=>client.download(...a,send))=>client.saveResult(job,source,write,send);
+  return {source,main,input,job,events,send,upload,save};
+}
+async function check(name,fn){
+  reset();
+  try{
+    await fn();
+    for(const p of children){
+      if(p.exitCode===null&&!p.signalCode)await wait(30);
+      assert.ok(p.exitCode!==null||p.signalCode,'checker leak');
+    }
+    cases.push({name,children:children.length,requests:reads().length});
+  }catch(e){console.error(name,e.stack);throw e;}
+}
+const trace=[];
+for(const [client,expected] of [[before,[4,8]],[after,[1,1]]]){
+  await check(client===before?'frozen':'candidate',async()=>{
+    const x=make();
+    await x.upload(client);
+    assert.equal(children.length,expected[0]);
+    assert.equal(reads().length,4);
+    assert.ok(reads().slice(1).every(r=>r.paths.includes(x.main)));
+    await x.save(client);
+    assert.equal(children.length,expected[0]+expected[1]);
+    assert.equal(new Set(children.map(c=>c.pid)).size,children.length);
+    assert.equal(reads().length,12);
+    assert.deepEqual(x.events,['begin','put','commit','stat','get','release']);
+    assert.ok(reads().at(-1).paths.at(-1).endsWith('/result.txt'));
+    const normalized=reads().map(r=>r.paths.map(p=>p.replace(x.source,'ROOT').replace(x.job.jobId,'ID')));
+    trace.push(normalized);
+    assert.deepEqual(trace[0],normalized);
+  });
+}
+for(const [mode,index] of [['deny',4],['eof',2],['stale',2],['duplicate',1],['silent',1]]){
+  await check(mode,async()=>{
+    const x=make();fault=mode;faultAt=index;
+    await assert.rejects(x.upload(after),/REPARSE_OR_UNAVAILABLE/);
+    assert.ok(!x.events.includes('commit'));
+    assert.equal(children.length,1);
+  });
+}
+await check('late denial before release',async()=>{
+  const x=make();fault='deny';faultAt=8;
+  await assert.rejects(x.save(after),/REPARSE_OR_UNAVAILABLE/);
+  assert.ok(!x.events.includes('release'));
+});
+await check('mutated after capture',async()=>{
+  const x=make();
+  await assert.rejects(x.upload(after,()=>fs.appendFileSync(x.main,'x')),/SOURCE_CHANGED/);
+  assert.ok(!x.events.includes('commit'));
+});
+await check('hard link',async()=>{
+  const x=make();fs.linkSync(x.main,path.join(x.source,'alias'));
+  await assert.rejects(x.upload(after),/UNSAFE_OBJECT/);
+});
+await check('symbolic link',async()=>{
+  const x=make();fs.renameSync(x.main,x.main+'2');fs.symlinkSync(x.main+'2',x.main);
+  await assert.rejects(x.upload(after),/UNSAFE_OBJECT/);
+});
+await check('traversal and pending',async()=>{
+  const x=make();x.input.include=['../main.js'];
+  await assert.rejects(x.upload(after));
+  x.job.phase='PREPARING';assert.equal(await x.save(after),x.job);
+  assert.equal(children.length,0);
+});
+await check('bad artifact',async()=>{
+  const x=make();
+  await assert.rejects(x.save(after,(_id,_name,p)=>fs.writeFileSync(p,Buffer.alloc(data.length))),/DELIVERY_REQUIRED/);
+  assert.ok(!x.events.includes('release'));
+});
+await check('existing conflicting log',async()=>{
+  const x=make(),dir=path.join(x.source,'.vh','logs');
+  fs.mkdirSync(dir,{recursive:true});
+  const file=path.join(dir,x.job.jobId+'.json');
+  fs.writeFileSync(file,'conflict');
+  await assert.rejects(x.save(after),/RECEIPT_CONFLICT/);
+  assert.equal(fs.readFileSync(file,'utf8'),'conflict');
+  assert.deepEqual(x.events,[]);
+});
+await check('delivery link',async()=>{
+  const x=make();
+  fs.symlinkSync(lab,path.join(x.source,'.vh'));
+  await assert.rejects(x.save(after),/UNSAFE_OBJECT/);
+  assert.deepEqual(x.events,[]);
+});
+await check('failure from transport',async()=>{
+  const x=make();
+  await assert.rejects(x.save(after,()=>{throw Error('DISCONNECTED');}),/DISCONNECTED/);
+  assert.ok(!x.events.includes('release'));
+});
+await check('unconfirmed cleanup',async()=>{
+  const x=make();
+  x.job.cleanupSucceeded=false;
+  x.job.receipt.success=false;
+  x.job.receiptDigest=digest(x.job.receipt);
+  await x.save(after);
+  assert.deepEqual(x.events,[]);
+});
+await check('bad receipt',async()=>{
+  const x=make();x.job.receiptDigest='0'.repeat(64);
+  await assert.rejects(x.save(after),/RECEIPT_DIGEST/);
+  assert.equal(children.length,0);
+});
+await check('concurrent scopes',async()=>{
+  const x=make(),y=make();
+  await Promise.all([x.upload(after),y.upload(after)]);
+  assert.equal(children.length,2);
+  for(const c of children){
+    const rows=reads().filter(r=>r.pid===c.pid);
+    assert.equal(rows.length,4);
+    assert.ok([x,y].some(f=>rows.every(r=>r.paths.includes(f.source))));
+  }
+});
+await check('recovery after denial',async()=>{
+  const x=make();await x.upload(after);await x.save(after);
+  assert.equal(children.length,2);assert.equal(x.events.at(-1),'release');
+});
+fs.writeFileSync(path.join(process.env.VH_OUT,'checks.json'),JSON.stringify({cases,identicalPaths:true}));
+console.log(cases.length,'passed');

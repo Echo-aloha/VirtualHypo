@@ -1,0 +1,31 @@
+#requires -Version 5.1
+$ErrorActionPreference='Stop'
+$source=Join-Path $PSScriptRoot '..\guest\windows\WindowsColdBoot.cs'
+$code=[IO.File]::ReadAllText($source)
+$match=[regex]::Match($code,'(?ms)^        function Read-StartupJson\([^\r\n]+\r?\n.*?^        }')
+if(-not $match.Success){throw 'Cannot find the production startup JSON reader.'}
+. ([scriptblock]::Create($match.Value))
+$directory=Join-Path ([IO.Path]::GetTempPath()) ('vh3-guest-json-'+[guid]::NewGuid().ToString('N'))
+$null=[IO.Directory]::CreateDirectory($directory)
+try {
+    $file=Join-Path $directory 'boot.json'
+    # An odd number of UTF-8 bytes followed by a JSON escape exercises the legacy code page.
+    $localized=([string][char]0x4e2d)+'"Workspace fixture'
+    $json=[ordered]@{BootAtUtc='@@VH_TIME_1@@';WinRE=@{Information=@($localized)}}|ConvertTo-Json -Depth 5 -Compress
+    $utf8=[Text.UTF8Encoding]::new($false)
+    [IO.File]::WriteAllText($file,$json,$utf8)
+    $rejected=$false
+    try {
+        $legacy=[IO.File]::ReadAllText($file,[Text.Encoding]::GetEncoding(936))
+        $null=$legacy|ConvertFrom-Json
+    } catch [ArgumentException] { $rejected=$true }
+    if(-not $rejected){throw 'The encoding fixture must reproduce the legacy parse failure.'}
+    $boot=Read-StartupJson $file
+    if($boot.BootAtUtc -cne '@@VH_TIME_2@@' -or $boot.WinRE.Information[0] -cne $localized){
+        throw 'The production reader did not preserve the UTF-8 boot receipt.'
+    }
+    'WINDOWS_STARTUP_UTF8_TEST_PASS'
+} finally {
+    if(Test-Path -LiteralPath $file){[IO.File]::Delete($file)}
+    [IO.Directory]::Delete($directory)
+}

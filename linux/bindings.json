@@ -1,0 +1,7286 @@
+[
+  {
+    "path": "base/deploy/dev-adapter.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 3
+  },
+  {
+    "path": "base/deploy/dev-adapter.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 6
+  },
+  {
+    "path": "base/deploy/dev-adapter.ps1",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 7
+  },
+  {
+    "path": "base/deploy/dev-adapter.ps1",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 237
+  },
+  {
+    "path": "base/deploy/dev-adapter.ps1",
+    "token": "@@VH_HOST_DRIVE_9001@@",
+    "category": "HOST_DRIVE",
+    "line": 263
+  },
+  {
+    "path": "base/deploy/dev-adapter.ps1",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 711
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_HOSTNAME_1@@",
+    "category": "HOSTNAME",
+    "line": 4
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_LOCATION_2@@",
+    "category": "LOCATION",
+    "line": 5
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 8
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 9
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_GUID_5@@",
+    "category": "GUID",
+    "line": 10
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_HOST_ROOT_6@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_HOST_ROOT_7@@",
+    "category": "HOST_ROOT",
+    "line": 19
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_HOST_ROOT_8@@",
+    "category": "HOST_ROOT",
+    "line": 20
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_GUID_9@@",
+    "category": "GUID",
+    "line": 29
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_SID_10@@",
+    "category": "SID",
+    "line": 30
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_HOST_ROOT_11@@",
+    "category": "HOST_ROOT",
+    "line": 33
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_HOSTNAME_12@@",
+    "category": "HOSTNAME",
+    "line": 40
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_HOST_ROOT_13@@",
+    "category": "HOST_ROOT",
+    "line": 41
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_HEX_14@@",
+    "category": "HEX",
+    "line": 42
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_HEX_15@@",
+    "category": "HEX",
+    "line": 43
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_HEX_16@@",
+    "category": "HEX",
+    "line": 44
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_GUID_17@@",
+    "category": "GUID",
+    "line": 45
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_GUID_18@@",
+    "category": "GUID",
+    "line": 46
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_CAPABILITY_9001@@",
+    "category": "CAPABILITY",
+    "line": 173
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_SID_19@@",
+    "category": "SID",
+    "line": 177
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_DRIVE_20@@",
+    "category": "DRIVE",
+    "line": 199
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_HOSTNAME_21@@",
+    "category": "HOSTNAME",
+    "line": 340
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_HOSTNAME_22@@",
+    "category": "HOSTNAME",
+    "line": 341
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_GUID_23@@",
+    "category": "GUID",
+    "line": 353
+  },
+  {
+    "path": "base/deploy/dev-common.ps1",
+    "token": "@@VH_GUID_24@@",
+    "category": "GUID",
+    "line": 354
+  },
+  {
+    "path": "base/deploy/dev-init.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 8
+  },
+  {
+    "path": "base/deploy/dev-init.mjs",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 15
+  },
+  {
+    "path": "base/deploy/dev-init.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 28
+  },
+  {
+    "path": "base/deploy/dev-init.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 29
+  },
+  {
+    "path": "base/deploy/dev-inspect.ps1",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 7
+  },
+  {
+    "path": "base/deploy/dev-inspect.ps1",
+    "token": "@@VH_LOCATION_2@@",
+    "category": "LOCATION",
+    "line": 9
+  },
+  {
+    "path": "base/deploy/dev-inspect.ps1",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 11
+  },
+  {
+    "path": "base/deploy/dev-inspect.ps1",
+    "token": "@@VH_HOST_ROOT_4@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "base/deploy/dev-inspect.ps1",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 44
+  },
+  {
+    "path": "base/deploy/dev-inspect.ps1",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 44
+  },
+  {
+    "path": "base/deploy/dev-inspect.ps1",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 45
+  },
+  {
+    "path": "base/deploy/dev-inspect.ps1",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 45
+  },
+  {
+    "path": "base/deploy/dev-inspect.ps1",
+    "token": "@@VH_HEX_9@@",
+    "category": "HEX",
+    "line": 46
+  },
+  {
+    "path": "base/deploy/dev-inspect.ps1",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 47
+  },
+  {
+    "path": "base/deploy/dev-inspect.ps1",
+    "token": "@@VH_HEX_11@@",
+    "category": "HEX",
+    "line": 47
+  },
+  {
+    "path": "base/deploy/dev-inspect.ps1",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 48
+  },
+  {
+    "path": "base/deploy/dev-inspect.ps1",
+    "token": "@@VH_HEX_13@@",
+    "category": "HEX",
+    "line": 48
+  },
+  {
+    "path": "base/deploy/dev-inspect.ps1",
+    "token": "@@VH_HOST_ROOT_14@@",
+    "category": "HOST_ROOT",
+    "line": 62
+  },
+  {
+    "path": "base/deploy/dev-inspect.ps1",
+    "token": "@@VH_HEX_15@@",
+    "category": "HEX",
+    "line": 63
+  },
+  {
+    "path": "base/deploy/dev-inspect.ps1",
+    "token": "@@VH_GUID_16@@",
+    "category": "GUID",
+    "line": 113
+  },
+  {
+    "path": "base/deploy/dev-inspect.ps1",
+    "token": "@@VH_HEX_17@@",
+    "category": "HEX",
+    "line": 116
+  },
+  {
+    "path": "base/deploy/dev-inspect.ps1",
+    "token": "@@VH_HEX_18@@",
+    "category": "HEX",
+    "line": 144
+  },
+  {
+    "path": "base/deploy/dev-launch.ps1",
+    "token": "@@VH_LOCATION_1@@",
+    "category": "LOCATION",
+    "line": 7
+  },
+  {
+    "path": "base/deploy/dev-launch.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 28
+  },
+  {
+    "path": "base/deploy/dev-launch.ps1",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 29
+  },
+  {
+    "path": "base/deploy/dev-maint.ps1",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 3
+  },
+  {
+    "path": "base/deploy/dev-maint.ps1",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 16
+  },
+  {
+    "path": "base/deploy/dev-manage.ps1",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 75
+  },
+  {
+    "path": "base/deploy/dev-setup.ps1",
+    "token": "@@VH_LOCATION_1@@",
+    "category": "LOCATION",
+    "line": 7
+  },
+  {
+    "path": "base/deploy/dev-setup.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 9
+  },
+  {
+    "path": "base/deploy/dev-setup.ps1",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 10
+  },
+  {
+    "path": "base/deploy/dev-setup.ps1",
+    "token": "@@VH_HOST_ROOT_4@@",
+    "category": "HOST_ROOT",
+    "line": 16
+  },
+  {
+    "path": "base/deploy/dev-setup.ps1",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 95
+  },
+  {
+    "path": "base/deploy/dev-setup.ps1",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 97
+  },
+  {
+    "path": "base/deploy/dev-setup.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_7@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 109
+  },
+  {
+    "path": "base/deploy/dev-setup.ps1",
+    "token": "@@VH_HOSTNAME_8@@",
+    "category": "HOSTNAME",
+    "line": 111
+  },
+  {
+    "path": "base/deploy/dev-setup.ps1",
+    "token": "@@VH_HOSTNAME_9@@",
+    "category": "HOSTNAME",
+    "line": 112
+  },
+  {
+    "path": "base/deploy/dev-setup.ps1",
+    "token": "@@VH_HOST_ROOT_10@@",
+    "category": "HOST_ROOT",
+    "line": 134
+  },
+  {
+    "path": "base/deploy/dev-setup.ps1",
+    "token": "@@VH_HOST_ROOT_11@@",
+    "category": "HOST_ROOT",
+    "line": 134
+  },
+  {
+    "path": "base/deploy/dev-setup.ps1",
+    "token": "@@VH_PROGRAM_ROOT_12@@",
+    "category": "PROGRAM_ROOT",
+    "line": 138
+  },
+  {
+    "path": "base/deploy/dev-setup.ps1",
+    "token": "@@VH_PROGRAM_ROOT_13@@",
+    "category": "PROGRAM_ROOT",
+    "line": 138
+  },
+  {
+    "path": "base/deploy/dev-setup.ps1",
+    "token": "@@VH_HEX_14@@",
+    "category": "HEX",
+    "line": 140
+  },
+  {
+    "path": "base/deploy/dev-setup.ps1",
+    "token": "@@VH_HEX_15@@",
+    "category": "HEX",
+    "line": 231
+  },
+  {
+    "path": "base/deploy/dev-setup.ps1",
+    "token": "@@VH_HEX_16@@",
+    "category": "HEX",
+    "line": 233
+  },
+  {
+    "path": "base/deploy/dev-setup.ps1",
+    "token": "@@VH_HEX_17@@",
+    "category": "HEX",
+    "line": 234
+  },
+  {
+    "path": "base/deploy/dev-setup.ps1",
+    "token": "@@VH_HOSTNAME_18@@",
+    "category": "HOSTNAME",
+    "line": 252
+  },
+  {
+    "path": "base/deploy/dev-setup.ps1",
+    "token": "@@VH_HOST_ROOT_19@@",
+    "category": "HOST_ROOT",
+    "line": 253
+  },
+  {
+    "path": "base/deploy/dev-setup.ps1",
+    "token": "@@VH_HEX_20@@",
+    "category": "HEX",
+    "line": 253
+  },
+  {
+    "path": "base/deploy/dev-setup.ps1",
+    "token": "@@VH_HOST_ROOT_21@@",
+    "category": "HOST_ROOT",
+    "line": 254
+  },
+  {
+    "path": "base/deploy/dev-setup.ps1",
+    "token": "@@VH_HEX_22@@",
+    "category": "HEX",
+    "line": 270
+  },
+  {
+    "path": "base/deploy/dev-setup.ps1",
+    "token": "@@VH_HEX_23@@",
+    "category": "HEX",
+    "line": 294
+  },
+  {
+    "path": "base/deploy/dev-setup.ps1",
+    "token": "@@VH_GUID_24@@",
+    "category": "GUID",
+    "line": 327
+  },
+  {
+    "path": "base/deploy/dr-coordinator.ps1",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 14
+  },
+  {
+    "path": "base/deploy/dr-coordinator.ps1",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 69
+  },
+  {
+    "path": "base/deploy/dr-coordinator.ps1",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 70
+  },
+  {
+    "path": "base/deploy/dr-coordinator.ps1",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 73
+  },
+  {
+    "path": "base/deploy/dr-coordinator.ps1",
+    "token": "@@VH_HOSTNAME_5@@",
+    "category": "HOSTNAME",
+    "line": 81
+  },
+  {
+    "path": "base/deploy/dr-coordinator.ps1",
+    "token": "@@VH_HOSTNAME_6@@",
+    "category": "HOSTNAME",
+    "line": 82
+  },
+  {
+    "path": "base/deploy/dr-coordinator.ps1",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 97
+  },
+  {
+    "path": "base/deploy/dr-coordinator.ps1",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 98
+  },
+  {
+    "path": "base/deploy/dr-coordinator.ps1",
+    "token": "@@VH_HEX_9@@",
+    "category": "HEX",
+    "line": 339
+  },
+  {
+    "path": "base/deploy/dr-coordinator.ps1",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 490
+  },
+  {
+    "path": "base/deploy/dr-coordinator.ps1",
+    "token": "@@VH_HEX_11@@",
+    "category": "HEX",
+    "line": 574
+  },
+  {
+    "path": "base/deploy/dr-domain-install.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 9
+  },
+  {
+    "path": "base/deploy/dr-domain-install.ps1",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 10
+  },
+  {
+    "path": "base/deploy/dr-domain-install.ps1",
+    "token": "@@VH_HISTORY_9001@@",
+    "category": "HISTORY",
+    "line": 79
+  },
+  {
+    "path": "base/deploy/dr-domain-install.ps1",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 80
+  },
+  {
+    "path": "base/deploy/dr-domain.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 65
+  },
+  {
+    "path": "base/deploy/dr-domain.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 66
+  },
+  {
+    "path": "base/deploy/dr-domain.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 10
+  },
+  {
+    "path": "base/deploy/dr-domain.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "base/deploy/dr-domain.ps1",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 13
+  },
+  {
+    "path": "base/deploy/dr-domain.ps1",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 215
+  },
+  {
+    "path": "base/deploy/dr-recover.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "base/deploy/dr-recover.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 14
+  },
+  {
+    "path": "base/deploy/dr-recover.ps1",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 15
+  },
+  {
+    "path": "base/deploy/dr-reset.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 10
+  },
+  {
+    "path": "base/deploy/dr-reset.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 11
+  },
+  {
+    "path": "base/deploy/dr-session-state.mjs",
+    "token": "@@VH_PROGRAM_ROOT_1@@",
+    "category": "PROGRAM_ROOT",
+    "line": 6
+  },
+  {
+    "path": "base/deploy/dr-session-state.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 7
+  },
+  {
+    "path": "base/deploy/dr-session-state.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 21
+  },
+  {
+    "path": "base/deploy/dr-session-state.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 23
+  },
+  {
+    "path": "base/deploy/dr-session-state.mjs",
+    "token": "@@VH_GUID_5@@",
+    "category": "GUID",
+    "line": 31
+  },
+  {
+    "path": "base/deploy/dr-session-state.mjs",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 57
+  },
+  {
+    "path": "base/deploy/dr-session.ps1",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 2
+  },
+  {
+    "path": "base/deploy/dr-session.ps1",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 4
+  },
+  {
+    "path": "base/deploy/dr-session.ps1",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 5
+  },
+  {
+    "path": "base/deploy/dr-session.ps1",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 7
+  },
+  {
+    "path": "base/deploy/dr-session.ps1",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 25
+  },
+  {
+    "path": "base/deploy/dr-session.ps1",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 26
+  },
+  {
+    "path": "base/deploy/dr-session.ps1",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 27
+  },
+  {
+    "path": "base/deploy/dr-session.ps1",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 28
+  },
+  {
+    "path": "base/deploy/dr-session.ps1",
+    "token": "@@VH_HEX_9@@",
+    "category": "HEX",
+    "line": 29
+  },
+  {
+    "path": "base/deploy/dr-session.ps1",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 31
+  },
+  {
+    "path": "base/deploy/dr-session.ps1",
+    "token": "@@VH_HEX_11@@",
+    "category": "HEX",
+    "line": 32
+  },
+  {
+    "path": "base/deploy/dr-session.ps1",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 33
+  },
+  {
+    "path": "base/deploy/dr-session.ps1",
+    "token": "@@VH_HEX_13@@",
+    "category": "HEX",
+    "line": 34
+  },
+  {
+    "path": "base/deploy/dr-session.ps1",
+    "token": "@@VH_HEX_14@@",
+    "category": "HEX",
+    "line": 35
+  },
+  {
+    "path": "base/deploy/dr-session.ps1",
+    "token": "@@VH_TRACE_15@@",
+    "category": "TRACE",
+    "line": 51
+  },
+  {
+    "path": "base/deploy/dr-session.ps1",
+    "token": "@@VH_TRACE_16@@",
+    "category": "TRACE",
+    "line": 52
+  },
+  {
+    "path": "base/deploy/dr-state.mjs",
+    "token": "@@VH_PROGRAM_ROOT_1@@",
+    "category": "PROGRAM_ROOT",
+    "line": 6
+  },
+  {
+    "path": "base/deploy/dr-state.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 7
+  },
+  {
+    "path": "base/deploy/dr-state.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 21
+  },
+  {
+    "path": "base/deploy/dr-state.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 22
+  },
+  {
+    "path": "base/deploy/enhanced-console.ps1",
+    "token": "@@VH_LOCATION_1@@",
+    "category": "LOCATION",
+    "line": 7
+  },
+  {
+    "path": "base/deploy/enhanced-console.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 21
+  },
+  {
+    "path": "base/deploy/enhanced-console.ps1",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 22
+  },
+  {
+    "path": "base/deploy/enhanced-console.ps1",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 128
+  },
+  {
+    "path": "base/deploy/enhanced-console.ps1",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 129
+  },
+  {
+    "path": "base/deploy/enhanced-console.ps1",
+    "token": "@@VH_HOST_ROOT_6@@",
+    "category": "HOST_ROOT",
+    "line": 162
+  },
+  {
+    "path": "base/deploy/enhanced-console.ps1",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 163
+  },
+  {
+    "path": "base/deploy/enhanced-console.ps1",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 167
+  },
+  {
+    "path": "base/deploy/enhanced-console.ps1",
+    "token": "@@VH_HEX_9@@",
+    "category": "HEX",
+    "line": 168
+  },
+  {
+    "path": "base/deploy/enhanced-console.ps1",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 169
+  },
+  {
+    "path": "base/deploy/enhanced-console.ps1",
+    "token": "@@VH_HOST_ROOT_11@@",
+    "category": "HOST_ROOT",
+    "line": 182
+  },
+  {
+    "path": "base/deploy/enhanced-console.ps1",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 201
+  },
+  {
+    "path": "base/deploy/enhanced-console.ps1",
+    "token": "@@VH_GUID_13@@",
+    "category": "GUID",
+    "line": 204
+  },
+  {
+    "path": "base/deploy/enhanced-console.ps1",
+    "token": "@@VH_HEX_14@@",
+    "category": "HEX",
+    "line": 206
+  },
+  {
+    "path": "base/deploy/enhanced-console.ps1",
+    "token": "@@VH_HEX_15@@",
+    "category": "HEX",
+    "line": 212
+  },
+  {
+    "path": "base/deploy/enhanced-console.ps1",
+    "token": "@@VH_HEX_16@@",
+    "category": "HEX",
+    "line": 213
+  },
+  {
+    "path": "base/deploy/enhanced-console.ps1",
+    "token": "@@VH_GUID_17@@",
+    "category": "GUID",
+    "line": 222
+  },
+  {
+    "path": "base/deploy/enhanced-console.ps1",
+    "token": "@@VH_GUID_18@@",
+    "category": "GUID",
+    "line": 222
+  },
+  {
+    "path": "base/deploy/enhanced-console.ps1",
+    "token": "@@VH_HEX_19@@",
+    "category": "HEX",
+    "line": 257
+  },
+  {
+    "path": "base/deploy/er-maintenance.mjs",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 11
+  },
+  {
+    "path": "base/deploy/er-maintenance.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 12
+  },
+  {
+    "path": "base/deploy/er-maintenance.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 12
+  },
+  {
+    "path": "base/deploy/er-maintenance.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 13
+  },
+  {
+    "path": "base/deploy/er-maintenance.mjs",
+    "token": "@@VH_GUID_5@@",
+    "category": "GUID",
+    "line": 14
+  },
+  {
+    "path": "base/deploy/er-maintenance.mjs",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 33
+  },
+  {
+    "path": "base/deploy/er-maintenance.mjs",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 83
+  },
+  {
+    "path": "base/deploy/er-plan.mjs",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 8
+  },
+  {
+    "path": "base/deploy/er-plan.mjs",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 8
+  },
+  {
+    "path": "base/deploy/er-plan.mjs",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 9
+  },
+  {
+    "path": "base/deploy/er-plan.mjs",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 9
+  },
+  {
+    "path": "base/deploy/er-plan.mjs",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 10
+  },
+  {
+    "path": "base/deploy/er-plan.mjs",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 10
+  },
+  {
+    "path": "base/deploy/er-plan.mjs",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 11
+  },
+  {
+    "path": "base/deploy/er-plan.mjs",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 11
+  },
+  {
+    "path": "base/deploy/er-plan.mjs",
+    "token": "@@VH_HEX_9@@",
+    "category": "HEX",
+    "line": 14
+  },
+  {
+    "path": "base/deploy/er-plan.mjs",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 16
+  },
+  {
+    "path": "base/deploy/er-plan.mjs",
+    "token": "@@VH_GUID_11@@",
+    "category": "GUID",
+    "line": 19
+  },
+  {
+    "path": "base/deploy/er3-plan.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 11
+  },
+  {
+    "path": "base/deploy/freeze-r1.ps1",
+    "token": "@@VH_HISTORY_9001@@",
+    "category": "HISTORY",
+    "line": 7
+  },
+  {
+    "path": "base/deploy/freeze-r1.ps1",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 9
+  },
+  {
+    "path": "base/deploy/freeze-r1.ps1",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 30
+  },
+  {
+    "path": "base/deploy/freeze-r1.ps1",
+    "token": "@@VH_HISTORY_9002@@",
+    "category": "HISTORY",
+    "line": 44
+  },
+  {
+    "path": "base/deploy/fresh-host-init.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 9
+  },
+  {
+    "path": "base/deploy/fresh-host-init.mjs",
+    "token": "@@VH_PERIOD_2@@",
+    "category": "PERIOD",
+    "line": 9
+  },
+  {
+    "path": "base/deploy/fresh-host-init.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 10
+  },
+  {
+    "path": "base/deploy/fresh-host-init.mjs",
+    "token": "@@VH_PERIOD_4@@",
+    "category": "PERIOD",
+    "line": 10
+  },
+  {
+    "path": "base/deploy/fresh-host-init.mjs",
+    "token": "@@VH_PERIOD_5@@",
+    "category": "PERIOD",
+    "line": 11
+  },
+  {
+    "path": "base/deploy/fresh-host-init.mjs",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 12
+  },
+  {
+    "path": "base/deploy/fresh-host-init.mjs",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 13
+  },
+  {
+    "path": "base/deploy/fresh-host-init.mjs",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 14
+  },
+  {
+    "path": "base/deploy/fresh-host-init.mjs",
+    "token": "@@VH_GUID_9@@",
+    "category": "GUID",
+    "line": 15
+  },
+  {
+    "path": "base/deploy/fresh-host-init.mjs",
+    "token": "@@VH_GUID_10@@",
+    "category": "GUID",
+    "line": 16
+  },
+  {
+    "path": "base/deploy/fresh-host-init.mjs",
+    "token": "@@VH_GUID_11@@",
+    "category": "GUID",
+    "line": 17
+  },
+  {
+    "path": "base/deploy/fresh-host-init.mjs",
+    "token": "@@VH_GUID_12@@",
+    "category": "GUID",
+    "line": 18
+  },
+  {
+    "path": "base/deploy/fresh-host-init.mjs",
+    "token": "@@VH_GUID_13@@",
+    "category": "GUID",
+    "line": 19
+  },
+  {
+    "path": "base/deploy/fresh-host-init.mjs",
+    "token": "@@VH_GUID_14@@",
+    "category": "GUID",
+    "line": 20
+  },
+  {
+    "path": "base/deploy/fresh-host-init.mjs",
+    "token": "@@VH_GUID_15@@",
+    "category": "GUID",
+    "line": 21
+  },
+  {
+    "path": "base/deploy/fresh-host-init.mjs",
+    "token": "@@VH_HISTORIC_16@@",
+    "category": "HISTORIC",
+    "line": 40
+  },
+  {
+    "path": "base/deploy/fresh-host-init.mjs",
+    "token": "@@VH_HISTORIC_17@@",
+    "category": "HISTORIC",
+    "line": 44
+  },
+  {
+    "path": "base/deploy/initialize.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 63
+  },
+  {
+    "path": "base/guest/ar_update.py",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 20
+  },
+  {
+    "path": "base/guest/ar_update.py",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 21
+  },
+  {
+    "path": "base/guest/ar_update.py",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 22
+  },
+  {
+    "path": "base/guest/ar_update.py",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 23
+  },
+  {
+    "path": "base/guest/ar_update.py",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 25
+  },
+  {
+    "path": "base/guest/ar_update.py",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 26
+  },
+  {
+    "path": "base/guest/ar_update.py",
+    "token": "@@VH_GUID_7@@",
+    "category": "GUID",
+    "line": 47
+  },
+  {
+    "path": "base/guest/ar_update.py",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 53
+  },
+  {
+    "path": "base/guest/ar_update.py",
+    "token": "@@VH_GUID_9@@",
+    "category": "GUID",
+    "line": 55
+  },
+  {
+    "path": "base/guest/ar_update.py",
+    "token": "@@VH_GUID_10@@",
+    "category": "GUID",
+    "line": 56
+  },
+  {
+    "path": "base/guest/ar_update.py",
+    "token": "@@VH_GUID_11@@",
+    "category": "GUID",
+    "line": 57
+  },
+  {
+    "path": "base/guest/ar_update.py",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 58
+  },
+  {
+    "path": "base/guest/ar_update.py",
+    "token": "@@VH_GUID_13@@",
+    "category": "GUID",
+    "line": 59
+  },
+  {
+    "path": "base/guest/ar_update.py",
+    "token": "@@VH_SERVICE_ACCOUNT_14@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 66
+  },
+  {
+    "path": "base/guest/ar_update.py",
+    "token": "@@VH_SERVICE_ACCOUNT_15@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 78
+  },
+  {
+    "path": "base/guest/c1_prepare.py",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 18
+  },
+  {
+    "path": "base/guest/c1_prepare.py",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 19
+  },
+  {
+    "path": "base/guest/c1_prepare.py",
+    "token": "@@VH_LEGACY_TOOL_9001@@",
+    "category": "LEGACY_TOOL",
+    "line": 119
+  },
+  {
+    "path": "base/guest/c1_prepare.py",
+    "token": "@@VH_LEGACY_TOOL_9002@@",
+    "category": "LEGACY_TOOL",
+    "line": 120
+  },
+  {
+    "path": "base/guest/c1_prepare.py",
+    "token": "@@VH_HOSTNAME_3@@",
+    "category": "HOSTNAME",
+    "line": 184
+  },
+  {
+    "path": "base/guest/c1_prepare.py",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 211
+  },
+  {
+    "path": "base/guest/c1_prepare.py",
+    "token": "@@VH_GUID_5@@",
+    "category": "GUID",
+    "line": 213
+  },
+  {
+    "path": "base/guest/c1_prepare.py",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 217
+  },
+  {
+    "path": "base/guest/c1_prepare.py",
+    "token": "@@VH_HISTORY_9003@@",
+    "category": "HISTORY",
+    "line": 226
+  },
+  {
+    "path": "base/guest/d_install.py",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 115
+  },
+  {
+    "path": "base/guest/d_install.py",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 116
+  },
+  {
+    "path": "base/guest/d_install.py",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 140
+  },
+  {
+    "path": "base/guest/d_install.py",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 142
+  },
+  {
+    "path": "base/guest/d_install.py",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 148
+  },
+  {
+    "path": "base/guest/d_install.py",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 210
+  },
+  {
+    "path": "base/guest/d_install.py",
+    "token": "@@VH_GUID_7@@",
+    "category": "GUID",
+    "line": 214
+  },
+  {
+    "path": "base/guest/d_install.py",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 216
+  },
+  {
+    "path": "base/guest/d_install.py",
+    "token": "@@VH_HEX_9@@",
+    "category": "HEX",
+    "line": 217
+  },
+  {
+    "path": "base/guest/d_install.py",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 234
+  },
+  {
+    "path": "base/guest/d_supervisor.py",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 222
+  },
+  {
+    "path": "base/guest/dr_media.py",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 28
+  },
+  {
+    "path": "base/guest/dr_offline.py",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 15
+  },
+  {
+    "path": "base/guest/dr_offline.py",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 16
+  },
+  {
+    "path": "base/guest/dr_offline.py",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 17
+  },
+  {
+    "path": "base/guest/dr_offline.py",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 24
+  },
+  {
+    "path": "base/guest/dr_offline.py",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 25
+  },
+  {
+    "path": "base/guest/dr_offline.py",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 26
+  },
+  {
+    "path": "base/guest/dr_offline.py",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 27
+  },
+  {
+    "path": "base/guest/dr_offline.py",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 28
+  },
+  {
+    "path": "base/guest/dr_offline.py",
+    "token": "@@VH_SERVICE_ACCOUNT_9@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 272
+  },
+  {
+    "path": "base/guest/dr_offline.py",
+    "token": "@@VH_PROFILE_10@@",
+    "category": "PROFILE",
+    "line": 273
+  },
+  {
+    "path": "base/guest/dr_offline.py",
+    "token": "@@VH_SERVICE_ACCOUNT_11@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 274
+  },
+  {
+    "path": "base/guest/dr_register.py",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 15
+  },
+  {
+    "path": "base/guest/dr_register.py",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 16
+  },
+  {
+    "path": "base/guest/dr_register.py",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 19
+  },
+  {
+    "path": "base/guest/dr_register.py",
+    "token": "@@VH_SERVICE_ACCOUNT_4@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 43
+  },
+  {
+    "path": "base/guest/dr_register.py",
+    "token": "@@VH_SERVICE_ACCOUNT_5@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 106
+  },
+  {
+    "path": "base/guest/dr_register.py",
+    "token": "@@VH_SERVICE_ACCOUNT_6@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 147
+  },
+  {
+    "path": "base/guest/dr_register.py",
+    "token": "@@VH_PROFILE_7@@",
+    "category": "PROFILE",
+    "line": 148
+  },
+  {
+    "path": "base/guest/dr_register.py",
+    "token": "@@VH_SERVICE_ACCOUNT_8@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 149
+  },
+  {
+    "path": "base/guest/e_install.py",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 116
+  },
+  {
+    "path": "base/guest/e_install.py",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 117
+  },
+  {
+    "path": "base/guest/e_install.py",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 129
+  },
+  {
+    "path": "base/guest/e_install.py",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 130
+  },
+  {
+    "path": "base/guest/e_install.py",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 131
+  },
+  {
+    "path": "base/guest/e_install.py",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 132
+  },
+  {
+    "path": "base/guest/e_install.py",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 133
+  },
+  {
+    "path": "base/guest/e_install.py",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 134
+  },
+  {
+    "path": "base/guest/e_install.py",
+    "token": "@@VH_HEX_9@@",
+    "category": "HEX",
+    "line": 135
+  },
+  {
+    "path": "base/guest/e_install.py",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 136
+  },
+  {
+    "path": "base/guest/e_install.py",
+    "token": "@@VH_HEX_11@@",
+    "category": "HEX",
+    "line": 137
+  },
+  {
+    "path": "base/guest/e_install.py",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 138
+  },
+  {
+    "path": "base/guest/e_install.py",
+    "token": "@@VH_HEX_13@@",
+    "category": "HEX",
+    "line": 139
+  },
+  {
+    "path": "base/guest/e_install.py",
+    "token": "@@VH_HEX_14@@",
+    "category": "HEX",
+    "line": 140
+  },
+  {
+    "path": "base/guest/e_install.py",
+    "token": "@@VH_GUID_15@@",
+    "category": "GUID",
+    "line": 142
+  },
+  {
+    "path": "base/guest/enhanced_install.py",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 118
+  },
+  {
+    "path": "base/guest/enhanced_install.py",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 119
+  },
+  {
+    "path": "base/guest/enhanced_install.py",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 121
+  },
+  {
+    "path": "base/guest/enhanced_install.py",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 122
+  },
+  {
+    "path": "base/guest/enhanced_install.py",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 123
+  },
+  {
+    "path": "base/guest/enhanced_install.py",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 142
+  },
+  {
+    "path": "base/guest/enhanced_install.py",
+    "token": "@@VH_SERVICE_ACCOUNT_7@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 207
+  },
+  {
+    "path": "base/guest/enhanced_install.py",
+    "token": "@@VH_SERVICE_ACCOUNT_8@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 208
+  },
+  {
+    "path": "base/guest/enhanced_install.py",
+    "token": "@@VH_SERVICE_ACCOUNT_9@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 223
+  },
+  {
+    "path": "base/guest/enhanced_install.py",
+    "token": "@@VH_SERVICE_ACCOUNT_10@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 223
+  },
+  {
+    "path": "base/guest/er_maintenance.py",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 6
+  },
+  {
+    "path": "base/guest/er_maintenance.py",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 7
+  },
+  {
+    "path": "base/guest/er_maintenance.py",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 8
+  },
+  {
+    "path": "base/guest/er_maintenance.py",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 9
+  },
+  {
+    "path": "base/guest/er_maintenance.py",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 10
+  },
+  {
+    "path": "base/guest/er_maintenance.py",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 11
+  },
+  {
+    "path": "base/guest/er_maintenance.py",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 12
+  },
+  {
+    "path": "base/guest/er_maintenance.py",
+    "token": "@@VH_GUID_8@@",
+    "category": "GUID",
+    "line": 24
+  },
+  {
+    "path": "base/guest/er_maintenance.py",
+    "token": "@@VH_GUID_9@@",
+    "category": "GUID",
+    "line": 40
+  },
+  {
+    "path": "base/guest/er_maintenance.py",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 41
+  },
+  {
+    "path": "base/guest/er_maintenance.py",
+    "token": "@@VH_GUID_11@@",
+    "category": "GUID",
+    "line": 42
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 116
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 117
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 129
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 130
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 131
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 132
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 133
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 134
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_HEX_9@@",
+    "category": "HEX",
+    "line": 135
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 136
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_HEX_11@@",
+    "category": "HEX",
+    "line": 137
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 138
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_HEX_13@@",
+    "category": "HEX",
+    "line": 139
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_HEX_14@@",
+    "category": "HEX",
+    "line": 140
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_GUID_15@@",
+    "category": "GUID",
+    "line": 142
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_SERVICE_ACCOUNT_16@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 214
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_SERVICE_ACCOUNT_17@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 234
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_PROFILE_18@@",
+    "category": "PROFILE",
+    "line": 236
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_SERVICE_ACCOUNT_19@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 238
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_SERVICE_ACCOUNT_20@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 252
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_SERVICE_ACCOUNT_21@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 254
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_SERVICE_ACCOUNT_22@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 256
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_SERVICE_ACCOUNT_23@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 268
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_SERVICE_ACCOUNT_24@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 269
+  },
+  {
+    "path": "base/guest/er2_install.py",
+    "token": "@@VH_GUID_25@@",
+    "category": "GUID",
+    "line": 309
+  },
+  {
+    "path": "base/guest/er2_recovery.py",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 6
+  },
+  {
+    "path": "base/guest/er2_recovery.py",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 7
+  },
+  {
+    "path": "base/guest/er2_recovery.py",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 8
+  },
+  {
+    "path": "base/guest/er2_recovery.py",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 9
+  },
+  {
+    "path": "base/guest/er2_recovery.py",
+    "token": "@@VH_GUID_5@@",
+    "category": "GUID",
+    "line": 10
+  },
+  {
+    "path": "base/guest/er2_recovery.py",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 11
+  },
+  {
+    "path": "base/guest/er2_recovery.py",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 12
+  },
+  {
+    "path": "base/guest/er2_recovery.py",
+    "token": "@@VH_GUID_8@@",
+    "category": "GUID",
+    "line": 18
+  },
+  {
+    "path": "base/guest/er2_status.py",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 18
+  },
+  {
+    "path": "base/guest/er2_status.py",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 18
+  },
+  {
+    "path": "base/guest/er2_status.py",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 19
+  },
+  {
+    "path": "base/guest/er2_status.py",
+    "token": "@@VH_SERVICE_ACCOUNT_4@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 62
+  },
+  {
+    "path": "base/guest/er2_status.py",
+    "token": "@@VH_PROFILE_5@@",
+    "category": "PROFILE",
+    "line": 64
+  },
+  {
+    "path": "base/guest/er3_window.py",
+    "token": "@@VH_SERVICE_ACCOUNT_1@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 43
+  },
+  {
+    "path": "base/guest/er3_window.py",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 53
+  },
+  {
+    "path": "base/guest/er3_window.py",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 70
+  },
+  {
+    "path": "base/guest/er3_window.py",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 99
+  },
+  {
+    "path": "base/guest/f_update.py",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 21
+  },
+  {
+    "path": "base/guest/f_update.py",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 22
+  },
+  {
+    "path": "base/guest/f_update.py",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 23
+  },
+  {
+    "path": "base/guest/f_update.py",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 24
+  },
+  {
+    "path": "base/guest/f_update.py",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 26
+  },
+  {
+    "path": "base/guest/f_update.py",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 28
+  },
+  {
+    "path": "base/guest/f_update.py",
+    "token": "@@VH_GUID_7@@",
+    "category": "GUID",
+    "line": 28
+  },
+  {
+    "path": "base/guest/f_update.py",
+    "token": "@@VH_GUID_8@@",
+    "category": "GUID",
+    "line": 28
+  },
+  {
+    "path": "base/guest/f_update.py",
+    "token": "@@VH_GUID_9@@",
+    "category": "GUID",
+    "line": 28
+  },
+  {
+    "path": "base/guest/f_update.py",
+    "token": "@@VH_GUID_10@@",
+    "category": "GUID",
+    "line": 39
+  },
+  {
+    "path": "base/guest/f_update.py",
+    "token": "@@VH_HEX_11@@",
+    "category": "HEX",
+    "line": 50
+  },
+  {
+    "path": "base/guest/f_update.py",
+    "token": "@@VH_GUID_12@@",
+    "category": "GUID",
+    "line": 87
+  },
+  {
+    "path": "base/guest/f_update.py",
+    "token": "@@VH_GUID_13@@",
+    "category": "GUID",
+    "line": 88
+  },
+  {
+    "path": "base/guest/f_update.py",
+    "token": "@@VH_GUID_14@@",
+    "category": "GUID",
+    "line": 89
+  },
+  {
+    "path": "base/guest/f_update.py",
+    "token": "@@VH_SERVICE_ACCOUNT_15@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 99
+  },
+  {
+    "path": "base/guest/f_update.py",
+    "token": "@@VH_GUID_16@@",
+    "category": "GUID",
+    "line": 111
+  },
+  {
+    "path": "base/guest/maint_init.py",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 18
+  },
+  {
+    "path": "base/guest/maint_permit.py",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 63
+  },
+  {
+    "path": "base/guest/maint_status.py",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 20
+  },
+  {
+    "path": "base/guest/maint_status.py",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 20
+  },
+  {
+    "path": "base/guest/maint_status.py",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 21
+  },
+  {
+    "path": "base/guest/maint_status.py",
+    "token": "@@VH_SERVICE_ACCOUNT_4@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 56
+  },
+  {
+    "path": "base/guest/maint_status.py",
+    "token": "@@VH_PROFILE_5@@",
+    "category": "PROFILE",
+    "line": 58
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 26
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 27
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 28
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 29
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 30
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 31
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 32
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 33
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_HEX_9@@",
+    "category": "HEX",
+    "line": 34
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 35
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_HEX_11@@",
+    "category": "HEX",
+    "line": 36
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 38
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_HEX_13@@",
+    "category": "HEX",
+    "line": 39
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_HEX_14@@",
+    "category": "HEX",
+    "line": 40
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_HEX_15@@",
+    "category": "HEX",
+    "line": 41
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_HEX_16@@",
+    "category": "HEX",
+    "line": 42
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_GUID_17@@",
+    "category": "GUID",
+    "line": 81
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_HEX_18@@",
+    "category": "HEX",
+    "line": 85
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_GUID_19@@",
+    "category": "GUID",
+    "line": 103
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_GUID_20@@",
+    "category": "GUID",
+    "line": 104
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_GUID_21@@",
+    "category": "GUID",
+    "line": 105
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_GUID_22@@",
+    "category": "GUID",
+    "line": 107
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_GUID_23@@",
+    "category": "GUID",
+    "line": 110
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_HEX_24@@",
+    "category": "HEX",
+    "line": 111
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_GUID_25@@",
+    "category": "GUID",
+    "line": 114
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_HEX_26@@",
+    "category": "HEX",
+    "line": 160
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_EXPIRY_27@@",
+    "category": "EXPIRY",
+    "line": 224
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_GUID_28@@",
+    "category": "GUID",
+    "line": 254
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_SERVICE_ACCOUNT_29@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 261
+  },
+  {
+    "path": "base/guest/maint_switch.py",
+    "token": "@@VH_HEX_30@@",
+    "category": "HEX",
+    "line": 298
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 26
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 28
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 29
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 30
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 31
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 32
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 33
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 34
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_HEX_9@@",
+    "category": "HEX",
+    "line": 35
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 36
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_HEX_11@@",
+    "category": "HEX",
+    "line": 37
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 38
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_HEX_13@@",
+    "category": "HEX",
+    "line": 47
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_HEX_14@@",
+    "category": "HEX",
+    "line": 49
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_HEX_15@@",
+    "category": "HEX",
+    "line": 50
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_HEX_16@@",
+    "category": "HEX",
+    "line": 51
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_GUID_17@@",
+    "category": "GUID",
+    "line": 104
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_GUID_18@@",
+    "category": "GUID",
+    "line": 105
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_GUID_19@@",
+    "category": "GUID",
+    "line": 106
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_GUID_20@@",
+    "category": "GUID",
+    "line": 108
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_GUID_21@@",
+    "category": "GUID",
+    "line": 111
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_HEX_22@@",
+    "category": "HEX",
+    "line": 112
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_GUID_23@@",
+    "category": "GUID",
+    "line": 117
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_GUID_24@@",
+    "category": "GUID",
+    "line": 132
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_GUID_25@@",
+    "category": "GUID",
+    "line": 139
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_GUID_26@@",
+    "category": "GUID",
+    "line": 165
+  },
+  {
+    "path": "base/guest/make_update.py",
+    "token": "@@VH_SERVICE_ACCOUNT_27@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 171
+  },
+  {
+    "path": "base/guest/permit_admin.py",
+    "token": "@@VH_SERVICE_ACCOUNT_1@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 13
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 25
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 27
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 28
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 29
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 30
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 31
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 32
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 33
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_HEX_9@@",
+    "category": "HEX",
+    "line": 34
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 37
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_HEX_11@@",
+    "category": "HEX",
+    "line": 38
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 39
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_HEX_13@@",
+    "category": "HEX",
+    "line": 40
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_HEX_14@@",
+    "category": "HEX",
+    "line": 41
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_HEX_15@@",
+    "category": "HEX",
+    "line": 42
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_HEX_16@@",
+    "category": "HEX",
+    "line": 43
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_HEX_17@@",
+    "category": "HEX",
+    "line": 44
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_HEX_18@@",
+    "category": "HEX",
+    "line": 45
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_GUID_19@@",
+    "category": "GUID",
+    "line": 100
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_GUID_20@@",
+    "category": "GUID",
+    "line": 101
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_GUID_21@@",
+    "category": "GUID",
+    "line": 102
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_GUID_22@@",
+    "category": "GUID",
+    "line": 104
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_GUID_23@@",
+    "category": "GUID",
+    "line": 107
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_HEX_24@@",
+    "category": "HEX",
+    "line": 108
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_GUID_25@@",
+    "category": "GUID",
+    "line": 111
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_GUID_26@@",
+    "category": "GUID",
+    "line": 126
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_GUID_27@@",
+    "category": "GUID",
+    "line": 150
+  },
+  {
+    "path": "base/guest/project_update.py",
+    "token": "@@VH_SERVICE_ACCOUNT_28@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 156
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 26
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 28
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 29
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 30
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 31
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 32
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 33
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 34
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_HEX_9@@",
+    "category": "HEX",
+    "line": 35
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 36
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_HEX_11@@",
+    "category": "HEX",
+    "line": 37
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 38
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_HEX_13@@",
+    "category": "HEX",
+    "line": 46
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_GUID_14@@",
+    "category": "GUID",
+    "line": 97
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_GUID_15@@",
+    "category": "GUID",
+    "line": 98
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_GUID_16@@",
+    "category": "GUID",
+    "line": 99
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_GUID_17@@",
+    "category": "GUID",
+    "line": 101
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_GUID_18@@",
+    "category": "GUID",
+    "line": 104
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_HEX_19@@",
+    "category": "HEX",
+    "line": 105
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_GUID_20@@",
+    "category": "GUID",
+    "line": 108
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_GUID_21@@",
+    "category": "GUID",
+    "line": 123
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_GUID_22@@",
+    "category": "GUID",
+    "line": 130
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_GUID_23@@",
+    "category": "GUID",
+    "line": 156
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_SERVICE_ACCOUNT_24@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 162
+  },
+  {
+    "path": "base/guest/tools_storage.py",
+    "token": "@@VH_GUID_25@@",
+    "category": "GUID",
+    "line": 172
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 26
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 28
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 29
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 30
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 31
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 32
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 33
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 34
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_9@@",
+    "category": "HEX",
+    "line": 35
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 36
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_11@@",
+    "category": "HEX",
+    "line": 37
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 40
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_13@@",
+    "category": "HEX",
+    "line": 41
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_14@@",
+    "category": "HEX",
+    "line": 42
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_15@@",
+    "category": "HEX",
+    "line": 43
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_16@@",
+    "category": "HEX",
+    "line": 44
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_17@@",
+    "category": "HEX",
+    "line": 45
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_18@@",
+    "category": "HEX",
+    "line": 46
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_19@@",
+    "category": "HEX",
+    "line": 47
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_20@@",
+    "category": "HEX",
+    "line": 48
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_21@@",
+    "category": "HEX",
+    "line": 49
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_22@@",
+    "category": "HEX",
+    "line": 50
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_GUID_23@@",
+    "category": "GUID",
+    "line": 111
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_GUID_24@@",
+    "category": "GUID",
+    "line": 112
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_GUID_25@@",
+    "category": "GUID",
+    "line": 113
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_GUID_26@@",
+    "category": "GUID",
+    "line": 115
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_GUID_27@@",
+    "category": "GUID",
+    "line": 118
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_28@@",
+    "category": "HEX",
+    "line": 119
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_GUID_29@@",
+    "category": "GUID",
+    "line": 122
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_GUID_30@@",
+    "category": "GUID",
+    "line": 137
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_GUID_31@@",
+    "category": "GUID",
+    "line": 169
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_32@@",
+    "category": "HEX",
+    "line": 180
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_33@@",
+    "category": "HEX",
+    "line": 194
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_SERVICE_ACCOUNT_34@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 248
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_GUID_35@@",
+    "category": "GUID",
+    "line": 253
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_36@@",
+    "category": "HEX",
+    "line": 256
+  },
+  {
+    "path": "base/guest/tools_update.py",
+    "token": "@@VH_HEX_37@@",
+    "category": "HEX",
+    "line": 265
+  },
+  {
+    "path": "base/native/Er2Status.cs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 59
+  },
+  {
+    "path": "base/native/Er2Status.cs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 60
+  },
+  {
+    "path": "base/native/Er2Status.cs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 61
+  },
+  {
+    "path": "base/native/MaintStatus.cs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 59
+  },
+  {
+    "path": "base/native/MaintStatus.cs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 62
+  },
+  {
+    "path": "base/native/MaintStatus.cs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 63
+  },
+  {
+    "path": "base/src/access.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 11
+  },
+  {
+    "path": "base/src/c1-controller.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 8
+  },
+  {
+    "path": "base/src/c1-controller.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 9
+  },
+  {
+    "path": "base/src/c1-controller.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 22
+  },
+  {
+    "path": "base/src/c1-controller.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 22
+  },
+  {
+    "path": "base/src/d-transport.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 59
+  },
+  {
+    "path": "base/src/d-transport.mjs",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 147
+  },
+  {
+    "path": "base/src/dev-demand.mjs",
+    "token": "@@VH_SYSTEM_ROOT_1@@",
+    "category": "SYSTEM_ROOT",
+    "line": 11
+  },
+  {
+    "path": "base/src/dev-demand.mjs",
+    "token": "@@VH_SYSTEM_ROOT_2@@",
+    "category": "SYSTEM_ROOT",
+    "line": 111
+  },
+  {
+    "path": "base/src/dev-demand.mjs",
+    "token": "@@VH_HOSTNAME_3@@",
+    "category": "HOSTNAME",
+    "line": 111
+  },
+  {
+    "path": "base/src/dev-entry.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 16
+  },
+  {
+    "path": "base/src/dev-entry.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 20
+  },
+  {
+    "path": "base/src/dev-policy.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 7
+  },
+  {
+    "path": "base/src/dev-policy.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 8
+  },
+  {
+    "path": "base/src/dev-policy.mjs",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 9
+  },
+  {
+    "path": "base/src/dev-service.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 21
+  },
+  {
+    "path": "base/src/dev-service.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 22
+  },
+  {
+    "path": "base/src/dev-service.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 23
+  },
+  {
+    "path": "base/src/dev-service.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 90
+  },
+  {
+    "path": "base/src/dev-service.mjs",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 91
+  },
+  {
+    "path": "base/src/dev-service.mjs",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 121
+  },
+  {
+    "path": "base/src/dev-service.mjs",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 122
+  },
+  {
+    "path": "base/src/dev-service.mjs",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 128
+  },
+  {
+    "path": "base/src/e-profile.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 4
+  },
+  {
+    "path": "base/src/e-profile.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 5
+  },
+  {
+    "path": "base/src/e-profile.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 6
+  },
+  {
+    "path": "base/src/e-profile.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 7
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 13
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 14
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 23
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 41
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_GUID_5@@",
+    "category": "GUID",
+    "line": 93
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 94
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_GUID_7@@",
+    "category": "GUID",
+    "line": 94
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 95
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_GUID_9@@",
+    "category": "GUID",
+    "line": 96
+  },
+  {
+    "path": "base/src/e-service.mjs",
+    "token": "@@VH_GUID_10@@",
+    "category": "GUID",
+    "line": 101
+  },
+  {
+    "path": "base/src/e-transport.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 69
+  },
+  {
+    "path": "base/src/e-transport.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 70
+  },
+  {
+    "path": "base/src/e-transport.mjs",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 71
+  },
+  {
+    "path": "base/src/e-transport.mjs",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 72
+  },
+  {
+    "path": "base/src/er-lifecycle.mjs",
+    "token": "@@VH_SYSTEM_ROOT_1@@",
+    "category": "SYSTEM_ROOT",
+    "line": 13
+  },
+  {
+    "path": "base/src/maint-audit-review.mjs",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 7
+  },
+  {
+    "path": "base/src/node-entry.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 18
+  },
+  {
+    "path": "base/src/node-entry.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 23
+  },
+  {
+    "path": "base/src/node-entry.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 24
+  },
+  {
+    "path": "base/src/node-entry.mjs",
+    "token": "@@VH_HOST_ROOT_4@@",
+    "category": "HOST_ROOT",
+    "line": 33
+  },
+  {
+    "path": "base/src/project-client.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 14
+  },
+  {
+    "path": "base/src/service-config.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 1108
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 1109
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 1109
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 1110
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 1111
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 1117
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 1144
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_GUID_8@@",
+    "category": "GUID",
+    "line": 1145
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_GUID_9@@",
+    "category": "GUID",
+    "line": 1145
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_GUID_10@@",
+    "category": "GUID",
+    "line": 1146
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_GUID_11@@",
+    "category": "GUID",
+    "line": 1151
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 1155
+  },
+  {
+    "path": "base/src/task-store.mjs",
+    "token": "@@VH_HEX_13@@",
+    "category": "HEX",
+    "line": 1156
+  },
+  {
+    "path": "base/src/windows-authority.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 9
+  },
+  {
+    "path": "base/src/windows-authority.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 10
+  },
+  {
+    "path": "base/src/windows-authority.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 11
+  },
+  {
+    "path": "base/src/windows-demand.mjs",
+    "token": "@@VH_HOSTNAME_1@@",
+    "category": "HOSTNAME",
+    "line": 9
+  },
+  {
+    "path": "base/src/windows-demand.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 10
+  },
+  {
+    "path": "base/src/windows-demand.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 16
+  },
+  {
+    "path": "base/src/windows-demand.mjs",
+    "token": "@@VH_SYSTEM_ROOT_4@@",
+    "category": "SYSTEM_ROOT",
+    "line": 25
+  },
+  {
+    "path": "base/src/windows-service.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 8
+  },
+  {
+    "path": "base/src/windows-service.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 9
+  },
+  {
+    "path": "base/src/windows-service.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 10
+  },
+  {
+    "path": "base/src/windows-service.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 11
+  },
+  {
+    "path": "base/test/ar-adapter.ps1",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 12
+  },
+  {
+    "path": "base/test/ar-contract.mjs",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 18
+  },
+  {
+    "path": "base/test/ar-guest.py",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 18
+  },
+  {
+    "path": "base/test/authorization-consistency.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 9
+  },
+  {
+    "path": "base/test/c1-controller.test.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 16
+  },
+  {
+    "path": "base/test/c1-controller.test.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 16
+  },
+  {
+    "path": "base/test/current-only.mjs",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 36
+  },
+  {
+    "path": "base/test/dev-rights.ps1",
+    "token": "@@VH_SID_1@@",
+    "category": "SID",
+    "line": 6
+  },
+  {
+    "path": "base/test/dr_register_test.py",
+    "token": "@@VH_ADMIN_USER_1@@",
+    "category": "ADMIN_USER",
+    "line": 33
+  },
+  {
+    "path": "base/test/dr_register_test.py",
+    "token": "@@VH_PROFILE_2@@",
+    "category": "PROFILE",
+    "line": 33
+  },
+  {
+    "path": "base/test/dr_register_test.py",
+    "token": "@@VH_ADMIN_USER_3@@",
+    "category": "ADMIN_USER",
+    "line": 34
+  },
+  {
+    "path": "base/test/dr_register_test.py",
+    "token": "@@VH_SERVICE_ACCOUNT_4@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 41
+  },
+  {
+    "path": "base/test/dr-activate.ps1",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 102
+  },
+  {
+    "path": "base/test/dr-activate.ps1",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 103
+  },
+  {
+    "path": "base/test/dr-activate.ps1",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 108
+  },
+  {
+    "path": "base/test/dr-activate.ps1",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 110
+  },
+  {
+    "path": "base/test/dr-bind.ps1",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 89
+  },
+  {
+    "path": "base/test/dr-return.ps1",
+    "token": "@@VH_TRACE_1@@",
+    "category": "TRACE",
+    "line": 45
+  },
+  {
+    "path": "base/test/dr-return.ps1",
+    "token": "@@VH_TRACE_2@@",
+    "category": "TRACE",
+    "line": 45
+  },
+  {
+    "path": "base/test/dr-return.ps1",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 96
+  },
+  {
+    "path": "base/test/dr-return.ps1",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 106
+  },
+  {
+    "path": "base/test/dr-vault.ps1",
+    "token": "@@VH_LOCATION_1@@",
+    "category": "LOCATION",
+    "line": 7
+  },
+  {
+    "path": "base/test/dr-vault.ps1",
+    "token": "@@VH_HOSTNAME_2@@",
+    "category": "HOSTNAME",
+    "line": 7
+  },
+  {
+    "path": "base/test/dr-vault.ps1",
+    "token": "@@VH_SID_3@@",
+    "category": "SID",
+    "line": 59
+  },
+  {
+    "path": "base/test/linux-domain.test.mjs",
+    "token": "@@VH_TRACE_1@@",
+    "category": "TRACE",
+    "line": 57
+  },
+  {
+    "path": "base/test/linux-domain.test.mjs",
+    "token": "@@VH_TRACE_2@@",
+    "category": "TRACE",
+    "line": 112
+  },
+  {
+    "path": "base/test/linux-domain.test.mjs",
+    "token": "@@VH_TRACE_3@@",
+    "category": "TRACE",
+    "line": 161
+  },
+  {
+    "path": "base/test/linux-domain.test.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 179
+  },
+  {
+    "path": "base/test/linux-domain.test.mjs",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 186
+  },
+  {
+    "path": "base/test/linux-no-send-session.test.mjs",
+    "token": "@@VH_TRACE_1@@",
+    "category": "TRACE",
+    "line": 287
+  },
+  {
+    "path": "base/test/linux-no-send-session.test.mjs",
+    "token": "@@VH_TRACE_2@@",
+    "category": "TRACE",
+    "line": 298
+  },
+  {
+    "path": "base/test/linux-no-send-session.test.mjs",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 403
+  },
+  {
+    "path": "base/test/linux-pipe-lab.ps1",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 20
+  },
+  {
+    "path": "base/test/linux-pipe-lab.ps1",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 22
+  },
+  {
+    "path": "base/test/linux-run-deadline.test.mjs",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 25
+  },
+  {
+    "path": "base/test/permit_lifecycle_test.py",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 178
+  },
+  {
+    "path": "base/test/permit_lifecycle_test.py",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 181
+  },
+  {
+    "path": "base/test/permit-ordinary.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 9
+  },
+  {
+    "path": "base/test/permit-ordinary.mjs",
+    "token": "@@VH_LOCATION_2@@",
+    "category": "LOCATION",
+    "line": 32
+  },
+  {
+    "path": "base/test/permit-ordinary.mjs",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 37
+  },
+  {
+    "path": "base/test/prepare-bootstrap.ps1",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 22
+  },
+  {
+    "path": "base/test/prepare-bootstrap.ps1",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 23
+  },
+  {
+    "path": "base/test/project-transfer.mjs",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 231
+  },
+  {
+    "path": "base/test/reliability1.mjs",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 146
+  },
+  {
+    "path": "base/tools.json",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 3
+  },
+  {
+    "path": "base/tools.json",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 4
+  },
+  {
+    "path": "base/tools.json",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 5
+  },
+  {
+    "path": "image/A1C/Adapter/dev-adapter.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 3
+  },
+  {
+    "path": "image/A1C/Adapter/dev-adapter.ps1",
+    "token": "@@VH_NAMESPACE_2@@",
+    "category": "NAMESPACE",
+    "line": 3
+  },
+  {
+    "path": "image/A1C/Adapter/dev-adapter.ps1",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 6
+  },
+  {
+    "path": "image/A1C/Adapter/dev-adapter.ps1",
+    "token": "@@VH_NAMESPACE_4@@",
+    "category": "NAMESPACE",
+    "line": 6
+  },
+  {
+    "path": "image/A1C/Adapter/dev-adapter.ps1",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 7
+  },
+  {
+    "path": "image/A1C/Adapter/dev-adapter.ps1",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 237
+  },
+  {
+    "path": "image/A1C/Adapter/dev-adapter.ps1",
+    "token": "@@VH_HOST_DRIVE_9001@@",
+    "category": "HOST_DRIVE",
+    "line": 263
+  },
+  {
+    "path": "image/A1C/Adapter/dev-adapter.ps1",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 711
+  },
+  {
+    "path": "image/Adapter/dev-adapter.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 3
+  },
+  {
+    "path": "image/Adapter/dev-adapter.ps1",
+    "token": "@@VH_HOST_DRIVE_9001@@",
+    "category": "HOST_DRIVE",
+    "line": 66
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_HOSTNAME_1@@",
+    "category": "HOSTNAME",
+    "line": 4
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_LOCATION_2@@",
+    "category": "LOCATION",
+    "line": 5
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_LOCATION_3@@",
+    "category": "LOCATION",
+    "line": 6
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_NAMESPACE_4@@",
+    "category": "NAMESPACE",
+    "line": 6
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 8
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 9
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_GUID_7@@",
+    "category": "GUID",
+    "line": 10
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_HOST_ROOT_8@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_NAMESPACE_9@@",
+    "category": "NAMESPACE",
+    "line": 12
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_HOST_ROOT_10@@",
+    "category": "HOST_ROOT",
+    "line": 19
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_HOST_ROOT_11@@",
+    "category": "HOST_ROOT",
+    "line": 20
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_NAMESPACE_12@@",
+    "category": "NAMESPACE",
+    "line": 20
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_GUID_13@@",
+    "category": "GUID",
+    "line": 29
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_SID_14@@",
+    "category": "SID",
+    "line": 30
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_HOST_ROOT_15@@",
+    "category": "HOST_ROOT",
+    "line": 33
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_NAMESPACE_16@@",
+    "category": "NAMESPACE",
+    "line": 33
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_NAMESPACE_17@@",
+    "category": "NAMESPACE",
+    "line": 40
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_HOST_ROOT_18@@",
+    "category": "HOST_ROOT",
+    "line": 41
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_HEX_19@@",
+    "category": "HEX",
+    "line": 42
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_HEX_20@@",
+    "category": "HEX",
+    "line": 43
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_HEX_21@@",
+    "category": "HEX",
+    "line": 44
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_GUID_22@@",
+    "category": "GUID",
+    "line": 45
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_GUID_23@@",
+    "category": "GUID",
+    "line": 46
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_DRIVE_24@@",
+    "category": "DRIVE",
+    "line": 188
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_LOCATION_25@@",
+    "category": "LOCATION",
+    "line": 196
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_NAMESPACE_26@@",
+    "category": "NAMESPACE",
+    "line": 196
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_NAMESPACE_27@@",
+    "category": "NAMESPACE",
+    "line": 196
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_HOSTNAME_28@@",
+    "category": "HOSTNAME",
+    "line": 329
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_HOSTNAME_29@@",
+    "category": "HOSTNAME",
+    "line": 330
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_GUID_30@@",
+    "category": "GUID",
+    "line": 342
+  },
+  {
+    "path": "image/Adapter/dev-common.ps1",
+    "token": "@@VH_GUID_31@@",
+    "category": "GUID",
+    "line": 343
+  },
+  {
+    "path": "image/Controller/src/access.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 11
+  },
+  {
+    "path": "image/Controller/src/c1-controller.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 8
+  },
+  {
+    "path": "image/Controller/src/c1-controller.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 9
+  },
+  {
+    "path": "image/Controller/src/c1-controller.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 22
+  },
+  {
+    "path": "image/Controller/src/c1-controller.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 22
+  },
+  {
+    "path": "image/Controller/src/d-transport.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 59
+  },
+  {
+    "path": "image/Controller/src/d-transport.mjs",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 147
+  },
+  {
+    "path": "image/Controller/src/dev-demand.mjs",
+    "token": "@@VH_SYSTEM_ROOT_1@@",
+    "category": "SYSTEM_ROOT",
+    "line": 11
+  },
+  {
+    "path": "image/Controller/src/dev-demand.mjs",
+    "token": "@@VH_SYSTEM_ROOT_2@@",
+    "category": "SYSTEM_ROOT",
+    "line": 111
+  },
+  {
+    "path": "image/Controller/src/dev-demand.mjs",
+    "token": "@@VH_NAMESPACE_3@@",
+    "category": "NAMESPACE",
+    "line": 111
+  },
+  {
+    "path": "image/Controller/src/dev-policy.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 7
+  },
+  {
+    "path": "image/Controller/src/dev-policy.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 8
+  },
+  {
+    "path": "image/Controller/src/dev-policy.mjs",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 9
+  },
+  {
+    "path": "image/Controller/src/dev-service.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 21
+  },
+  {
+    "path": "image/Controller/src/dev-service.mjs",
+    "token": "@@VH_NAMESPACE_2@@",
+    "category": "NAMESPACE",
+    "line": 21
+  },
+  {
+    "path": "image/Controller/src/dev-service.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 22
+  },
+  {
+    "path": "image/Controller/src/dev-service.mjs",
+    "token": "@@VH_NAMESPACE_4@@",
+    "category": "NAMESPACE",
+    "line": 22
+  },
+  {
+    "path": "image/Controller/src/dev-service.mjs",
+    "token": "@@VH_HOST_ROOT_5@@",
+    "category": "HOST_ROOT",
+    "line": 23
+  },
+  {
+    "path": "image/Controller/src/dev-service.mjs",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 112
+  },
+  {
+    "path": "image/Controller/src/e-profile.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 4
+  },
+  {
+    "path": "image/Controller/src/e-profile.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 5
+  },
+  {
+    "path": "image/Controller/src/e-profile.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 6
+  },
+  {
+    "path": "image/Controller/src/e-profile.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 7
+  },
+  {
+    "path": "image/Controller/src/e-transport.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 69
+  },
+  {
+    "path": "image/Controller/src/e-transport.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 70
+  },
+  {
+    "path": "image/Controller/src/e-transport.mjs",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 71
+  },
+  {
+    "path": "image/Controller/src/e-transport.mjs",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 72
+  },
+  {
+    "path": "image/Controller/src/er-lifecycle.mjs",
+    "token": "@@VH_SYSTEM_ROOT_1@@",
+    "category": "SYSTEM_ROOT",
+    "line": 13
+  },
+  {
+    "path": "image/Controller/src/linux-fresh-runtime.mjs",
+    "token": "@@VH_HISTORIC_1@@",
+    "category": "HISTORIC",
+    "line": 19
+  },
+  {
+    "path": "image/Controller/src/linux-fresh-runtime.mjs",
+    "token": "@@VH_HISTORIC_2@@",
+    "category": "HISTORIC",
+    "line": 19
+  },
+  {
+    "path": "image/Controller/src/node-entry.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 17
+  },
+  {
+    "path": "image/Controller/src/node-entry.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 21
+  },
+  {
+    "path": "image/Controller/src/node-entry.mjs",
+    "token": "@@VH_NAMESPACE_3@@",
+    "category": "NAMESPACE",
+    "line": 21
+  },
+  {
+    "path": "image/Controller/src/project-client.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 14
+  },
+  {
+    "path": "image/Controller/src/service-config.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "image/Controller/src/service-config.mjs",
+    "token": "@@VH_NAMESPACE_2@@",
+    "category": "NAMESPACE",
+    "line": 12
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 1108
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 1109
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 1109
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 1110
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 1111
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 1117
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 1144
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_GUID_8@@",
+    "category": "GUID",
+    "line": 1145
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_GUID_9@@",
+    "category": "GUID",
+    "line": 1145
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_GUID_10@@",
+    "category": "GUID",
+    "line": 1146
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_GUID_11@@",
+    "category": "GUID",
+    "line": 1151
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 1155
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_HEX_13@@",
+    "category": "HEX",
+    "line": 1156
+  },
+  {
+    "path": "image/Controller/tools.json",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 3
+  },
+  {
+    "path": "image/Controller/tools.json",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 4
+  },
+  {
+    "path": "image/Controller/tools.json",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 5
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 7
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_NAMESPACE_2@@",
+    "category": "NAMESPACE",
+    "line": 7
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 8
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_NAMESPACE_4@@",
+    "category": "NAMESPACE",
+    "line": 8
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_HOST_ROOT_5@@",
+    "category": "HOST_ROOT",
+    "line": 9
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_HOST_ROOT_6@@",
+    "category": "HOST_ROOT",
+    "line": 10
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_GUID_7@@",
+    "category": "GUID",
+    "line": 11
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_GUID_8@@",
+    "category": "GUID",
+    "line": 11
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_GUID_9@@",
+    "category": "GUID",
+    "line": 12
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_GUID_10@@",
+    "category": "GUID",
+    "line": 12
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_GUID_11@@",
+    "category": "GUID",
+    "line": 13
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_GUID_12@@",
+    "category": "GUID",
+    "line": 13
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_GUID_13@@",
+    "category": "GUID",
+    "line": 27
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_GUID_14@@",
+    "category": "GUID",
+    "line": 28
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_HOSTNAME_15@@",
+    "category": "HOSTNAME",
+    "line": 47
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_NAMESPACE_16@@",
+    "category": "NAMESPACE",
+    "line": 47
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_HOSTNAME_17@@",
+    "category": "HOSTNAME",
+    "line": 72
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_LOCATION_18@@",
+    "category": "LOCATION",
+    "line": 73
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_NAMESPACE_19@@",
+    "category": "NAMESPACE",
+    "line": 73
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_LOCATION_20@@",
+    "category": "LOCATION",
+    "line": 74
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_NAMESPACE_21@@",
+    "category": "NAMESPACE",
+    "line": 74
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_NAMESPACE_22@@",
+    "category": "NAMESPACE",
+    "line": 74
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_HOSTNAME_23@@",
+    "category": "HOSTNAME",
+    "line": 78
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_NAMESPACE_24@@",
+    "category": "NAMESPACE",
+    "line": 78
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_HOST_ROOT_25@@",
+    "category": "HOST_ROOT",
+    "line": 83
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_HOST_ROOT_26@@",
+    "category": "HOST_ROOT",
+    "line": 83
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_NAMESPACE_27@@",
+    "category": "NAMESPACE",
+    "line": 83
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_SID_28@@",
+    "category": "SID",
+    "line": 84
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_HEX_29@@",
+    "category": "HEX",
+    "line": 87
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_HEX_30@@",
+    "category": "HEX",
+    "line": 88
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_HEX_31@@",
+    "category": "HEX",
+    "line": 106
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_HEX_32@@",
+    "category": "HEX",
+    "line": 108
+  },
+  {
+    "path": "maintenance/bind-workstation-runtime.mjs",
+    "token": "@@VH_HEX_33@@",
+    "category": "HEX",
+    "line": 110
+  },
+  {
+    "path": "maintenance/c1-workstation.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 8
+  },
+  {
+    "path": "maintenance/c1-workstation.mjs",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 9
+  },
+  {
+    "path": "maintenance/c1-workstation.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 22
+  },
+  {
+    "path": "maintenance/c1-workstation.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 22
+  },
+  {
+    "path": "maintenance/check-workstation-binding.mjs",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 8
+  },
+  {
+    "path": "maintenance/check-workstation-binding.mjs",
+    "token": "@@VH_WORKTREE_2@@",
+    "category": "WORKTREE",
+    "line": 9
+  },
+  {
+    "path": "maintenance/check-workstation-binding.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 10
+  },
+  {
+    "path": "maintenance/check-workstation-binding.mjs",
+    "token": "@@VH_HOSTNAME_4@@",
+    "category": "HOSTNAME",
+    "line": 11
+  },
+  {
+    "path": "maintenance/check-workstation-binding.mjs",
+    "token": "@@VH_PERIOD_5@@",
+    "category": "PERIOD",
+    "line": 11
+  },
+  {
+    "path": "maintenance/check-workstation-binding.mjs",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 25
+  },
+  {
+    "path": "maintenance/check-workstation-binding.mjs",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 28
+  },
+  {
+    "path": "maintenance/check-workstation-binding.mjs",
+    "token": "@@VH_SID_8@@",
+    "category": "SID",
+    "line": 41
+  },
+  {
+    "path": "maintenance/check-workstation-binding.mjs",
+    "token": "@@VH_LOCATION_9@@",
+    "category": "LOCATION",
+    "line": 42
+  },
+  {
+    "path": "maintenance/check-workstation-binding.mjs",
+    "token": "@@VH_NAMESPACE_10@@",
+    "category": "NAMESPACE",
+    "line": 42
+  },
+  {
+    "path": "maintenance/check-workstation-binding.mjs",
+    "token": "@@VH_NAMESPACE_11@@",
+    "category": "NAMESPACE",
+    "line": 42
+  },
+  {
+    "path": "maintenance/check-workstation-c1.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 6
+  },
+  {
+    "path": "maintenance/check-workstation-c1.mjs",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 8
+  },
+  {
+    "path": "maintenance/check-workstation-c1.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 17
+  },
+  {
+    "path": "maintenance/check-workstation-c1.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 17
+  },
+  {
+    "path": "maintenance/check-workstation-c1.mjs",
+    "token": "@@VH_GUID_5@@",
+    "category": "GUID",
+    "line": 18
+  },
+  {
+    "path": "maintenance/check-workstation-c1.mjs",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 18
+  },
+  {
+    "path": "maintenance/check-workstation-c1.mjs",
+    "token": "@@VH_GUID_7@@",
+    "category": "GUID",
+    "line": 23
+  },
+  {
+    "path": "maintenance/check-workstation-machine.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 6
+  },
+  {
+    "path": "maintenance/check-workstation-machine.mjs",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 9
+  },
+  {
+    "path": "maintenance/check-workstation-machine.mjs",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 12
+  },
+  {
+    "path": "maintenance/check-workstation-machine.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 13
+  },
+  {
+    "path": "maintenance/check-workstation-machine.mjs",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 14
+  },
+  {
+    "path": "maintenance/check-workstation-machine.mjs",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 17
+  },
+  {
+    "path": "maintenance/d-transport-workstation.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 59
+  },
+  {
+    "path": "maintenance/d-transport-workstation.mjs",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 147
+  },
+  {
+    "path": "maintenance/finish-registered-workstation.ps1",
+    "token": "@@VH_HISTORIC_1@@",
+    "category": "HISTORIC",
+    "line": 4
+  },
+  {
+    "path": "maintenance/finish-registered-workstation.ps1",
+    "token": "@@VH_HOSTNAME_2@@",
+    "category": "HOSTNAME",
+    "line": 8
+  },
+  {
+    "path": "maintenance/finish-registered-workstation.ps1",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 31
+  },
+  {
+    "path": "maintenance/finish-registered-workstation.ps1",
+    "token": "@@VH_HOSTNAME_4@@",
+    "category": "HOSTNAME",
+    "line": 38
+  },
+  {
+    "path": "maintenance/finish-registered-workstation.ps1",
+    "token": "@@VH_HOSTNAME_5@@",
+    "category": "HOSTNAME",
+    "line": 40
+  },
+  {
+    "path": "maintenance/finish-workstation-install.ps1",
+    "token": "@@VH_HISTORIC_1@@",
+    "category": "HISTORIC",
+    "line": 4
+  },
+  {
+    "path": "maintenance/finish-workstation-install.ps1",
+    "token": "@@VH_NAMESPACE_2@@",
+    "category": "NAMESPACE",
+    "line": 8
+  },
+  {
+    "path": "maintenance/finish-workstation-install.ps1",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 31
+  },
+  {
+    "path": "maintenance/finish-workstation-install.ps1",
+    "token": "@@VH_NAMESPACE_4@@",
+    "category": "NAMESPACE",
+    "line": 38
+  },
+  {
+    "path": "maintenance/finish-workstation-install.ps1",
+    "token": "@@VH_NAMESPACE_5@@",
+    "category": "NAMESPACE",
+    "line": 40
+  },
+  {
+    "path": "maintenance/install-workstation-guest.py",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 23
+  },
+  {
+    "path": "maintenance/install-workstation-guest.py",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 24
+  },
+  {
+    "path": "maintenance/install-workstation-guest.py",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 25
+  },
+  {
+    "path": "maintenance/install-workstation-guest.py",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 91
+  },
+  {
+    "path": "maintenance/install-workstation-guest.py",
+    "token": "@@VH_HISTORIC_5@@",
+    "category": "HISTORIC",
+    "line": 107
+  },
+  {
+    "path": "maintenance/install-workstation-guest.py",
+    "token": "@@VH_HISTORIC_6@@",
+    "category": "HISTORIC",
+    "line": 107
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_ARCHIVE_1@@",
+    "category": "ARCHIVE",
+    "line": 5
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 6
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_NAMESPACE_3@@",
+    "category": "NAMESPACE",
+    "line": 6
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_HOST_ROOT_4@@",
+    "category": "HOST_ROOT",
+    "line": 7
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_NAMESPACE_5@@",
+    "category": "NAMESPACE",
+    "line": 7
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 8
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_SID_7@@",
+    "category": "SID",
+    "line": 11
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_HOST_ROOT_8@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_HEX_9@@",
+    "category": "HEX",
+    "line": 13
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 17
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_HEX_11@@",
+    "category": "HEX",
+    "line": 24
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_HOST_ROOT_12@@",
+    "category": "HOST_ROOT",
+    "line": 52
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_HEX_13@@",
+    "category": "HEX",
+    "line": 52
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_HOST_ROOT_14@@",
+    "category": "HOST_ROOT",
+    "line": 53
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_HEX_15@@",
+    "category": "HEX",
+    "line": 53
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_HOST_ROOT_16@@",
+    "category": "HOST_ROOT",
+    "line": 54
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_HEX_17@@",
+    "category": "HEX",
+    "line": 54
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_HOST_ROOT_18@@",
+    "category": "HOST_ROOT",
+    "line": 55
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_GUID_19@@",
+    "category": "GUID",
+    "line": 55
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_HEX_20@@",
+    "category": "HEX",
+    "line": 55
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_HOST_ROOT_21@@",
+    "category": "HOST_ROOT",
+    "line": 56
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_PERIOD_22@@",
+    "category": "PERIOD",
+    "line": 56
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_HEX_23@@",
+    "category": "HEX",
+    "line": 56
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_HOST_ROOT_24@@",
+    "category": "HOST_ROOT",
+    "line": 73
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_GUID_25@@",
+    "category": "GUID",
+    "line": 74
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_GUID_26@@",
+    "category": "GUID",
+    "line": 74
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_HOSTNAME_27@@",
+    "category": "HOSTNAME",
+    "line": 78
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_HOSTNAME_28@@",
+    "category": "HOSTNAME",
+    "line": 78
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_PERIOD_29@@",
+    "category": "PERIOD",
+    "line": 78
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_HOSTNAME_30@@",
+    "category": "HOSTNAME",
+    "line": 91
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_HOST_ROOT_31@@",
+    "category": "HOST_ROOT",
+    "line": 119
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_HOST_ROOT_32@@",
+    "category": "HOST_ROOT",
+    "line": 119
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_PERIOD_33@@",
+    "category": "PERIOD",
+    "line": 119
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_HEX_34@@",
+    "category": "HEX",
+    "line": 152
+  },
+  {
+    "path": "maintenance/install-workstation-runtime-closed.ps1",
+    "token": "@@VH_HEX_35@@",
+    "category": "HEX",
+    "line": 155
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_PERIOD_1@@",
+    "category": "PERIOD",
+    "line": 5
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_ARCHIVE_2@@",
+    "category": "ARCHIVE",
+    "line": 6
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_NAMESPACE_3@@",
+    "category": "NAMESPACE",
+    "line": 7
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_LOCATION_4@@",
+    "category": "LOCATION",
+    "line": 8
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_HOST_ROOT_5@@",
+    "category": "HOST_ROOT",
+    "line": 9
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_NAMESPACE_6@@",
+    "category": "NAMESPACE",
+    "line": 9
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_HOST_ROOT_7@@",
+    "category": "HOST_ROOT",
+    "line": 10
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_SID_8@@",
+    "category": "SID",
+    "line": 12
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_HOST_ROOT_9@@",
+    "category": "HOST_ROOT",
+    "line": 14
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 15
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_ARCHIVE_11@@",
+    "category": "ARCHIVE",
+    "line": 45
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 48
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_HEX_13@@",
+    "category": "HEX",
+    "line": 49
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_14@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 55
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_SYSTEM_ROOT_15@@",
+    "category": "SYSTEM_ROOT",
+    "line": 65
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_GUID_16@@",
+    "category": "GUID",
+    "line": 83
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_HEX_17@@",
+    "category": "HEX",
+    "line": 87
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_GUID_18@@",
+    "category": "GUID",
+    "line": 90
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_GUID_19@@",
+    "category": "GUID",
+    "line": 91
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_NAMESPACE_20@@",
+    "category": "NAMESPACE",
+    "line": 92
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_HOST_ROOT_21@@",
+    "category": "HOST_ROOT",
+    "line": 96
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_HEX_22@@",
+    "category": "HEX",
+    "line": 97
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_HEX_23@@",
+    "category": "HEX",
+    "line": 103
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_GUID_24@@",
+    "category": "GUID",
+    "line": 123
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_GUID_25@@",
+    "category": "GUID",
+    "line": 124
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_NAMESPACE_26@@",
+    "category": "NAMESPACE",
+    "line": 129
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_HEX_27@@",
+    "category": "HEX",
+    "line": 134
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_HOST_ROOT_28@@",
+    "category": "HOST_ROOT",
+    "line": 136
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_NAMESPACE_29@@",
+    "category": "NAMESPACE",
+    "line": 136
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_NAMESPACE_30@@",
+    "category": "NAMESPACE",
+    "line": 157
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_SERVICE_ACCOUNT_31@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 158
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_NAMESPACE_32@@",
+    "category": "NAMESPACE",
+    "line": 172
+  },
+  {
+    "path": "maintenance/install-workstation.ps1",
+    "token": "@@VH_HEX_33@@",
+    "category": "HEX",
+    "line": 227
+  },
+  {
+    "path": "maintenance/open-workstation-enhanced.ps1",
+    "token": "@@VH_HOSTNAME_1@@",
+    "category": "HOSTNAME",
+    "line": 3
+  },
+  {
+    "path": "maintenance/open-workstation-enhanced.ps1",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 4
+  },
+  {
+    "path": "maintenance/open-workstation-enhanced.ps1",
+    "token": "@@VH_ARCHIVE_3@@",
+    "category": "ARCHIVE",
+    "line": 5
+  },
+  {
+    "path": "maintenance/open-workstation-enhanced.ps1",
+    "token": "@@VH_SID_4@@",
+    "category": "SID",
+    "line": 9
+  },
+  {
+    "path": "maintenance/prepare-workstation-open.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 6
+  },
+  {
+    "path": "maintenance/prepare-workstation-open.mjs",
+    "token": "@@VH_NAMESPACE_2@@",
+    "category": "NAMESPACE",
+    "line": 6
+  },
+  {
+    "path": "maintenance/prepare-workstation-open.mjs",
+    "token": "@@VH_PROGRAM_ROOT_3@@",
+    "category": "PROGRAM_ROOT",
+    "line": 7
+  },
+  {
+    "path": "maintenance/prepare-workstation-open.mjs",
+    "token": "@@VH_NAMESPACE_4@@",
+    "category": "NAMESPACE",
+    "line": 7
+  },
+  {
+    "path": "maintenance/prepare-workstation-open.mjs",
+    "token": "@@VH_PROGRAM_ROOT_5@@",
+    "category": "PROGRAM_ROOT",
+    "line": 8
+  },
+  {
+    "path": "maintenance/probe-workstation-closed-maintenance.ps1",
+    "token": "@@VH_ARCHIVE_1@@",
+    "category": "ARCHIVE",
+    "line": 6
+  },
+  {
+    "path": "maintenance/probe-workstation-closed-maintenance.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 7
+  },
+  {
+    "path": "maintenance/probe-workstation-closed-maintenance.ps1",
+    "token": "@@VH_NAMESPACE_3@@",
+    "category": "NAMESPACE",
+    "line": 7
+  },
+  {
+    "path": "maintenance/probe-workstation-closed-maintenance.ps1",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 10
+  },
+  {
+    "path": "maintenance/probe-workstation-closed-maintenance.ps1",
+    "token": "@@VH_SID_5@@",
+    "category": "SID",
+    "line": 12
+  },
+  {
+    "path": "maintenance/probe-workstation-closed-maintenance.ps1",
+    "token": "@@VH_HOST_ROOT_6@@",
+    "category": "HOST_ROOT",
+    "line": 14
+  },
+  {
+    "path": "maintenance/probe-workstation-closed-maintenance.ps1",
+    "token": "@@VH_NAMESPACE_7@@",
+    "category": "NAMESPACE",
+    "line": 14
+  },
+  {
+    "path": "maintenance/probe-workstation-closed-maintenance.ps1",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 16
+  },
+  {
+    "path": "maintenance/probe-workstation-closed-maintenance.ps1",
+    "token": "@@VH_HOST_ROOT_9@@",
+    "category": "HOST_ROOT",
+    "line": 19
+  },
+  {
+    "path": "maintenance/probe-workstation-closed-maintenance.ps1",
+    "token": "@@VH_PERIOD_10@@",
+    "category": "PERIOD",
+    "line": 19
+  },
+  {
+    "path": "maintenance/probe-workstation-closed-maintenance.ps1",
+    "token": "@@VH_NAMESPACE_11@@",
+    "category": "NAMESPACE",
+    "line": 19
+  },
+  {
+    "path": "maintenance/probe-workstation-closed-maintenance.ps1",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 21
+  },
+  {
+    "path": "maintenance/probe-workstation-closed-maintenance.ps1",
+    "token": "@@VH_HOSTNAME_13@@",
+    "category": "HOSTNAME",
+    "line": 56
+  },
+  {
+    "path": "maintenance/probe-workstation-closed-maintenance.ps1",
+    "token": "@@VH_ARCHIVE_14@@",
+    "category": "ARCHIVE",
+    "line": 63
+  },
+  {
+    "path": "maintenance/probe-workstation-closed-maintenance.ps1",
+    "token": "@@VH_HOST_ROOT_15@@",
+    "category": "HOST_ROOT",
+    "line": 64
+  },
+  {
+    "path": "maintenance/probe-workstation-closed-maintenance.ps1",
+    "token": "@@VH_NAMESPACE_16@@",
+    "category": "NAMESPACE",
+    "line": 64
+  },
+  {
+    "path": "maintenance/probe-workstation-closed-maintenance.ps1",
+    "token": "@@VH_HEX_17@@",
+    "category": "HEX",
+    "line": 65
+  },
+  {
+    "path": "maintenance/probe-workstation-closed-maintenance.ps1",
+    "token": "@@VH_GUID_18@@",
+    "category": "GUID",
+    "line": 75
+  },
+  {
+    "path": "maintenance/probe-workstation-closed-maintenance.ps1",
+    "token": "@@VH_GUID_19@@",
+    "category": "GUID",
+    "line": 75
+  },
+  {
+    "path": "maintenance/probe-workstation-closed-maintenance.ps1",
+    "token": "@@VH_HEX_20@@",
+    "category": "HEX",
+    "line": 111
+  },
+  {
+    "path": "maintenance/probe-workstation-closed-maintenance.ps1",
+    "token": "@@VH_HOST_ROOT_21@@",
+    "category": "HOST_ROOT",
+    "line": 130
+  },
+  {
+    "path": "maintenance/probe-workstation-live-closed.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 7
+  },
+  {
+    "path": "maintenance/probe-workstation-live-closed.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 8
+  },
+  {
+    "path": "maintenance/probe-workstation-live-closed.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 9
+  },
+  {
+    "path": "maintenance/probe-workstation-live-closed.mjs",
+    "token": "@@VH_PROGRAM_ROOT_4@@",
+    "category": "PROGRAM_ROOT",
+    "line": 11
+  },
+  {
+    "path": "maintenance/probe-workstation-live-closed.mjs",
+    "token": "@@VH_HISTORIC_5@@",
+    "category": "HISTORIC",
+    "line": 32
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_ARCHIVE_1@@",
+    "category": "ARCHIVE",
+    "line": 3
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_ARCHIVE_2@@",
+    "category": "ARCHIVE",
+    "line": 4
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 6
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 16
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_HOST_ROOT_5@@",
+    "category": "HOST_ROOT",
+    "line": 24
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_PERIOD_6@@",
+    "category": "PERIOD",
+    "line": 24
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_GUID_7@@",
+    "category": "GUID",
+    "line": 25
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_LOCATION_8@@",
+    "category": "LOCATION",
+    "line": 26
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_HOSTNAME_9@@",
+    "category": "HOSTNAME",
+    "line": 26
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_PERIOD_10@@",
+    "category": "PERIOD",
+    "line": 26
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_HOSTNAME_11@@",
+    "category": "HOSTNAME",
+    "line": 29
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_PERIOD_12@@",
+    "category": "PERIOD",
+    "line": 29
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_GUID_13@@",
+    "category": "GUID",
+    "line": 31
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_HOSTNAME_14@@",
+    "category": "HOSTNAME",
+    "line": 34
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_HOSTNAME_15@@",
+    "category": "HOSTNAME",
+    "line": 34
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_PERIOD_16@@",
+    "category": "PERIOD",
+    "line": 34
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_HOST_ROOT_17@@",
+    "category": "HOST_ROOT",
+    "line": 46
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_HEX_18@@",
+    "category": "HEX",
+    "line": 47
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_HISTORIC_19@@",
+    "category": "HISTORIC",
+    "line": 62
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_HISTORIC_20@@",
+    "category": "HISTORIC",
+    "line": 62
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_HISTORIC_21@@",
+    "category": "HISTORIC",
+    "line": 63
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_TRACE_22@@",
+    "category": "TRACE",
+    "line": 66
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_NAMESPACE_23@@",
+    "category": "NAMESPACE",
+    "line": 79
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_NAMESPACE_24@@",
+    "category": "NAMESPACE",
+    "line": 80
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_TRACE_25@@",
+    "category": "TRACE",
+    "line": 86
+  },
+  {
+    "path": "maintenance/protect-workstation-boundary.ps1",
+    "token": "@@VH_TRACE_26@@",
+    "category": "TRACE",
+    "line": 88
+  },
+  {
+    "path": "maintenance/provision-workstation-project-store.ps1",
+    "token": "@@VH_ARCHIVE_1@@",
+    "category": "ARCHIVE",
+    "line": 6
+  },
+  {
+    "path": "maintenance/provision-workstation-project-store.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 7
+  },
+  {
+    "path": "maintenance/provision-workstation-project-store.ps1",
+    "token": "@@VH_NAMESPACE_3@@",
+    "category": "NAMESPACE",
+    "line": 7
+  },
+  {
+    "path": "maintenance/provision-workstation-project-store.ps1",
+    "token": "@@VH_HOST_ROOT_4@@",
+    "category": "HOST_ROOT",
+    "line": 8
+  },
+  {
+    "path": "maintenance/provision-workstation-project-store.ps1",
+    "token": "@@VH_NAMESPACE_5@@",
+    "category": "NAMESPACE",
+    "line": 8
+  },
+  {
+    "path": "maintenance/provision-workstation-project-store.ps1",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 9
+  },
+  {
+    "path": "maintenance/provision-workstation-project-store.ps1",
+    "token": "@@VH_SID_7@@",
+    "category": "SID",
+    "line": 11
+  },
+  {
+    "path": "maintenance/provision-workstation-project-store.ps1",
+    "token": "@@VH_HISTORY_9001@@",
+    "category": "HISTORY",
+    "line": 21
+  },
+  {
+    "path": "maintenance/provision-workstation-project-store.ps1",
+    "token": "@@VH_HOSTNAME_8@@",
+    "category": "HOSTNAME",
+    "line": 36
+  },
+  {
+    "path": "maintenance/provision-workstation-project-store.ps1",
+    "token": "@@VH_HEX_9@@",
+    "category": "HEX",
+    "line": 38
+  },
+  {
+    "path": "maintenance/provision-workstation-project-store.ps1",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 39
+  },
+  {
+    "path": "maintenance/provision-workstation-project-store.ps1",
+    "token": "@@VH_HEX_11@@",
+    "category": "HEX",
+    "line": 40
+  },
+  {
+    "path": "maintenance/provision-workstation-project-store.ps1",
+    "token": "@@VH_HISTORIC_12@@",
+    "category": "HISTORIC",
+    "line": 73
+  },
+  {
+    "path": "maintenance/provision-workstation-project-store.ps1",
+    "token": "@@VH_GUID_13@@",
+    "category": "GUID",
+    "line": 73
+  },
+  {
+    "path": "maintenance/provision-workstation-project-store.ps1",
+    "token": "@@VH_HISTORIC_14@@",
+    "category": "HISTORIC",
+    "line": 73
+  },
+  {
+    "path": "maintenance/provision-workstation-project-store.ps1",
+    "token": "@@VH_SYSTEM_ROOT_15@@",
+    "category": "SYSTEM_ROOT",
+    "line": 84
+  },
+  {
+    "path": "maintenance/provision-workstation-project-store.ps1",
+    "token": "@@VH_HOST_ROOT_16@@",
+    "category": "HOST_ROOT",
+    "line": 92
+  },
+  {
+    "path": "maintenance/publish-workstation-open-closed.ps1",
+    "token": "@@VH_ARCHIVE_1@@",
+    "category": "ARCHIVE",
+    "line": 5
+  },
+  {
+    "path": "maintenance/publish-workstation-open-closed.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 6
+  },
+  {
+    "path": "maintenance/publish-workstation-open-closed.ps1",
+    "token": "@@VH_NAMESPACE_3@@",
+    "category": "NAMESPACE",
+    "line": 6
+  },
+  {
+    "path": "maintenance/publish-workstation-open-closed.ps1",
+    "token": "@@VH_HOST_ROOT_4@@",
+    "category": "HOST_ROOT",
+    "line": 7
+  },
+  {
+    "path": "maintenance/publish-workstation-open-closed.ps1",
+    "token": "@@VH_NAMESPACE_5@@",
+    "category": "NAMESPACE",
+    "line": 7
+  },
+  {
+    "path": "maintenance/publish-workstation-open-closed.ps1",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 8
+  },
+  {
+    "path": "maintenance/publish-workstation-open-closed.ps1",
+    "token": "@@VH_HOST_ROOT_7@@",
+    "category": "HOST_ROOT",
+    "line": 15
+  },
+  {
+    "path": "maintenance/publish-workstation-open-closed.ps1",
+    "token": "@@VH_NAMESPACE_8@@",
+    "category": "NAMESPACE",
+    "line": 15
+  },
+  {
+    "path": "maintenance/publish-workstation-open-closed.ps1",
+    "token": "@@VH_HEX_9@@",
+    "category": "HEX",
+    "line": 16
+  },
+  {
+    "path": "maintenance/publish-workstation-open-closed.ps1",
+    "token": "@@VH_HOST_ROOT_10@@",
+    "category": "HOST_ROOT",
+    "line": 20
+  },
+  {
+    "path": "maintenance/publish-workstation-open-closed.ps1",
+    "token": "@@VH_PERIOD_11@@",
+    "category": "PERIOD",
+    "line": 20
+  },
+  {
+    "path": "maintenance/publish-workstation-open-closed.ps1",
+    "token": "@@VH_NAMESPACE_12@@",
+    "category": "NAMESPACE",
+    "line": 20
+  },
+  {
+    "path": "maintenance/publish-workstation-open-closed.ps1",
+    "token": "@@VH_HEX_13@@",
+    "category": "HEX",
+    "line": 22
+  },
+  {
+    "path": "maintenance/publish-workstation-open-closed.ps1",
+    "token": "@@VH_TRACE_14@@",
+    "category": "TRACE",
+    "line": 32
+  },
+  {
+    "path": "maintenance/publish-workstation-open-closed.ps1",
+    "token": "@@VH_TRACE_15@@",
+    "category": "TRACE",
+    "line": 33
+  },
+  {
+    "path": "maintenance/publish-workstation-open-closed.ps1",
+    "token": "@@VH_SID_16@@",
+    "category": "SID",
+    "line": 40
+  },
+  {
+    "path": "maintenance/publish-workstation-open-closed.ps1",
+    "token": "@@VH_HISTORIC_17@@",
+    "category": "HISTORIC",
+    "line": 64
+  },
+  {
+    "path": "maintenance/publish-workstation-open-closed.ps1",
+    "token": "@@VH_GUID_18@@",
+    "category": "GUID",
+    "line": 70
+  },
+  {
+    "path": "maintenance/publish-workstation-open-closed.ps1",
+    "token": "@@VH_GUID_19@@",
+    "category": "GUID",
+    "line": 70
+  },
+  {
+    "path": "maintenance/publish-workstation-open-closed.ps1",
+    "token": "@@VH_HOST_ROOT_20@@",
+    "category": "HOST_ROOT",
+    "line": 75
+  },
+  {
+    "path": "maintenance/publish-workstation-open-closed.ps1",
+    "token": "@@VH_HOST_ROOT_21@@",
+    "category": "HOST_ROOT",
+    "line": 75
+  },
+  {
+    "path": "maintenance/publish-workstation-open-closed.ps1",
+    "token": "@@VH_PERIOD_22@@",
+    "category": "PERIOD",
+    "line": 75
+  },
+  {
+    "path": "maintenance/publish-workstation-open-closed.ps1",
+    "token": "@@VH_HEX_23@@",
+    "category": "HEX",
+    "line": 83
+  },
+  {
+    "path": "maintenance/publish-workstation-open-closed.ps1",
+    "token": "@@VH_HEX_24@@",
+    "category": "HEX",
+    "line": 92
+  },
+  {
+    "path": "maintenance/publish-workstation-registration.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 7
+  },
+  {
+    "path": "maintenance/publish-workstation-registration.mjs",
+    "token": "@@VH_NAMESPACE_2@@",
+    "category": "NAMESPACE",
+    "line": 7
+  },
+  {
+    "path": "maintenance/publish-workstation-registration.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 8
+  },
+  {
+    "path": "maintenance/publish-workstation-registration.mjs",
+    "token": "@@VH_NAMESPACE_4@@",
+    "category": "NAMESPACE",
+    "line": 8
+  },
+  {
+    "path": "maintenance/publish-workstation-registration.mjs",
+    "token": "@@VH_GUID_5@@",
+    "category": "GUID",
+    "line": 9
+  },
+  {
+    "path": "maintenance/publish-workstation-registration.mjs",
+    "token": "@@VH_HISTORIC_6@@",
+    "category": "HISTORIC",
+    "line": 35
+  },
+  {
+    "path": "maintenance/publish-workstation-registration.mjs",
+    "token": "@@VH_HISTORIC_7@@",
+    "category": "HISTORIC",
+    "line": 35
+  },
+  {
+    "path": "maintenance/read-workstation-adapter-inventory.ps1",
+    "token": "@@VH_ARCHIVE_1@@",
+    "category": "ARCHIVE",
+    "line": 5
+  },
+  {
+    "path": "maintenance/read-workstation-adapter-inventory.ps1",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 6
+  },
+  {
+    "path": "maintenance/read-workstation-adapter-inventory.ps1",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 7
+  },
+  {
+    "path": "maintenance/read-workstation-adapter-inventory.ps1",
+    "token": "@@VH_NAMESPACE_4@@",
+    "category": "NAMESPACE",
+    "line": 7
+  },
+  {
+    "path": "maintenance/read-workstation-adapter-inventory.ps1",
+    "token": "@@VH_HOST_ROOT_5@@",
+    "category": "HOST_ROOT",
+    "line": 8
+  },
+  {
+    "path": "maintenance/read-workstation-adapter-inventory.ps1",
+    "token": "@@VH_NAMESPACE_6@@",
+    "category": "NAMESPACE",
+    "line": 8
+  },
+  {
+    "path": "maintenance/read-workstation-adapter-inventory.ps1",
+    "token": "@@VH_SID_7@@",
+    "category": "SID",
+    "line": 10
+  },
+  {
+    "path": "maintenance/read-workstation-adapter-inventory.ps1",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 17
+  },
+  {
+    "path": "maintenance/read-workstation-adapter-inventory.ps1",
+    "token": "@@VH_LOCATION_9@@",
+    "category": "LOCATION",
+    "line": 26
+  },
+  {
+    "path": "maintenance/read-workstation-adapter-inventory.ps1",
+    "token": "@@VH_NAMESPACE_10@@",
+    "category": "NAMESPACE",
+    "line": 26
+  },
+  {
+    "path": "maintenance/read-workstation-adapter-inventory.ps1",
+    "token": "@@VH_HOST_ROOT_11@@",
+    "category": "HOST_ROOT",
+    "line": 55
+  },
+  {
+    "path": "maintenance/read-workstation-controller-start.ps1",
+    "token": "@@VH_ARCHIVE_1@@",
+    "category": "ARCHIVE",
+    "line": 5
+  },
+  {
+    "path": "maintenance/read-workstation-controller-start.ps1",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 6
+  },
+  {
+    "path": "maintenance/read-workstation-controller-start.ps1",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 7
+  },
+  {
+    "path": "maintenance/read-workstation-controller-start.ps1",
+    "token": "@@VH_NAMESPACE_4@@",
+    "category": "NAMESPACE",
+    "line": 7
+  },
+  {
+    "path": "maintenance/read-workstation-controller-start.ps1",
+    "token": "@@VH_SID_5@@",
+    "category": "SID",
+    "line": 9
+  },
+  {
+    "path": "maintenance/read-workstation-controller-start.ps1",
+    "token": "@@VH_HOST_ROOT_6@@",
+    "category": "HOST_ROOT",
+    "line": 14
+  },
+  {
+    "path": "maintenance/read-workstation-controller-start.ps1",
+    "token": "@@VH_NAMESPACE_7@@",
+    "category": "NAMESPACE",
+    "line": 14
+  },
+  {
+    "path": "maintenance/read-workstation-controller-start.ps1",
+    "token": "@@VH_HOST_ROOT_8@@",
+    "category": "HOST_ROOT",
+    "line": 36
+  },
+  {
+    "path": "maintenance/read-workstation-controller-start.ps1",
+    "token": "@@VH_NAMESPACE_9@@",
+    "category": "NAMESPACE",
+    "line": 53
+  },
+  {
+    "path": "maintenance/read-workstation-controller-start.ps1",
+    "token": "@@VH_HOST_ROOT_10@@",
+    "category": "HOST_ROOT",
+    "line": 57
+  },
+  {
+    "path": "maintenance/read-workstation-controller-start.ps1",
+    "token": "@@VH_NAMESPACE_11@@",
+    "category": "NAMESPACE",
+    "line": 57
+  },
+  {
+    "path": "maintenance/read-workstation-controller-start.ps1",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 59
+  },
+  {
+    "path": "maintenance/read-workstation-controller-start.ps1",
+    "token": "@@VH_HOST_ROOT_13@@",
+    "category": "HOST_ROOT",
+    "line": 70
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_ARCHIVE_1@@",
+    "category": "ARCHIVE",
+    "line": 4
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 5
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_NAMESPACE_3@@",
+    "category": "NAMESPACE",
+    "line": 5
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_HOST_ROOT_4@@",
+    "category": "HOST_ROOT",
+    "line": 6
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_NAMESPACE_5@@",
+    "category": "NAMESPACE",
+    "line": 6
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 7
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_NAMESPACE_7@@",
+    "category": "NAMESPACE",
+    "line": 9
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_HOST_ROOT_8@@",
+    "category": "HOST_ROOT",
+    "line": 10
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_HEX_9@@",
+    "category": "HEX",
+    "line": 11
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 15
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_SID_11@@",
+    "category": "SID",
+    "line": 27
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_HOST_ROOT_12@@",
+    "category": "HOST_ROOT",
+    "line": 56
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_HEX_13@@",
+    "category": "HEX",
+    "line": 60
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_HEX_14@@",
+    "category": "HEX",
+    "line": 61
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_HEX_15@@",
+    "category": "HEX",
+    "line": 63
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_HOSTNAME_16@@",
+    "category": "HOSTNAME",
+    "line": 70
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_HISTORIC_17@@",
+    "category": "HISTORIC",
+    "line": 74
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_HISTORIC_18@@",
+    "category": "HISTORIC",
+    "line": 76
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_GUID_19@@",
+    "category": "GUID",
+    "line": 77
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_CAPABILITY_9001@@",
+    "category": "CAPABILITY",
+    "line": 83
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_HISTORIC_20@@",
+    "category": "HISTORIC",
+    "line": 95
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_HISTORIC_21@@",
+    "category": "HISTORIC",
+    "line": 98
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_HISTORIC_22@@",
+    "category": "HISTORIC",
+    "line": 98
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_HOSTNAME_23@@",
+    "category": "HOSTNAME",
+    "line": 127
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_HOSTNAME_24@@",
+    "category": "HOSTNAME",
+    "line": 128
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_HOST_ROOT_25@@",
+    "category": "HOST_ROOT",
+    "line": 138
+  },
+  {
+    "path": "maintenance/register-workstation-runtime-closed.ps1",
+    "token": "@@VH_SYSTEM_ROOT_26@@",
+    "category": "SYSTEM_ROOT",
+    "line": 153
+  },
+  {
+    "path": "maintenance/render-workstation-c1-fix.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 6
+  },
+  {
+    "path": "maintenance/render-workstation-c1-fix.mjs",
+    "token": "@@VH_NAMESPACE_2@@",
+    "category": "NAMESPACE",
+    "line": 6
+  },
+  {
+    "path": "maintenance/render-workstation-c1-fix.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 7
+  },
+  {
+    "path": "maintenance/render-workstation-c1-fix.mjs",
+    "token": "@@VH_NAMESPACE_4@@",
+    "category": "NAMESPACE",
+    "line": 7
+  },
+  {
+    "path": "maintenance/render-workstation-c1-fix.mjs",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 9
+  },
+  {
+    "path": "maintenance/render-workstation-c1-fix.mjs",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 10
+  },
+  {
+    "path": "maintenance/render-workstation-c1-fix.mjs",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 11
+  },
+  {
+    "path": "maintenance/render-workstation-c1-fix.mjs",
+    "token": "@@VH_PROGRAM_ROOT_8@@",
+    "category": "PROGRAM_ROOT",
+    "line": 23
+  },
+  {
+    "path": "maintenance/render-workstation-c1-fix.mjs",
+    "token": "@@VH_NAMESPACE_9@@",
+    "category": "NAMESPACE",
+    "line": 23
+  },
+  {
+    "path": "maintenance/render-workstation-c1-fix.mjs",
+    "token": "@@VH_GUID_10@@",
+    "category": "GUID",
+    "line": 46
+  },
+  {
+    "path": "maintenance/render-workstation-machine-fix.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 5
+  },
+  {
+    "path": "maintenance/render-workstation-machine-fix.mjs",
+    "token": "@@VH_NAMESPACE_2@@",
+    "category": "NAMESPACE",
+    "line": 5
+  },
+  {
+    "path": "maintenance/render-workstation-machine-fix.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 6
+  },
+  {
+    "path": "maintenance/render-workstation-machine-fix.mjs",
+    "token": "@@VH_NAMESPACE_4@@",
+    "category": "NAMESPACE",
+    "line": 6
+  },
+  {
+    "path": "maintenance/render-workstation-machine-fix.mjs",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 8
+  },
+  {
+    "path": "maintenance/render-workstation-machine-fix.mjs",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 9
+  },
+  {
+    "path": "maintenance/render-workstation-machine-fix.mjs",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 10
+  },
+  {
+    "path": "maintenance/render-workstation-machine-fix.mjs",
+    "token": "@@VH_PROGRAM_ROOT_8@@",
+    "category": "PROGRAM_ROOT",
+    "line": 21
+  },
+  {
+    "path": "maintenance/render-workstation-machine-fix.mjs",
+    "token": "@@VH_NAMESPACE_9@@",
+    "category": "NAMESPACE",
+    "line": 21
+  },
+  {
+    "path": "maintenance/render-workstation-machine-fix.mjs",
+    "token": "@@VH_GUID_10@@",
+    "category": "GUID",
+    "line": 25
+  },
+  {
+    "path": "maintenance/render-workstation-machine-fix.mjs",
+    "token": "@@VH_HEX_11@@",
+    "category": "HEX",
+    "line": 26
+  },
+  {
+    "path": "maintenance/render-workstation-machine-fix.mjs",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 29
+  },
+  {
+    "path": "maintenance/resume-workstation-install.ps1",
+    "token": "@@VH_ARCHIVE_1@@",
+    "category": "ARCHIVE",
+    "line": 5
+  },
+  {
+    "path": "maintenance/resume-workstation-install.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 6
+  },
+  {
+    "path": "maintenance/resume-workstation-install.ps1",
+    "token": "@@VH_NAMESPACE_3@@",
+    "category": "NAMESPACE",
+    "line": 6
+  },
+  {
+    "path": "maintenance/resume-workstation-install.ps1",
+    "token": "@@VH_LOCATION_4@@",
+    "category": "LOCATION",
+    "line": 7
+  },
+  {
+    "path": "maintenance/resume-workstation-install.ps1",
+    "token": "@@VH_NAMESPACE_5@@",
+    "category": "NAMESPACE",
+    "line": 7
+  },
+  {
+    "path": "maintenance/resume-workstation-install.ps1",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 8
+  },
+  {
+    "path": "maintenance/resume-workstation-install.ps1",
+    "token": "@@VH_GUID_7@@",
+    "category": "GUID",
+    "line": 9
+  },
+  {
+    "path": "maintenance/resume-workstation-install.ps1",
+    "token": "@@VH_HOSTNAME_8@@",
+    "category": "HOSTNAME",
+    "line": 10
+  },
+  {
+    "path": "maintenance/resume-workstation-install.ps1",
+    "token": "@@VH_HOSTNAME_9@@",
+    "category": "HOSTNAME",
+    "line": 11
+  },
+  {
+    "path": "maintenance/resume-workstation-install.ps1",
+    "token": "@@VH_TRACE_10@@",
+    "category": "TRACE",
+    "line": 13
+  },
+  {
+    "path": "maintenance/resume-workstation-install.ps1",
+    "token": "@@VH_HOSTNAME_11@@",
+    "category": "HOSTNAME",
+    "line": 17
+  },
+  {
+    "path": "maintenance/resume-workstation-install.ps1",
+    "token": "@@VH_PERIOD_12@@",
+    "category": "PERIOD",
+    "line": 17
+  },
+  {
+    "path": "maintenance/resume-workstation-install.ps1",
+    "token": "@@VH_SID_13@@",
+    "category": "SID",
+    "line": 18
+  },
+  {
+    "path": "maintenance/resume-workstation-install.ps1",
+    "token": "@@VH_HOST_ROOT_14@@",
+    "category": "HOST_ROOT",
+    "line": 19
+  },
+  {
+    "path": "maintenance/resume-workstation-install.ps1",
+    "token": "@@VH_HEX_15@@",
+    "category": "HEX",
+    "line": 20
+  },
+  {
+    "path": "maintenance/resume-workstation-install.ps1",
+    "token": "@@VH_NAMESPACE_16@@",
+    "category": "NAMESPACE",
+    "line": 32
+  },
+  {
+    "path": "maintenance/resume-workstation-install.ps1",
+    "token": "@@VH_HEX_17@@",
+    "category": "HEX",
+    "line": 52
+  },
+  {
+    "path": "maintenance/resume-workstation-install.ps1",
+    "token": "@@VH_HOSTNAME_18@@",
+    "category": "HOSTNAME",
+    "line": 55
+  },
+  {
+    "path": "maintenance/resume-workstation-install.ps1",
+    "token": "@@VH_GUID_19@@",
+    "category": "GUID",
+    "line": 74
+  },
+  {
+    "path": "maintenance/resume-workstation-install.ps1",
+    "token": "@@VH_CAPABILITY_9001@@",
+    "category": "CAPABILITY",
+    "line": 99
+  },
+  {
+    "path": "maintenance/resume-workstation-install.ps1",
+    "token": "@@VH_HEX_20@@",
+    "category": "HEX",
+    "line": 146
+  },
+  {
+    "path": "maintenance/resume-workstation-install.ps1",
+    "token": "@@VH_HOSTNAME_21@@",
+    "category": "HOSTNAME",
+    "line": 158
+  },
+  {
+    "path": "maintenance/seal-registered-workstation.ps1",
+    "token": "@@VH_ARCHIVE_1@@",
+    "category": "ARCHIVE",
+    "line": 5
+  },
+  {
+    "path": "maintenance/seal-registered-workstation.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 6
+  },
+  {
+    "path": "maintenance/seal-registered-workstation.ps1",
+    "token": "@@VH_NAMESPACE_3@@",
+    "category": "NAMESPACE",
+    "line": 6
+  },
+  {
+    "path": "maintenance/seal-registered-workstation.ps1",
+    "token": "@@VH_LOCATION_4@@",
+    "category": "LOCATION",
+    "line": 7
+  },
+  {
+    "path": "maintenance/seal-registered-workstation.ps1",
+    "token": "@@VH_NAMESPACE_5@@",
+    "category": "NAMESPACE",
+    "line": 7
+  },
+  {
+    "path": "maintenance/seal-registered-workstation.ps1",
+    "token": "@@VH_SID_6@@",
+    "category": "SID",
+    "line": 17
+  },
+  {
+    "path": "maintenance/seal-registered-workstation.ps1",
+    "token": "@@VH_HOST_ROOT_7@@",
+    "category": "HOST_ROOT",
+    "line": 18
+  },
+  {
+    "path": "maintenance/seal-registered-workstation.ps1",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 19
+  },
+  {
+    "path": "maintenance/seal-registered-workstation.ps1",
+    "token": "@@VH_HOSTNAME_9@@",
+    "category": "HOSTNAME",
+    "line": 34
+  },
+  {
+    "path": "maintenance/seal-registered-workstation.ps1",
+    "token": "@@VH_HISTORIC_10@@",
+    "category": "HISTORIC",
+    "line": 71
+  },
+  {
+    "path": "maintenance/seal-registered-workstation.ps1",
+    "token": "@@VH_GUID_11@@",
+    "category": "GUID",
+    "line": 74
+  },
+  {
+    "path": "maintenance/seal-workstation-disks.ps1",
+    "token": "@@VH_ARCHIVE_1@@",
+    "category": "ARCHIVE",
+    "line": 5
+  },
+  {
+    "path": "maintenance/seal-workstation-disks.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 6
+  },
+  {
+    "path": "maintenance/seal-workstation-disks.ps1",
+    "token": "@@VH_NAMESPACE_3@@",
+    "category": "NAMESPACE",
+    "line": 6
+  },
+  {
+    "path": "maintenance/seal-workstation-disks.ps1",
+    "token": "@@VH_LOCATION_4@@",
+    "category": "LOCATION",
+    "line": 7
+  },
+  {
+    "path": "maintenance/seal-workstation-disks.ps1",
+    "token": "@@VH_NAMESPACE_5@@",
+    "category": "NAMESPACE",
+    "line": 7
+  },
+  {
+    "path": "maintenance/seal-workstation-disks.ps1",
+    "token": "@@VH_SID_6@@",
+    "category": "SID",
+    "line": 17
+  },
+  {
+    "path": "maintenance/seal-workstation-disks.ps1",
+    "token": "@@VH_HOST_ROOT_7@@",
+    "category": "HOST_ROOT",
+    "line": 18
+  },
+  {
+    "path": "maintenance/seal-workstation-disks.ps1",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 19
+  },
+  {
+    "path": "maintenance/seal-workstation-disks.ps1",
+    "token": "@@VH_NAMESPACE_9@@",
+    "category": "NAMESPACE",
+    "line": 34
+  },
+  {
+    "path": "maintenance/seal-workstation-disks.ps1",
+    "token": "@@VH_HISTORIC_10@@",
+    "category": "HISTORIC",
+    "line": 71
+  },
+  {
+    "path": "maintenance/seal-workstation-disks.ps1",
+    "token": "@@VH_GUID_11@@",
+    "category": "GUID",
+    "line": 74
+  },
+  {
+    "path": "maintenance/set-workstation-clipboard-profile.ps1",
+    "token": "@@VH_HOSTNAME_1@@",
+    "category": "HOSTNAME",
+    "line": 3
+  },
+  {
+    "path": "maintenance/set-workstation-clipboard-profile.ps1",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 4
+  },
+  {
+    "path": "maintenance/set-workstation-clipboard-profile.ps1",
+    "token": "@@VH_ARCHIVE_3@@",
+    "category": "ARCHIVE",
+    "line": 7
+  },
+  {
+    "path": "maintenance/stage-workstation-runtime.ps1",
+    "token": "@@VH_ARCHIVE_1@@",
+    "category": "ARCHIVE",
+    "line": 4
+  },
+  {
+    "path": "maintenance/stage-workstation-runtime.ps1",
+    "token": "@@VH_ARCHIVE_2@@",
+    "category": "ARCHIVE",
+    "line": 5
+  },
+  {
+    "path": "maintenance/stage-workstation-runtime.ps1",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 6
+  },
+  {
+    "path": "maintenance/stage-workstation-runtime.ps1",
+    "token": "@@VH_NAMESPACE_4@@",
+    "category": "NAMESPACE",
+    "line": 6
+  },
+  {
+    "path": "maintenance/stage-workstation-runtime.ps1",
+    "token": "@@VH_HOST_ROOT_5@@",
+    "category": "HOST_ROOT",
+    "line": 7
+  },
+  {
+    "path": "maintenance/stage-workstation-runtime.ps1",
+    "token": "@@VH_NAMESPACE_6@@",
+    "category": "NAMESPACE",
+    "line": 7
+  },
+  {
+    "path": "maintenance/stage-workstation-runtime.ps1",
+    "token": "@@VH_HOST_ROOT_7@@",
+    "category": "HOST_ROOT",
+    "line": 8
+  },
+  {
+    "path": "maintenance/stage-workstation-runtime.ps1",
+    "token": "@@VH_GUID_8@@",
+    "category": "GUID",
+    "line": 9
+  },
+  {
+    "path": "maintenance/stage-workstation-runtime.ps1",
+    "token": "@@VH_SID_9@@",
+    "category": "SID",
+    "line": 11
+  },
+  {
+    "path": "maintenance/stage-workstation-runtime.ps1",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 13
+  },
+  {
+    "path": "maintenance/stage-workstation-runtime.ps1",
+    "token": "@@VH_HOSTNAME_11@@",
+    "category": "HOSTNAME",
+    "line": 41
+  },
+  {
+    "path": "maintenance/stage-workstation-runtime.ps1",
+    "token": "@@VH_HOSTNAME_12@@",
+    "category": "HOSTNAME",
+    "line": 43
+  },
+  {
+    "path": "maintenance/stage-workstation-runtime.ps1",
+    "token": "@@VH_HEX_13@@",
+    "category": "HEX",
+    "line": 55
+  },
+  {
+    "path": "maintenance/stage-workstation-runtime.ps1",
+    "token": "@@VH_HEX_14@@",
+    "category": "HEX",
+    "line": 71
+  },
+  {
+    "path": "maintenance/stage-workstation-runtime.ps1",
+    "token": "@@VH_HEX_15@@",
+    "category": "HEX",
+    "line": 72
+  },
+  {
+    "path": "maintenance/stage-workstation-runtime.ps1",
+    "token": "@@VH_ARCHIVE_16@@",
+    "category": "ARCHIVE",
+    "line": 73
+  },
+  {
+    "path": "maintenance/stage-workstation-runtime.ps1",
+    "token": "@@VH_HEX_17@@",
+    "category": "HEX",
+    "line": 74
+  },
+  {
+    "path": "maintenance/workstation-host-init.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 9
+  },
+  {
+    "path": "maintenance/workstation-host-init.mjs",
+    "token": "@@VH_NAMESPACE_2@@",
+    "category": "NAMESPACE",
+    "line": 9
+  },
+  {
+    "path": "maintenance/workstation-host-init.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 10
+  },
+  {
+    "path": "maintenance/workstation-host-init.mjs",
+    "token": "@@VH_NAMESPACE_4@@",
+    "category": "NAMESPACE",
+    "line": 10
+  },
+  {
+    "path": "maintenance/workstation-host-init.mjs",
+    "token": "@@VH_PERIOD_5@@",
+    "category": "PERIOD",
+    "line": 11
+  },
+  {
+    "path": "maintenance/workstation-host-init.mjs",
+    "token": "@@VH_GUID_6@@",
+    "category": "GUID",
+    "line": 12
+  },
+  {
+    "path": "maintenance/workstation-host-init.mjs",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 13
+  },
+  {
+    "path": "maintenance/workstation-host-init.mjs",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 14
+  },
+  {
+    "path": "maintenance/workstation-host-init.mjs",
+    "token": "@@VH_GUID_9@@",
+    "category": "GUID",
+    "line": 15
+  },
+  {
+    "path": "maintenance/workstation-host-init.mjs",
+    "token": "@@VH_GUID_10@@",
+    "category": "GUID",
+    "line": 16
+  },
+  {
+    "path": "maintenance/workstation-host-init.mjs",
+    "token": "@@VH_GUID_11@@",
+    "category": "GUID",
+    "line": 17
+  },
+  {
+    "path": "maintenance/workstation-host-init.mjs",
+    "token": "@@VH_GUID_12@@",
+    "category": "GUID",
+    "line": 18
+  },
+  {
+    "path": "maintenance/workstation-host-init.mjs",
+    "token": "@@VH_GUID_13@@",
+    "category": "GUID",
+    "line": 19
+  },
+  {
+    "path": "maintenance/workstation-host-init.mjs",
+    "token": "@@VH_GUID_14@@",
+    "category": "GUID",
+    "line": 20
+  },
+  {
+    "path": "maintenance/workstation-host-init.mjs",
+    "token": "@@VH_GUID_15@@",
+    "category": "GUID",
+    "line": 21
+  },
+  {
+    "path": "maintenance/workstation-host-init.mjs",
+    "token": "@@VH_HISTORIC_16@@",
+    "category": "HISTORIC",
+    "line": 40
+  },
+  {
+    "path": "maintenance/workstation-host-init.mjs",
+    "token": "@@VH_HISTORIC_17@@",
+    "category": "HISTORIC",
+    "line": 44
+  },
+  {
+    "path": "maintenance/workstation-host-init.mjs",
+    "token": "@@VH_GUID_18@@",
+    "category": "GUID",
+    "line": 63
+  },
+  {
+    "path": "maintenance/workstation-host-init.mjs",
+    "token": "@@VH_HISTORIC_19@@",
+    "category": "HISTORIC",
+    "line": 64
+  },
+  {
+    "path": "maintenance/workstation-host-init.mjs",
+    "token": "@@VH_HISTORIC_20@@",
+    "category": "HISTORIC",
+    "line": 64
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_ARCHIVE_1@@",
+    "category": "ARCHIVE",
+    "line": 3
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 4
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 4
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_HOST_ROOT_4@@",
+    "category": "HOST_ROOT",
+    "line": 5
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_PERIOD_5@@",
+    "category": "PERIOD",
+    "line": 5
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_HOST_ROOT_6@@",
+    "category": "HOST_ROOT",
+    "line": 6
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_NAMESPACE_7@@",
+    "category": "NAMESPACE",
+    "line": 8
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_HOST_ROOT_8@@",
+    "category": "HOST_ROOT",
+    "line": 9
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_NAMESPACE_9@@",
+    "category": "NAMESPACE",
+    "line": 9
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_HOST_ROOT_10@@",
+    "category": "HOST_ROOT",
+    "line": 10
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_NAMESPACE_11@@",
+    "category": "NAMESPACE",
+    "line": 10
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 13
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_HEX_13@@",
+    "category": "HEX",
+    "line": 14
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_PERIOD_14@@",
+    "category": "PERIOD",
+    "line": 17
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_HEX_15@@",
+    "category": "HEX",
+    "line": 45
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_HEX_16@@",
+    "category": "HEX",
+    "line": 54
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_HISTORIC_17@@",
+    "category": "HISTORIC",
+    "line": 62
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_HISTORIC_18@@",
+    "category": "HISTORIC",
+    "line": 63
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_HEX_19@@",
+    "category": "HEX",
+    "line": 86
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_HEX_20@@",
+    "category": "HEX",
+    "line": 103
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_GUID_21@@",
+    "category": "GUID",
+    "line": 108
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_GUID_22@@",
+    "category": "GUID",
+    "line": 109
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_HEX_23@@",
+    "category": "HEX",
+    "line": 111
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_HOST_ROOT_24@@",
+    "category": "HOST_ROOT",
+    "line": 116
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_HEX_25@@",
+    "category": "HEX",
+    "line": 134
+  },
+  {
+    "path": "maintenance/workstation-identity.ps1",
+    "token": "@@VH_HISTORIC_26@@",
+    "category": "HISTORIC",
+    "line": 137
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_ARCHIVE_1@@",
+    "category": "ARCHIVE",
+    "line": 5
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_HOST_ROOT_2@@",
+    "category": "HOST_ROOT",
+    "line": 6
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_HISTORY_9001@@",
+    "category": "HISTORY",
+    "line": 6
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 7
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_NAMESPACE_4@@",
+    "category": "NAMESPACE",
+    "line": 7
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_HOST_ROOT_5@@",
+    "category": "HOST_ROOT",
+    "line": 8
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_NAMESPACE_6@@",
+    "category": "NAMESPACE",
+    "line": 8
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 12
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 13
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_PROGRAM_ROOT_9@@",
+    "category": "PROGRAM_ROOT",
+    "line": 45
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_HEX_10@@",
+    "category": "HEX",
+    "line": 63
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_HEX_11@@",
+    "category": "HEX",
+    "line": 63
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 64
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_HEX_13@@",
+    "category": "HEX",
+    "line": 64
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_HEX_14@@",
+    "category": "HEX",
+    "line": 65
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_HEX_15@@",
+    "category": "HEX",
+    "line": 65
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_HEX_16@@",
+    "category": "HEX",
+    "line": 66
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_HEX_17@@",
+    "category": "HEX",
+    "line": 66
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_HEX_18@@",
+    "category": "HEX",
+    "line": 67
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_HEX_19@@",
+    "category": "HEX",
+    "line": 67
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_HEX_20@@",
+    "category": "HEX",
+    "line": 68
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_HEX_21@@",
+    "category": "HEX",
+    "line": 68
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_HEX_22@@",
+    "category": "HEX",
+    "line": 88
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_NAMESPACE_23@@",
+    "category": "NAMESPACE",
+    "line": 96
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_PERIOD_24@@",
+    "category": "PERIOD",
+    "line": 96
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_GUID_25@@",
+    "category": "GUID",
+    "line": 113
+  },
+  {
+    "path": "maintenance/stage-binding.ps1",
+    "token": "@@VH_HEX_26@@",
+    "category": "HEX",
+    "line": 113
+  },
+  {
+    "path": "maintenance/merge.ps1",
+    "token": "@@VH_WORKTREE_1@@",
+    "category": "WORKTREE",
+    "line": 6
+  },
+  {
+    "path": "maintenance/merge.ps1",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 7
+  },
+  {
+    "path": "maintenance/merge.ps1",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 7
+  },
+  {
+    "path": "maintenance/render.ps1",
+    "token": "@@VH_PERIOD_1@@",
+    "category": "PERIOD",
+    "line": 4
+  },
+  {
+    "path": "maintenance/render.ps1",
+    "token": "@@VH_WORKTREE_2@@",
+    "category": "WORKTREE",
+    "line": 5
+  },
+  {
+    "path": "maintenance/render.ps1",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 56
+  },
+  {
+    "path": "maintenance/render.ps1",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 57
+  },
+  {
+    "path": "maintenance/render.ps1",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 59
+  },
+  {
+    "path": "maintenance/render.ps1",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 62
+  },
+  {
+    "path": "maintenance/render.ps1",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 63
+  },
+  {
+    "path": "maintenance/render.ps1",
+    "token": "@@VH_HEX_8@@",
+    "category": "HEX",
+    "line": 71
+  },
+  {
+    "path": "maintenance/vh.py",
+    "token": "@@VH_HISTORY_9001@@",
+    "category": "HISTORY",
+    "line": 7
+  },
+  {
+    "path": "maintenance/vh.py",
+    "token": "@@VH_HISTORY_9002@@",
+    "category": "HISTORY",
+    "line": 7
+  },
+  {
+    "path": "maintenance/vh.py",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 8
+  },
+  {
+    "path": "maintenance/vh.py",
+    "token": "@@VH_HEX_2@@",
+    "category": "HEX",
+    "line": 9
+  },
+  {
+    "path": "maintenance/vh.py",
+    "token": "@@VH_HEX_3@@",
+    "category": "HEX",
+    "line": 10
+  },
+  {
+    "path": "maintenance/vh.py",
+    "token": "@@VH_HEX_4@@",
+    "category": "HEX",
+    "line": 11
+  },
+  {
+    "path": "maintenance/vh.py",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 12
+  },
+  {
+    "path": "maintenance/vh.py",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 13
+  },
+  {
+    "path": "maintenance/vh.py",
+    "token": "@@VH_SERVICE_ACCOUNT_7@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 57
+  },
+  {
+    "path": "maintenance/vh.py",
+    "token": "@@VH_GUID_8@@",
+    "category": "GUID",
+    "line": 62
+  },
+  {
+    "path": "maintenance/vh.py",
+    "token": "@@VH_GUID_9@@",
+    "category": "GUID",
+    "line": 63
+  },
+  {
+    "path": "maintenance/vh.py",
+    "token": "@@VH_HISTORY_9003@@",
+    "category": "HISTORY",
+    "line": 77
+  },
+  {
+    "path": "guest-observed/d_supervisor.py",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 222
+  },
+  {
+    "path": "kit-original/d_supervisor.py",
+    "token": "@@VH_HEX_1@@",
+    "category": "HEX",
+    "line": 214
+  },
+  {
+    "path": "guest-derived/maint_status.py",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 20
+  },
+  {
+    "path": "guest-derived/maint_status.py",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 20
+  },
+  {
+    "path": "guest-derived/maint_status.py",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 21
+  },
+  {
+    "path": "guest-derived/maint_status.py",
+    "token": "@@VH_SERVICE_ACCOUNT_4@@",
+    "category": "SERVICE_ACCOUNT",
+    "line": 56
+  },
+  {
+    "path": "guest-derived/maint_status.py",
+    "token": "@@VH_PROFILE_5@@",
+    "category": "PROFILE",
+    "line": 58
+  }
+]

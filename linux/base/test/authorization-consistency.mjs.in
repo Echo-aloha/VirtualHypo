@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { reviewDecisions } from '../src/maint-audit-review.mjs';
+
+const read = file => readFileSync(new URL('../guest/' + file, import.meta.url), 'utf8');
+const schema = read('maint-audit.sql');
+const sample = '@@VH_GUID_1@@';
+function fixture(t) {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  db.exec(schema);
+  return db;
+}
+function review(db, prev) {
+  db.exec('PRAGMA query_only=ON');
+  try { return reviewDecisions(db, prev); }
+  finally { db.exec('PRAGMA query_only=OFF'); }
+}
+
+test('review requires a read-only connection and leaves no transaction', t => {
+  const db = fixture(t);
+  assert.throws(() => reviewDecisions(db), /READ_ONLY_REQUIRED/);
+  const a = review(db);
+  assert.equal(a.rows, 0);
+  assert.equal(db.isTransaction, false);
+  assert.deepEqual(review(db), a);
+});
+test('preserve historical prefix and count decisions without disclosing identifiers', t => {
+  const db = fixture(t);
+  const put = db.prepare('INSERT INTO decisions VALUES(?,?,?,?,?,?)');
+  put.run(10,sample,sample,sample,'maintenanceStatus','ALLOW');
+  const a = review(db);
+  put.run(11,sample,null,null,null,'FORMAT');
+  const b = review(db, a);
+  assert.equal(b.scope, 'DECISIONS_ONLY');
+  assert.equal(b.counts.ALLOW, 1);
+  assert.deepEqual({...b.delta},{FORMAT:1});
+  assert.equal(JSON.stringify(b).includes(sample), false);
+  db.exec('DELETE FROM decisions WHERE rowid=2');
+  assert.throws(() => review(db,b), /PREFIX_TRUNCATED/);
+  db.exec('UPDATE decisions SET at_ms=12');
+  assert.throws(() => review(db,a), /PREFIX_CHANGED/);
+  assert.equal(db.isTransaction, false);
+});
+test('noncanonical schema and incomplete decision are not evidence', t => {
+  const db = fixture(t);
+  db.prepare('INSERT INTO decisions VALUES(?,?,?,?,?,?)').run(10,sample,null,null,null,'ALLOW');
+  assert.throws(() => review(db), /AUDIT_ROW/);
+  db.exec('DROP INDEX grant_once');
+  assert.throws(() => review(db), /AUDIT_SCHEMA/);
+});
+test('maintenance evidence vocabulary agrees with frozen policy source', () => {
+  const policy = read('maint_permit.py');
+  const audit = readFileSync(new URL('../src/maint-audit-review.mjs',import.meta.url),'utf8');
+  for (const [,code] of policy.matchAll(/return '([A-Z]+)'/g)) assert.ok(audit.includes("'" + code + "'"));
+  assert.ok(policy.includes("ACTIONS = ('maintenanceStatus', 'verifyInstallation')"));
+  assert.ok(read('maint_status.py').includes('maint_permit.authorize(q, PIN, boot, wire.decode)'));
+});
+test('reviewed intent integration keeps prior admission and launch ordering', () => {
+  const next = read('d_supervisor.py');
+  assert.ok(next.includes('self.policy_digest = startup_policy()'));
+  assert.ok(next.includes('before_insert=check_time'));
+  let at = next.indexOf("anchor = CONF/'dev-permit.json'");
+  assert.ok(at > 0);
+  for (const part of ['snapshot(p[', 'wire.network()', 'with authorize_intent(',
+    "s.add(a,'intent',checked,", "self.stage = 'LAUNCH'",'threading.Thread(target=self.work']) {
+    const i = next.indexOf(part,at);
+    assert.ok(i>at,part);
+    at=i;
+  }
+  assert.equal(next.split("s.add(a,'intent',").length,2);
+});

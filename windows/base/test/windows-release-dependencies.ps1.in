@@ -1,0 +1,51 @@
+#requires -Version 7.0
+# Exercise only the existing release checks, without starting services or reading credentials.
+param([Parameter(Mandatory)][string]$ReleaseRoot)
+$ErrorActionPreference='Stop'
+$app=(Resolve-Path -LiteralPath $ReleaseRoot).Path
+$deploy=Join-Path $PSScriptRoot '..\deploy'
+$release=Join-Path $app 'deploy\windows-release.json'
+$source=Get-Content -LiteralPath $release -Raw|ConvertFrom-Json
+$vmId=[guid]'@@VH_GUID_1@@'
+if(!$source.AutomaticHostPower -or !$source.PersistentRuntime -or $source.Dispatchable -ne $false){throw 'Unexpected scope'}
+
+function Read-Guard($file,$start,$end) {
+    $path=Join-Path $deploy $file
+    if((Get-FileHash -LiteralPath $path).Hash -cne (Get-FileHash -LiteralPath (Join-Path "$app\deploy" $file)).Hash){throw 'Source drift'}
+    $text=[IO.File]::ReadAllText($path).Replace([string][char]13,'')
+    $a=$text.IndexOf($start,[StringComparison]::Ordinal)
+    $b=$text.IndexOf($end,[StringComparison]::Ordinal)
+    if($a -lt 0 -or $b -le $a){throw 'Verification boundary missing'}
+    [scriptblock]::Create($text.Substring($a,$b-$a))
+}
+$install=Read-Guard 'windows-open-session.ps1' '$required =' 'if($frozen.WindowsFileStream -eq 1){'
+$client=Read-Guard 'windows-harness.ps1' 'if($manifest.Source' ('}'+[char]10+'$key=Get-WindowsHarnessCredential')
+$er='src\er-lifecycle.mjs'
+$results=@()
+foreach($role in 'install','CLI','MCP'){
+    $Mode=$role
+    $entry=if($role -ceq 'CLI'){'cli.mjs'}else{'mcp.mjs'}
+    foreach($case in 'complete','missing','duplicate','wrong digest'){
+        $rows=@($source.Files|Where-Object RelativePath -CNE $er)
+        $row=@($source.Files|Where-Object RelativePath -CEQ $er)
+        if($row.Count -ne 1){throw 'Missing or duplicate release binding'}
+        if($case -ne 'missing'){
+            $rows+=$row
+            if($case -eq 'duplicate'){$rows+=$row}
+            if($case -eq 'wrong digest'){$rows[-1]=[pscustomobject]@{RelativePath=$er;Sha256='0'*64}}
+        }
+        $manifest=$source.PSObject.Copy()
+        $manifest.Files=$rows
+        $frozen=$manifest
+        $errorCode=$null
+        try{if($role -eq 'install'){& $install}else{& $client}}
+        catch{$errorCode=$_.Exception.Message}
+        $expected=if($case -eq 'complete'){$null}
+            elseif($role -ne 'install'){'WINDOWS_HARNESS_RELEASE'}
+            elseif($case -eq 'wrong digest'){"Windows release digest mismatch: $er"}
+            else{'Incomplete or unexpected Windows release.'}
+        if($errorCode -cne $expected){throw "Unexpected $role / $case result [$errorCode]"}
+        $results+=[pscustomobject]@{role=$role;case=$case;rejected=[bool]$errorCode}
+    }
+}
+$results|ConvertTo-Json

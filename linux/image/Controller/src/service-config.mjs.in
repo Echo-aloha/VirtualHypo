@@ -1,0 +1,31 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+export const roles = ['linux', 'windows'];
+export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export function checkRole(role) {
+  if (!roles.includes(role)) throw new Error('INVALID_PLATFORM');
+}
+export function scopeFromEnv() {
+  const installed = process.platform==='win32' &&
+    import.meta.dirname==='@@VH_HOST_ROOT_1@@\\@@VH_NAMESPACE_2@@\\Controller\\src';
+  const scope = process.env.VH3_SCOPE ?? (installed?'linux-dev':'production');
+  if (!['a2', 'e1', 'linux-dev', 'windows-dev', 'production', 'development'].includes(scope) && !uuid.test(scope)) throw new Error('INVALID_SCOPE');
+  return scope;
+}
+
+// Only explicit, synthetic fixtures have writable state in A1. No caller-selected paths.
+export function fixturePaths(scope, role) {
+  checkRole(role);
+  if (!uuid.test(scope) || scope !== scope.toLowerCase()) throw new Error('TEST_SCOPE_REQUIRED');
+  const root = path.join(os.tmpdir(), 'VirtualHypoV3-A1', scope, role);
+  const db = path.join(root, 'state', 'fixture.sqlite');
+  for (let p = db; p !== path.dirname(p); p = path.dirname(p)) {
+    const st = fs.lstatSync(p, {throwIfNoEntry:false});
+    if (st && (st.isSymbolicLink() || (p === db ? !st.isFile() || st.nlink !== 1 : !st.isDirectory()))) {
+      throw new Error('UNSAFE_TEST_PATH');
+    }
+  }
+  return {root, db};
+}

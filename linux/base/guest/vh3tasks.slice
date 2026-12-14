@@ -1,0 +1,8 @@
+[Unit]
+Description=VirtualHypo exclusive supervised workload boundary
+StopWhenUnneeded=no
+
+[Slice]
+TasksMax=64
+MemoryMax=1024M
+CPUQuota=200%

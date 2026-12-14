@@ -1,0 +1,210 @@
+#requires -Version 7.0
+#requires -RunAsAdministrator
+$ErrorActionPreference='Stop'
+$out='@@VH_HOST_ROOT_1@@'
+$app='@@VH_HOST_ROOT_2@@'
+$deploy=Join-Path $app 'deploy'
+$root='@@VH_HOST_ROOT_3@@'
+$security=Join-Path $root 'security'
+$auto=Join-Path $security 'automatic'
+$old='@@VH_HEX_4@@'
+$prior='@@VH_HEX_5@@'
+$priorSession='@@VH_HEX_6@@'
+$fileId='0x@@VH_HEX_7@@'
+$vhdId=[guid]'@@VH_GUID_8@@'
+$environment='@@VH_HEX_9@@'
+$vmId=[guid]'@@VH_GUID_10@@'
+$taskName='@@VH_HOSTNAME_11@@'
+$services='@@VH_HOSTNAME_12@@','@@VH_HOSTNAME_13@@'
+$parent='@@VH_HOST_ROOT_14@@'
+$delta=@('src\task-store.mjs','src\scheduler.mjs','src\recovery-manager.mjs','src\windows-task-link.mjs','deploy\windows-job-state.mjs','deploy\windows-open-session.ps1','deploy\windows-run-automatic.ps1','src\windows-authority.mjs','src\windows-business.mjs','deploy\windows-runtime-reset.ps1','deploy\windows-harness.ps1','src\windows-package-acceptance.mjs')
+$runtimePath=Join-Path $auto 'runtime.json'
+$window=Join-Path $auto 'package-acceptance-window.json'
+$claim=Join-Path $auto 'package-acceptance-claimed.json'
+$marker=Join-Path $auto 'storage-first-start.json'
+$guard=Join-Path $auto 'active.json'
+$domainPath=Join-Path $auto 'domain-reset.json'
+$migrationPath=Join-Path $auto 'storage-migration.json'
+$gatePath=Join-Path $security 'package-admission.json'
+$installed=Join-Path $deploy 'windows-release.json'
+$ledgerPath=Join-Path $security 'ledger\authority.sqlite'
+$public=Join-Path $app 'automatic-status\last.json'
+$report=[ordered]@{Phase='PREFLIGHT';Dispatchable=$false;StartRequested=$false}
+$lock=$null
+$changed=$false
+$taskEnabledByThisWindow=$false
+
+function Public {
+    $fd=[IO.File]::Open($public,[IO.FileMode]::Open,[IO.FileAccess]::Read,([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    try{
+        $reader=[IO.StreamReader]::new($fd)
+        try{$json=$reader.ReadToEnd()}finally{$reader.Dispose()}
+    }finally{$fd.Dispose()}
+    $json|ConvertFrom-Json
+}
+function Need($value,[string]$errorCode){if(-not $value){throw $errorCode}}
+function Sha([string]$path){(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash}
+function Require($value,$code){Need $value $code}
+function Hash($path){Sha $path}
+function ReadJson($path){Get-Content -LiteralPath $path -Raw|ConvertFrom-Json}
+function Save([string]$phase){
+    $report.Phase=$phase
+    $report.At=[DateTimeOffset]::Now.ToString('o')
+    $file=Join-Path $out ('postflight-'+$PID+'.json')
+    $temp=$file+'.'+[guid]::NewGuid().ToString('N')+'.partial'
+    [IO.File]::WriteAllText($temp,($report|ConvertTo-Json -Depth 18))
+    for($n=0;;$n++){try{[IO.File]::Move($temp,$file,$true);break}catch{if($n -ge 20){throw};Start-Sleep -Milliseconds 100}}
+}
+function Confirm-Release($manifest,[string]$stage){
+    $count=if($manifest.SourceCommit -ceq $code){51}else{50}
+    Need ($manifest.Files.Count -eq $count -and @($manifest.Files.RelativePath|Sort-Object -Unique).Count -eq $count -and
+        $manifest.Dispatchable -eq $false -and $manifest.DeploymentAuthorized -eq $true -and $manifest.VmId -ceq "$vmId" -and
+        $manifest.WindowsFileStream -eq 1 -and $manifest.PersistentRuntime) 'FORMAL_MANIFEST'
+    foreach($entry in $manifest.Files){
+        Need ($entry.RelativePath -cmatch '^(?:(?:deploy|src|adapter|build)\\)?[A-Za-z0-9][A-Za-z0-9_.-]*$') 'FORMAL_MANIFEST_PATH'
+        $loc=if($stage -and $entry.RelativePath -cin $delta){Join-Path $stage $entry.RelativePath}else{Join-Path $app $entry.RelativePath}
+        Need ((Get-WindowsRuntimePlainItem $loc) -is [IO.FileInfo] -and (Sha $loc) -ceq $entry.Sha256) ('FORMAL_ARTIFACT '+$entry.RelativePath)
+    }
+}
+function Authority {
+    $query='import {DatabaseSync} from "node:sqlite";const [a,b,c]=process.argv.slice(1);const d=new DatabaseSync(a,{readOnly:true,timeout:2000}),j=new DatabaseSync(b,{readOnly:true,timeout:2000});try{const x=new DatabaseSync(c,{readOnly:true,timeout:2000}); const outstanding=x.prepare("SELECT count(*) n FROM uploads WHERE phase<>?").get("RELEASED").n;const buffers=["parts","intents","outputs"].map(t=>x.prepare("SELECT count(*) n FROM "+t).get().n);x.close();const old=d.prepare("SELECT state,evidenceDigest FROM session JOIN preserved_session USING(generation,sessionId) WHERE generation=@@VH_HISTORIC_15@@").get();const head=d.prepare("SELECT h.generation,h.admission,s.sessionId,s.state,s.bootId FROM host_state h JOIN session s ON h.generation=s.generation").get();console.log(JSON.stringify({head,old,outstanding,buffers,consumed:d.prepare("SELECT count(*) n FROM consumed").get().n,slots:j.prepare("SELECT count(*) n FROM active_slot").get().n,jobs:j.prepare("SELECT count(*) n FROM jobs WHERE phase<>?").get("CLOSED").n,handoffs:d.prepare("SELECT generation,sessionId,evidenceDigest FROM maintenance_retirement WHERE generation>=@@VH_HISTORIC_16@@ ORDER BY generation").all()}));}finally{d.close();j.close()}'
+    $raw=& (Join-Path $app 'build\node.exe') --disable-warning=ExperimentalWarning --input-type=module -e $query $ledgerPath (Join-Path $root 'state\jobs.sqlite') (Join-Path $root 'state\project-v2.sqlite')
+    Need ($LASTEXITCODE -eq 0 -and $raw) 'FORMAL_LEDGER_READ'
+    $raw|ConvertFrom-Json
+}
+function Confirm-Disk($expected){
+    $seen=Read-WindowsPowerObservation $vmId
+    Need ((Get-WindowsPowerVerdict $seen $true).Off -and $seen.Vm.Name -ceq '@@VH_HOSTNAME_17@@' -and
+        -not $seen.WorkerId -and $seen.ActiveJobs -eq 0 -and -not @(Get-VMNetworkAdapter -VM $seen.Vm).Count) 'FORMAL_VM_STATE'
+    $drives=@(Get-VMHardDiskDrive -VM $seen.Vm)
+    $image=Get-VHD -Path $expected
+    Need ($drives.Count -eq 1 -and $drives[0].Path -ieq $expected -and $drives[0].ControllerType -ceq 'SCSI' -and
+        $drives[0].ControllerNumber -eq 0 -and $drives[0].ControllerLocation -eq 0 -and
+        (Get-WindowsRuntimeFileId $expected) -ceq $fileId -and $image.DiskIdentifier -eq $vhdId -and
+        $image.VhdType -ceq 'Differencing' -and $image.ParentPath -ieq $parent -and -not $image.Attached -and
+        $null -eq $image.DiskNumber) 'FORMAL_DISK_ID'
+    $seen
+}
+
+$code='@@VH_HEX_18@@'
+$new='@@VH_HEX_19@@'
+$binHash='@@VH_HEX_20@@'
+$env:NODE_OPTIONS=$null;$env:NODE_PATH=$null
+$exe=Join-Path $app 'build\VhController-R1.exe'
+$report.SourceCommit=$code
+$report.Release=$new
+$report.R1=$binHash
+$disabled=$false
+$installedOk=$false
+
+function Confirm-Descriptors {
+ foreach($row in $savedFiles) {
+   $beforeAcl=[Security.AccessControl.RawSecurityDescriptor]::new($row.acl)
+   $afterAcl=[Security.AccessControl.RawSecurityDescriptor]::new((Get-Acl -LiteralPath $row.source).Sddl)
+   $same=$afterAcl.GetSddlForm('Access') -ceq $beforeAcl.GetSddlForm('Access')
+   Need ($same -and $beforeAcl.Owner.Value -cin 'S-1-5-18','S-1-5-32-544' -and $afterAcl.Owner.Value -cin 'S-1-5-18','S-1-5-32-544') 'DESCRIPTOR_READBACK'
+   [ordered]@{file=Split-Path -Leaf $row.source;daclEqual=$same;priorOwner=$beforeAcl.Owner.Value;owner=$afterAcl.Owner.Value}
+ }
+}
+function SafeCheck([string]$tag){
+ $checkDir=Join-Path $backup $tag
+ $null=[IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($checkDir),$acl)
+ & "$deploy\windows-open-session.ps1" -EvidenceRoot $checkDir -VerifyOnly
+ $v=ReadJson "$checkDir\installed-entry-verification.json"
+    $n=if($tag -cin 'verify-prior','verify-rollback'){50}else{51}
+    Need ($v.Status -ceq 'VERIFIED' -and $v.VerifiedFiles -eq $n -and $v.Dispatchable -eq $false) 'INSTALLED_VERIFY'
+}
+function Confirm-History($head){
+    $hist=Join-Path $auto 'reset-@@VH_HEX_21@@'
+    Need ($head.old.state -ceq 'INVALIDATED' -and $head.old.evidenceDigest -ceq '@@VH_HEX_22@@' -and
+      (Sha "$hist\isolation.json") -ceq '@@VH_HEX_23@@' -and
+      (Sha "$hist\jobs.sqlite") -ceq '@@VH_HEX_24@@' -and
+      (Sha "$hist\maintenance-@@VH_HISTORIC_25@@\authority.sqlite-journal") -ceq '@@VH_HEX_26@@' -and
+      (Sha "$auto\reset-@@VH_HEX_27@@\maintenance-@@VH_HISTORIC_28@@\package-acceptance-@@VH_HEX_29@@.jsonl") -ceq '@@VH_HEX_30@@') 'HISTORICAL_PROOF'
+    $preserved='@@VH_HOST_ROOT_31@@'
+    Need ((Get-WindowsRuntimeFileId $preserved) -ceq '0x@@VH_HEX_32@@' -and !(Get-VHD -Path $preserved).Attached) 'PRESERVED_DISK'
+    $report.HistoryVerified=$true
+}
+
+try{
+    Need ($PSScriptRoot -ceq $out -and (Sha $installed) -ceq $new) 'INSTALLATION'
+    $manifest=ReadJson $installed
+    foreach($name in 'windows-runtime-state.ps1','windows-runtime-volume.ps1'){
+        Need ((Sha (Join-Path $deploy $name)) -ceq ($manifest.Files|Where-Object RelativePath -CEQ ('deploy\'+$name)).Sha256) 'MODULE'
+    }
+    . "$deploy\windows-runtime-state.ps1"
+    $lock=Enter-WindowsRuntimeLock $auto
+    Confirm-Release $manifest
+    $backup=Join-Path $security 'release-before-win-wr-@@VH_HISTORY_9001@@-@@VH_HEX_33@@'
+    Assert-WindowsPrivateDirectory $backup
+    $index=ReadJson "$backup\backup.json"
+    $savedFiles=$index.files
+    $allowed=@($installed,$runtimePath,$gatePath,$domainPath,$migrationPath)+@($delta|ForEach-Object {Join-Path $app $_})
+    Need ($index.release -ceq $new -and $index.prior -ceq $old -and $index.generation -eq @@VH_HISTORIC_34@@ -and
+        $index.source -ceq $code -and $savedFiles.Count -eq 17 -and !(Compare-Object $allowed $savedFiles.source -CaseSensitive)) 'BACKUP'
+    foreach($row in $savedFiles){
+        Need ($row.copy -ceq (Join-Path $backup ((Split-Path -Leaf $row.source)+'.original')) -and (Sha $row.copy) -ceq $row.hash) 'ORIGINAL'
+    }
+    $report.Backup=$backup
+    $report.VerifiedOriginals=17
+    $report.FilesVerified=$manifest.Files.Count
+    $task=Get-ScheduledTask -TaskPath '\' -TaskName $taskName
+    $report.TaskState=$task.State.ToString()
+    $report.TaskResult=(Get-ScheduledTaskInfo -TaskPath '\' -TaskName $taskName).LastTaskResult
+    $report.Public=Public
+    $session='@@VH_HEX_35@@'
+    $final=Read-WindowsRuntimeState $auto
+    $budget=Get-WindowsRuntimeBudget (Read-WindowsRuntimePolicy $auto)
+    $disk=Get-WindowsRuntimeDiskPath $budget.Root $final
+    $null=Confirm-Disk $disk
+    $null=Read-WindowsRuntimeParentSeal $auto $final $parent $lock $disk $budget
+    $report.AuthorityAfter=Authority
+    Confirm-History $report.AuthorityAfter
+    $report.Spools=@(Get-ChildItem -LiteralPath "$root\package-streams" -Force).Count
+    $report.LedgerAtClose=Sha $ledgerPath
+    $report.RuntimePhase=$final.Phase
+    $report.DaclBefore=(Get-Acl -LiteralPath $runtimePath).GetSecurityDescriptorSddlForm('Access')
+    $report.RuntimeOwner=(Get-Acl -LiteralPath $runtimePath).GetOwner([Security.Principal.SecurityIdentifier]).Value
+    Need ($task.State -eq 'Ready' -and $report.TaskResult -eq 0 -and $report.Public.Generation -eq @@VH_HISTORIC_36@@ -and
+        $report.Public.Phase -ceq 'RECOVERED' -and $report.Public.G1 -ceq 'PASS' -and $report.Public.G3 -ceq 'PASS' -and
+        $report.Public.SessionId -ceq $session -and $report.Public.Dispatchable -eq $false -and $report.Public.Power -ceq 'Off' -and
+        $report.AuthorityAfter.head.sessionId -ceq $session -and $report.AuthorityAfter.head.generation -eq @@VH_HISTORIC_37@@ -and
+        $report.AuthorityAfter.head.bootId -ceq '@@VH_GUID_38@@' -and
+        $report.AuthorityAfter.head.state -ceq 'RETIRED' -and $report.AuthorityAfter.head.admission -ceq 'CLOSED' -and
+        $report.AuthorityAfter.consumed -eq 207 -and $report.AuthorityAfter.slots -eq 0 -and $report.AuthorityAfter.jobs -eq 0 -and
+        $report.AuthorityAfter.outstanding -eq 0 -and !($report.AuthorityAfter.buffers -ne 0) -and $report.Spools -eq 0 -and
+        $final.Phase -ceq 'REUSABLE' -and $final.FileId -ceq $fileId -and $final.ReleaseSha256 -ceq $new -and
+        $final.EnvironmentId -ceq $environment -and $final.BudgetPin -ceq $budget.Pin -and
+        (ReadJson $domainPath).ReleaseSha256 -ceq $new -and (ReadJson $migrationPath).CandidateRelease -ceq $new -and
+        (ReadJson $gatePath).ReleaseSha256 -ceq $new -and !(Get-Service -Name $services|Where-Object Status -ne Stopped) -and
+        !(Test-Path $window) -and !(Test-Path $claim) -and !(Test-Path $guard) -and !(Test-Path "$security\business.json")) 'OFF_FENCE'
+    $priorRow=$savedFiles|Where-Object source -CEQ $runtimePath
+    $expected=[Security.AccessControl.RawSecurityDescriptor]::new($priorRow.acl).GetSddlForm('Access')
+    Need ($expected -ceq 'D:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)') 'ORIGINAL_DACL'
+    $originalBytes=Sha $runtimePath
+    if($report.DaclBefore -cne $expected){
+        $d=Get-Acl -LiteralPath $runtimePath
+        $extra=@($d.GetAccessRules($true,$false,[Security.Principal.SecurityIdentifier]))
+        Need ($report.RuntimeOwner -ceq 'S-1-5-18' -and $extra.Count -eq 1 -and $extra[0].IdentityReference.Value -ceq 'S-1-5-32-544' -and
+            $extra[0].FileSystemRights -eq 'FullControl' -and $extra[0].AccessControlType -eq 'Allow' -and !$extra[0].IsInherited) 'NOT_EXPECTED_DUPLICATE'
+        $d.RemoveAccessRuleSpecific($extra[0])
+        Need ($d.GetSecurityDescriptorSddlForm('Access') -ceq $expected) 'PREVIEW'
+        [IO.FileSystemAclExtensions]::SetAccessControl([IO.FileInfo]::new($runtimePath),$d)
+    }
+    $report.DaclAfter=(Get-Acl -LiteralPath $runtimePath).GetSecurityDescriptorSddlForm('Access')
+    Need ($report.DaclAfter -ceq $expected -and (Sha $runtimePath) -ceq $originalBytes -and (Sha $ledgerPath) -ceq $report.LedgerAtClose) 'DACL'
+    $report.FinalMetadata=Confirm-Descriptors
+    $report.RuntimeContentUnchanged=$true
+    $acl=[Security.AccessControl.DirectorySecurity]::new()
+    $acl.SetSecurityDescriptorSddlForm('O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
+    SafeCheck ('final-readback-'+$PID)
+    $report.Phase='VERIFIED_OFF'
+    Write-WindowsRuntimeJson "$backup\postflight-$PID.json" $report 18
+    Save 'VERIFIED_OFF'
+}catch{
+    $report.Error=$_.Exception.Message
+    $report.Line=$_.InvocationInfo.ScriptLineNumber
+    Save 'BLOCKED'
+    exit 1
+}finally{if($lock){$lock.Dispose()}}
+

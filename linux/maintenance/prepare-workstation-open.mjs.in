@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import {createHash,createPrivateKey,sign} from 'node:crypto';
+import {readFileSync,writeFileSync} from 'node:fs';
+import path from 'node:path';
+
+const data=String.raw`@@VH_HOST_ROOT_1@@\@@VH_NAMESPACE_2@@`;
+const app='file:///@@VH_PROGRAM_ROOT_3@@/@@VH_NAMESPACE_4@@/Controller/src/';
+const stable='file:///@@VH_PROGRAM_ROOT_5@@/VirtualHypoV3-Dev/A1/Controller/src/';
+const here=import.meta.dirname;
+assert.equal(path.dirname(here),path.join(data,'admin'));
+assert.match(path.basename(here),/^closed-open-[0-9]+$/);
+assert.deepEqual(process.argv.slice(2),['--verify-closed-and-prepare-open']);
+const {canonical,digest}=await import(app+'task-model.mjs');
+const {readyDomain,openDomain,openReceipt}=await import(app+'linux-domain.mjs');
+process.env.VH3_SCOPE='linux-dev';
+const {runningLinuxStatus}=await import(stable+'access.mjs');
+const hash=value=>createHash('sha256').update(value).digest('hex');
+const json=file=>JSON.parse(readFileSync(file));
+const cfg=path.join(data,'linux','config');
+const admin=path.join(data,'admin');
+const reg=json(path.join(cfg,'fresh-registration.json'));
+const attest=json(path.join(here,'authorization-facts.json'));
+const live=await runningLinuxStatus();
+assert.equal(live.identity,'OS_PIPE');
+assert.equal(live.acceptsDevelopmentJobs,false);
+assert.equal(live.grantType,'PERMANENT');
+assert.equal(live.grantRevision,reg.revision);
+assert.equal(live.transport.blocked,null);
+assert.equal(attest.release,reg.release);
+assert.equal(attest.oldDomainsBlocked,true);
+assert.equal(attest.keysIndependent,true);
+assert.equal(attest.replayDenied,true);
+assert.equal(attest.policyDecisionTest,true);
+assert.equal(attest.maintenance, true);
+assert.equal(attest.epoch,live.epoch);
+assert.equal(attest.controller,live.instanceId);
+assert.equal(attest.boot,live.transport.guestBoot);
+assert.equal(attest.agent,live.transport.guestAgent);
+assert.ok(Date.now()-attest.observedAt>=0 && Date.now()-attest.observedAt<=120000);
+const ready=readyDomain(reg,{observedAt:Date.now(),storeId:reg.storeId,release:reg.release,permitId:reg.permitId,
+  file:reg.file,pair:reg.pair,boot:live.transport.guestBoot,agent:live.transport.guestAgent,
+  epoch:live.epoch,writer:live.instanceId,high:reg.initialHigh,chain:reg.chain,
+  r1:true,adapter:true,guest:true,maintenance:true,oldKeysDenied:attest.keysIndependent,
+  oldDomainDenied:attest.oldDomainsBlocked,spentDenied:attest.replayDenied,revokedDenied:attest.policyDecisionTest,
+  expiredDenied:attest.policyDecisionTest,paused:true,dispatchable:false});
+openDomain(reg,ready,live,digest(ready));
+const pub=readFileSync(path.join(admin,'workstation-open-signer.der'));
+assert.equal(hash(pub),reg.keyPin);
+const key=readFileSync(path.join(admin,'workstation-open-signer.pk8'));
+try{
+  const signer=createPrivateKey({key,format:'der',type:'pkcs8'});
+  assert.equal(signer.asymmetricKeyType,'ed25519');
+  const time=Date.now();
+  const body={operationId:reg.operationId,planDigest:reg.planDigest,action:'Open',phaseDigest:digest(ready),
+    sequence:1,issued:time,expires:time+120000,facts:{readyDigest:digest(ready)}};
+  const authorization={publicKey:pub.toString('base64'),signature:sign(null,Buffer.from(canonical(body)),signer).toString('base64'),body};
+  const receipt=openReceipt(reg,{authorization,ready,openedAt:Date.now()});
+  writeFileSync(path.join(here,'dev.open.prepared.json'),canonical(receipt),{flag:'wx',flush:true});
+  writeFileSync(path.join(here,'ready.closed.json'),canonical(ready),{flag:'wx',flush:true});
+  console.log(JSON.stringify({readyDigest:digest(ready),release:reg.release,epoch:live.epoch,boot:attest.boot,dispatchable:false}));
+}finally{key.fill(0);}

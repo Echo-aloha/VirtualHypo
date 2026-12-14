@@ -1,0 +1,223 @@
+#nullable enable
+using System.Buffers.Binary;
+using System.Security.AccessControl;
+using System.Security.Cryptography;
+using System.Security.Principal;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Ticket = VirtualHypo.Windows.WindowsPackageStream.Ticket;
+using Link = VirtualHypo.Windows.WindowsPackageStream.Link;
+
+namespace VirtualHypo.Windows;
+
+internal sealed class WindowsSupervisorPackages
+{
+    private readonly string root;
+    private static readonly SecurityIdentifier SystemSid = new(WellKnownSidType.LocalSystemSid,null);
+    private static readonly SecurityIdentifier AdminSid = new(WellKnownSidType.BuiltinAdministratorsSid,null);
+    private static readonly Regex FileName = new("^[a-f0-9]{32}\\.(?:sealed(?:\\.partial)?|intent)$",RegexOptions.CultureInvariant);
+    internal sealed record Description(Guid PackageId, Guid AttemptId, string BindingDigest, int Size, string Sha256);
+    internal sealed record Artifact(string Path, string? Sha256, int? Size);
+    internal sealed record Result(WindowsTaskRunner.Stage Compile, WindowsTaskRunner.Stage Run, WindowsTaskRunner.Output Stdout,
+        WindowsTaskRunner.Output Stderr, Artifact[] Files);
+    private sealed record Sealed(Ticket Ticket, string Identity);
+    private Sealed? input;
+    private Description? result;
+    private string? resultIdentity;
+    private readonly object sync = new();
+    private readonly Guid boot;
+
+    internal WindowsSupervisorPackages(Guid bootId,bool acceptance=false)
+    {
+        boot = bootId;
+        root=Path.Combine(@"@@VH_HOST_ROOT_1@@\VirtualHypoV3-Windows\supervisor",acceptance?"package-acceptance":"packages");
+        var directory = new DirectoryInfo(root);
+        for (var parent=directory.Parent; parent is not null; parent=parent.Parent)
+            if (!parent.Exists || parent.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                throw new InvalidDataException("PACKAGE_SPOOL_PATH");
+        if (!directory.Exists)
+        {
+            var acl=new DirectorySecurity();
+            acl.SetOwner(SystemSid);
+            acl.SetAccessRuleProtection(true,false);
+            foreach (var who in new[]{SystemSid,AdminSid})
+                acl.AddAccessRule(new FileSystemAccessRule(who,FileSystemRights.FullControl,
+                    InheritanceFlags.ContainerInherit|InheritanceFlags.ObjectInherit,PropagationFlags.None,AccessControlType.Allow));
+            directory.Create(acl);
+        }
+        VerifyRoot();
+        var objects=directory.GetFileSystemInfos();
+        if (objects.Length>1027 || objects.Any(f=>f is not FileInfo || !FileName.IsMatch(f.Name) ||
+            f.Attributes.HasFlag(FileAttributes.ReparsePoint))) throw new InvalidDataException("PACKAGE_SPOOL_LAYOUT");
+        foreach(var f in objects.Where(x=>!x.Name.EndsWith(".intent",StringComparison.Ordinal)))
+            WorkspaceFiles.ClearFile(f.FullName);
+        foreach(var marker in objects.Where(x=>x.Name.EndsWith(".intent",StringComparison.Ordinal)))
+        {
+            using var stream=WorkspaceFiles.OpenVerifiedRead(marker.FullName);
+            if(stream.Length!=16)throw new InvalidDataException("PACKAGE_INTENT");
+            byte[] value=new byte[16];
+            stream.ReadExactly(value);
+            if(new Guid(value)!=boot){stream.Dispose();WorkspaceFiles.ClearFile(marker.FullName);}
+        }
+    }
+
+    private void VerifyRoot()
+    {
+        var directory = new DirectoryInfo(root);
+        if (!directory.Exists || directory.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            throw new InvalidDataException("PACKAGE_SPOOL_ROOT");
+        var acl=new RawSecurityDescriptor(directory.GetAccessControl().GetSecurityDescriptorBinaryForm(),0);
+        if (acl.Owner!=SystemSid || !acl.ControlFlags.HasFlag(ControlFlags.DiscretionaryAclProtected) ||
+            acl.DiscretionaryAcl is not {Count:2} rules ||
+            !new[]{SystemSid,AdminSid}.All(sid=>rules.Cast<GenericAce>().Any(ace=>
+                ace is CommonAce rule && rule.SecurityIdentifier==sid && !rule.IsCallback &&
+                rule.AceType==AceType.AccessAllowed && rule.AccessMask==(int)FileSystemRights.FullControl &&
+                rule.AceFlags==(AceFlags.ContainerInherit|AceFlags.ObjectInherit))))
+            throw new UnauthorizedAccessException("PACKAGE_SPOOL_ACL");
+    }
+
+    private string PathFor(Guid id) => Path.Combine(root,id.ToString("N")+".sealed");
+
+    internal bool InputSealed { get { lock(sync)return input is not null; } }
+
+    internal async Task Receive(Link link,WindowsPackageRoute.Project project,CancellationToken stop)
+    {
+        VerifyRoot();
+        var ticket=link.Ticket;
+        string path=PathFor(ticket.PackageId);
+        Sealed? existing;
+        lock(sync) existing=input;
+        if(existing is not null)
+        {
+            if(!existing.Ticket.MatchesPackage(ticket))throw new InvalidDataException("PACKAGE_INPUT_BUSY");
+            await link.Receive(Stream.Null,_=>
+            {
+                VerifyRoot();
+                using var file=WorkspaceFiles.OpenVerifiedRead(path);
+                if(WorkspaceFiles.Identity(file,path)!=existing.Identity)
+                    throw new InvalidDataException("PACKAGE_INPUT_CHANGED");
+                WindowsProject.CheckContainer(file,project.Descriptor,project.Entrypoint);
+                return Task.CompletedTask;
+            },stop);
+            return;
+        }
+        await WindowsPackageHost.ReceiveFile(link,path,VerifyRoot,stop,()=>
+        {
+            try
+            {
+                using var file=WorkspaceFiles.OpenVerifiedRead(path);
+                string id=WorkspaceFiles.Identity(file,path);
+                WindowsProject.CheckContainer(file,project.Descriptor,project.Entrypoint);
+                lock(sync) input=new Sealed(ticket,id);
+            }
+            catch {WorkspaceFiles.ClearFile(path);throw;}
+        });
+    }
+
+    internal FileStream Claim(Guid packageId, Guid taskId, string? requestDigest, Guid attempt, WindowsTaskRunner.Input item)
+    {
+        VerifyRoot();
+        lock(sync)
+        {
+            if (input is not { } sealedInput || sealedInput.Ticket.PackageId!=packageId ||
+                sealedInput.Ticket.Acceptance is not null ||
+                sealedInput.Ticket.TaskId!=taskId || sealedInput.Ticket.BindingDigest!=requestDigest ||
+                sealedInput.Ticket.Size!=item.Project.Size || sealedInput.Ticket.Sha256!=item.Project.Sha256)
+                throw new InvalidDataException("PACKAGE_INPUT_MISSING");
+            string path=PathFor(packageId);
+            var file=WorkspaceFiles.OpenVerifiedRead(path);
+            try
+            {
+                if(WorkspaceFiles.Identity(file,path)!=sealedInput.Identity || file.Length!=item.Project.Size)
+                    throw new InvalidDataException("PACKAGE_INPUT_CHANGED");
+                string intent=Path.Combine(root,attempt.ToString("N")+".intent");
+                using var marker=new FileStream(intent,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+                marker.Write(boot.ToByteArray());
+                marker.Flush(true);
+                return file;
+            }
+            catch { file.Dispose(); throw; }
+        }
+    }
+
+    internal static Result Summarize(WindowsTaskRunner.Result result) =>
+        new(result.Compile,result.Run,result.Stdout,result.Stderr,
+            result.Artifacts.Select(a=>new Artifact(a.Path,a.Sha256,a.Bytes?.Length)).ToArray());
+
+    internal Description Prepare(Guid packageId,Guid attempt,string bindingDigest,WindowsTaskRunner.Result complete)
+    {
+        VerifyRoot();
+        if (packageId==Guid.Empty || attempt==Guid.Empty || !WindowsPackageStream.IsDigest(bindingDigest))
+            throw new InvalidDataException("PACKAGE_RESULT_BINDING");
+        lock(sync)
+        {
+            if(result is { } prior)
+            {
+                if(prior.PackageId!=packageId || prior.AttemptId!=attempt || prior.BindingDigest!=bindingDigest)
+                    throw new InvalidDataException("PACKAGE_RESULT_CONFLICT");
+                return prior;
+            }
+            var files=complete.Artifacts.Where(a=>a.Bytes is not null).ToArray();
+            if(files.Length>WindowsProject.MaxArtifacts || files.Sum(a=>a.Bytes!.Length)>WindowsProject.MaxOutput)
+                throw new InvalidDataException("PACKAGE_RESULT_LIMIT");
+            WorkspaceFiles.ValidatePaths(complete.Artifacts.Select(a=>a.Path));
+            // Property order is canonical and shared with the Controller project codec.
+            byte[] header=JsonSerializer.SerializeToUtf8Bytes(new {attemptId=attempt,bindingDigest,
+                files=files.Select(a=>new {path=a.Path,sha256=a.Sha256,size=a.Bytes!.Length}),
+                kind="result",version=1});
+            if(header.Length>WindowsProject.MaxHeader)throw new InvalidDataException("PACKAGE_RESULT_LIMIT");
+            string path=PathFor(packageId);
+            using var file=new FileStream(path,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);
+            Span<byte> size=stackalloc byte[4];
+            BinaryPrimitives.WriteInt32BigEndian(size,header.Length);
+            file.Write(size);
+            file.Write(header);
+            foreach(var f in files)file.Write(f.Bytes!);
+            file.Flush(true);
+            file.Position=0;
+            resultIdentity=WorkspaceFiles.Identity(file,path);
+            return result=new Description(packageId,attempt,bindingDigest,(int)file.Length,
+                Convert.ToHexStringLower(SHA256.HashData(file)));
+        }
+    }
+
+    internal async Task Send(Link link,CancellationToken stop)
+    {
+        VerifyRoot();
+        var ticket=link.Ticket;
+        string path=PathFor(ticket.PackageId);
+        FileStream reading;
+        lock(sync)
+        {
+            if(result is null || result.PackageId!=ticket.PackageId || result.AttemptId!=ticket.AttemptId ||
+                result.Size!=ticket.Size || result.Sha256!=ticket.Sha256 || result.BindingDigest!=ticket.BindingDigest)
+                throw new InvalidDataException("PACKAGE_RESULT_MISSING");
+            reading=WorkspaceFiles.OpenVerifiedRead(path);
+            if(WorkspaceFiles.Identity(reading,path)!=resultIdentity)
+            {
+                reading.Dispose();
+                throw new InvalidDataException("PACKAGE_RESULT_CHANGED");
+            }
+        }
+        using(reading)await link.Send(reading,stop);
+    }
+
+    internal void Clear(Guid packageId)
+    {
+        VerifyRoot();
+        lock(sync)
+        {
+            if(input is { } accepted && (packageId==Guid.Empty || accepted.Ticket.PackageId==packageId))
+            {
+                WorkspaceFiles.ClearFile(PathFor(accepted.Ticket.PackageId));
+                input=null;
+            }
+            if(packageId==Guid.Empty && result is { } current)
+            {
+                WorkspaceFiles.ClearFile(PathFor(current.PackageId));
+                result=null;
+                resultIdentity=null;
+            }
+        }
+    }
+}

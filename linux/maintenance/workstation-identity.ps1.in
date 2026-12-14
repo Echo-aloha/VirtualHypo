@@ -1,0 +1,143 @@
+param($Vm,[string]$DataPath,[string]$ProgramPath,[string]$WorkPath)
+$ErrorActionPreference='Stop'
+$verified='@@VH_ARCHIVE_1@@'
+$priorStore='@@VH_HOST_ROOT_2@@\VirtualHypoV3-E1\admin\dr-02\domain-@@VH_GUID_3@@\abandoned-fresh-deploy.json'
+$parked='@@VH_HOST_ROOT_4@@\VirtualHypoV3-Linux-Fresh-@@VH_PERIOD_5@@'
+$nodeBinary='@@VH_HOST_ROOT_6@@\VirtualHypoV3-Dev\A1\Controller\build\node.exe'
+$person=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+Need ($Vm.Name -ceq '@@VH_NAMESPACE_7@@' -and $Vm.State -eq 'Off' -and
+ $DataPath -ceq '@@VH_HOST_ROOT_8@@\@@VH_NAMESPACE_9@@' -and
+ $ProgramPath -ceq '@@VH_HOST_ROOT_10@@\@@VH_NAMESPACE_11@@\Controller') 'ENROLLMENT_SCOPE'
+Private $priorStore
+Private "$parked\admin\parked-workstation.json"
+Need ((Digest $priorStore) -ceq '@@VH_HEX_12@@' -and
+ (Digest $nodeBinary) -ceq '@@VH_HEX_13@@') 'ENROLLMENT_PIN'
+
+$newIdentity=[ordered]@{
+ operationId=[guid]::NewGuid().ToString();workPackage='VH-LINUX-FRESH-@@VH_PERIOD_14@@';vmId="$($Vm.Id)";owner=$person;
+ nodeId=[guid]::NewGuid().ToString();deploymentId=[guid]::NewGuid().ToString();storeId=[guid]::NewGuid().ToString();
+ installation=[guid]::NewGuid().ToString();permitId=[guid]::NewGuid().ToString();
+ archiveSha256=(Digest $priorStore).ToLowerInvariant()
+}
+Write-Host "New non-production permanent linux-dev permit: $($newIdentity.permitId)"
+Write-Host "VM: $($Vm.Name) / $($Vm.Id)"
+$expected="APPROVE PERMIT $($newIdentity.permitId)"
+do{
+ $answer=Read-Host "Type $expected or press Enter to pause"
+ if([string]::IsNullOrWhiteSpace($answer)){throw 'OWNER_PAUSED'}
+}until($answer -ceq $expected)
+
+$adminRoot="$DataPath\admin"
+$cfgRoot="$DataPath\linux\config"
+foreach($folder in "$DataPath\linux",$cfgRoot,"$DataPath\linux\state","$DataPath\linux\logs","$adminRoot\dev-a1",
+ "$adminRoot\er2-02",(Split-Path -Parent $ProgramPath),$ProgramPath,"$ProgramPath\build","$ProgramPath\src","$ProgramPath\deploy"){
+ NewPrivateDirectory $folder
+}
+SaveText "$adminRoot\fresh-enrollment.json" ($newIdentity|ConvertTo-Json -Compress)
+SaveBytes "$adminRoot\old-linux-seal.json" ([IO.File]::ReadAllBytes($priorStore))
+SaveBytes "$adminRoot\parked-workstation.json" ([IO.File]::ReadAllBytes("$parked\admin\parked-workstation.json"))
+SaveText "$adminRoot\fresh-permit-accepted.json" (@{operationId=$newIdentity.operationId;permitId=$newIdentity.permitId;
+ owner=$person;scope='linux-dev';production=$false;issued=(NowMs)}|ConvertTo-Json -Compress)
+Copy-Item -LiteralPath $nodeBinary -Destination "$ProgramPath\build\node.exe"
+Private "$ProgramPath\build\node.exe"
+Need ((Digest "$ProgramPath\build\node.exe") -ceq (Digest $nodeBinary)) 'NODE_COPY'
+$indexFile="$verified\FRESH-BOOTSTRAP-INDEX.json"
+Need ((Digest $indexFile) -ceq '@@VH_HEX_15@@') 'BOOTSTRAP_INDEX'
+foreach($item in (Json $indexFile).files){
+ Need ($item.path -cmatch '^(src|deploy)/[a-zA-Z0-9_.-]+\.mjs$') 'BOOTSTRAP_PATH'
+ if($item.path -ceq 'deploy/fresh-host-init.mjs'){continue}
+ $bytes=[IO.File]::ReadAllBytes((Join-Path "$verified\fresh-bootstrap" $item.path))
+ Need ((Hash $bytes) -ceq $item.sha256) 'BOOTSTRAP_HASH'
+ SaveBytes (Join-Path $ProgramPath $item.path) $bytes
+}
+$bootstrap=[IO.File]::ReadAllBytes("$WorkPath\workstation-host-init.mjs")
+Need ((Hash $bootstrap) -ceq '@@VH_HEX_16@@') 'WORKSTATION_AUTHORITY_PIN'
+SaveBytes "$ProgramPath\deploy\fresh-host-init.mjs" $bootstrap
+Push-Location -LiteralPath $DataPath
+try{
+ $result=& "$ProgramPath\build\node.exe" --disable-warning=ExperimentalWarning "$ProgramPath\deploy\fresh-host-init.mjs" --initialize-fresh-linux
+ Need (!$LASTEXITCODE -and !!$result) 'WORKSTATION_AUTHORITY_INIT'
+}finally{Pop-Location}
+$result=$result|ConvertFrom-Json -AsHashtable
+Need ($result.vmId -ceq "$($Vm.Id)" -and $result.newDomain -ceq $newIdentity.storeId -and $result.highWater -eq @@VH_HISTORIC_17@@ -and
+ $result.floorEpoch -eq @@VH_HISTORIC_18@@ -and $result.permitId -ceq $newIdentity.permitId -and $result.dispatchable -eq $false) 'WORKSTATION_AUTHORITY_READBACK'
+SaveText "$adminRoot\dev-a1\stop" 'Initial deployment: ordinary admission closed'
+SaveText "$adminRoot\dev-a1\policy.sha256" (Digest "$cfgRoot\dev.json")
+
+$kitDir="$adminRoot\seed\enrollment"
+NewPrivateDirectory $kitDir
+NewPrivateDirectory "$kitDir\guest"
+NewPrivateDirectory "$kitDir\keys"
+$entries=[ordered]@{}
+function Put([string]$name,[byte[]]$bytes){
+ $loc=Join-Path $kitDir $name
+ SaveBytes $loc $bytes
+ Private $loc
+ return (Hash $bytes).ToLowerInvariant()
+}
+$state=Json "$cfgRoot\fresh-enrollment.json"
+$permit=Json "$cfgRoot\dev.json"
+$tools=[ordered]@{schema=1;vmId="$($Vm.Id)";deploymentId=$newIdentity.deploymentId;permit=$permit.id;revision=$permit.revision
+ profile='linux-tools-offline';versions=[ordered]@{python='3.12.3';node='24.22.1';bash='5.2.21';gcc='13.3.0';'g++'='13.3.0';make='4.4.1'}}
+$toolBytes=$utf.GetBytes(($tools|ConvertTo-Json -Compress -Depth 5))
+$entries['tools.json']=Put 'tools.json' $toolBytes
+SaveBytes "$cfgRoot\dev-tools.json" $toolBytes
+$bundle=[IO.File]::ReadAllBytes("$verified\fresh-guest-source.zip")
+Need ((Hash $bundle) -ceq '@@VH_HEX_19@@') 'GUEST_SOURCE_PIN'
+$files=@('c1_probe.py','d_agent.py','d_model.py','d_supervisor.py','d_runner.py','d_checks.py','project_store.py',
+ 'task_authorization.py','vh3-agent.service','vh3-supervisor.service','vh3-preflight.service','vh3-maint.service',
+ 'vh3tasks.slice','var-lib-vh3work.mount','var-lib-vh3receipts-session.mount','maint_status.py','maint_permit.py',
+ 'permit_admin.py','maint-audit.sql','d_gate.py','dr-session.conf','vh3-maint-permit.conf')
+$bundleStream=[IO.MemoryStream]::new($bundle,$false)
+$zip=[IO.Compression.ZipArchive]::new($bundleStream)
+try{
+ foreach($name in $files){
+  $entry=$zip.GetEntry("guest/$name")
+  Need ($entry -and $entry.Length -gt 0 -and $entry.Length -lt 524288) 'GUEST_FILE_SET'
+  $inputStream=$entry.Open()
+  $memory=[IO.MemoryStream]::new()
+  try{$inputStream.CopyTo($memory);$bytes=$memory.ToArray()}finally{$inputStream.Dispose();$memory.Dispose()}
+  if($name -eq 'c1_probe.py'){
+   $bytes=$utf.GetBytes($utf.GetString($bytes).Replace('0xC301','0xC351').Replace('0000c301-facb-11e6-bd58-64006a7986d3','0000c351-facb-11e6-bd58-64006a7986d3'))
+  }elseif($name -eq 'd_supervisor.py'){
+   $priorTools='@@VH_HEX_20@@'
+   $python=$utf.GetString($bytes)
+   Need ($python.Split($priorTools).Count -eq 2) 'DESKTOP_GUEST_TOOLS_ANCHOR'
+   $bytes=$utf.GetBytes($python.Replace($priorTools,$entries['tools.json']))
+  }elseif($name -eq 'maint_status.py'){
+   $bytes=$utf.GetBytes($utf.GetString($bytes).Replace('49922','50002').Replace('@@VH_GUID_21@@',"$($Vm.Id)").
+    Replace('@@VH_GUID_22@@',$newIdentity.nodeId).Replace('0000c302-facb-11e6-bd58-64006a7986d3','0000c352-facb-11e6-bd58-64006a7986d3'))
+  }elseif($name -eq 'maint-audit.sql'){
+   Need ((Hash $bytes) -ceq '@@VH_HEX_23@@') 'MAINT_SCHEMA_PIN'
+  }
+  $entries["guest/$name"]=Put "guest/$name" $bytes
+ }
+}finally{$zip.Dispose();$bundleStream.Dispose()}
+$retired=@(foreach($priorHome in '@@VH_HOST_ROOT_24@@\VirtualHypoV3-E1',$parked){
+ foreach($p in "$priorHome\admin\channel.key","$priorHome\admin\er2-02\maintenance.key"){Private $p;(Digest $p).ToLowerInvariant()}
+})
+foreach($item in @(@{name='task';destination="$adminRoot\channel.key"},@{name='maintenance';destination="$adminRoot\er2-02\maintenance.key"})){
+ $material=[Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
+ try{
+  SaveBytes $item.destination $material
+  Private $item.destination
+  $entries["keys/$($item.name)"]=Put "keys/$($item.name)" $material
+ }finally{[Security.Cryptography.CryptographicOperations]::ZeroMemory($material)}
+}
+Need ($entries['keys/task'] -cne $entries['keys/maintenance'] -and $entries['keys/task'] -notin $retired -and
+ $entries['keys/maintenance'] -notin $retired) 'WORKSTATION_KEY_INDEPENDENCE'
+$settings=@(Get-CimInstance -Namespace 'root\virtualization\v2' -ClassName Msvm_VirtualSystemSettingData `
+ -Filter ("VirtualSystemIdentifier='{0}' AND VirtualSystemType='Microsoft:Hyper-V:System:Realized'" -f $Vm.Id))
+$firmwareId=[guid]::Empty
+Need ($settings.Count -eq 1 -and [guid]::TryParse($settings[0].BIOSGUID,[ref]$firmwareId) -and $firmwareId -ne [guid]::Empty) 'WORKSTATION_FIRMWARE_ID'
+$program=[IO.File]::ReadAllBytes("$WorkPath\install-workstation-guest.py")
+Need ((Hash $program) -ceq '@@VH_HEX_25@@') 'WORKSTATION_GUEST_INSTALLER_PIN'
+$enrollmentHash=Put 'install-fresh-guest.py' $program
+$ticket=[ordered]@{action='InitializeFreshLinux';operationId=$newIdentity.operationId;storeId=$newIdentity.storeId;
+ firmwareId="$firmwareId";binding=$state.prior;initialHigh=@@VH_HISTORIC_26@@;dispatchable=$false;policyId=[guid]::NewGuid().ToString();
+ permitRef=[ordered]@{id=$permit.id;type=$permit.type;scope=$permit.scope;revision=$permit.revision;sha256=(Digest "$cfgRoot\dev.json").ToLowerInvariant()};
+ files=$entries;retiredKeys=$retired;program=$enrollmentHash}
+$digestKit=Put 'enrollment.json' ($utf.GetBytes(($ticket|ConvertTo-Json -Compress -Depth 12)))
+SaveText "$adminRoot\seed\enrollment.sha256" $digestKit
+SaveText "$WorkPath\WORKSTATION-AUTHORITY.json" ($result|ConvertTo-Json)
+return @{state=$result;enrollmentSha256=$digestKit}

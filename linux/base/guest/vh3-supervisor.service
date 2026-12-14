@@ -1,0 +1,30 @@
+[Unit]
+Description=VirtualHypo single-node execution supervisor
+Requires=vh3-preflight.service vh3tasks.slice var-lib-vh3work.mount
+After=vh3-preflight.service vh3tasks.slice var-lib-vh3work.mount
+Before=vh3-agent.service
+ConditionVirtualization=microsoft
+
+[Service]
+Type=exec
+User=root
+Group=vh3agent
+UMask=0077
+RuntimeDirectory=vh3d
+RuntimeDirectoryMode=0750
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/vh3d/d_supervisor.py
+Restart=no
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+IPAddressDeny=any
+ProtectHome=yes
+ProtectSystem=strict
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ReadWritePaths=/var/lib/vh3work /var/lib/vh3receipts
+InaccessiblePaths=/etc/vh3d/channel.key
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_SYS_PTRACE
+MemoryMax=192M
+TasksMax=16
+TimeoutStopSec=15s

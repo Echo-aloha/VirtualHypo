@@ -1,0 +1,83 @@
+// Initialize only the approved empty Linux namespace. The archived Authority is never opened.
+import assert from 'node:assert/strict';
+import {createHash, randomBytes, randomUUID} from 'node:crypto';
+import {lstatSync, readFileSync, realpathSync, writeFileSync} from 'node:fs';
+import path from 'node:path';
+import {initialize} from './initialize.mjs';
+import {canonical, digest, shape, uuid} from '../src/task-model.mjs';
+
+export const freshRoot = String.raw`@@VH_HOST_ROOT_1@@\VirtualHypoV3-Linux-Fresh-@@VH_PERIOD_2@@`;
+const installedDir = String.raw`@@VH_HOST_ROOT_3@@\VirtualHypoV3-Linux-Fresh-@@VH_PERIOD_4@@\Controller\deploy`;
+const workPackage = 'VH-LINUX-FRESH-@@VH_PERIOD_5@@';
+const oldOperation = '@@VH_GUID_6@@';
+const baselinePlan = '@@VH_HEX_7@@';
+const approval = '@@VH_HEX_8@@';
+const oldVm = '@@VH_GUID_9@@';
+const windowsVm = '@@VH_GUID_10@@';
+const oldStore = '@@VH_GUID_11@@';
+const oldDeployment = '@@VH_GUID_12@@';
+const oldNode = '@@VH_GUID_13@@';
+const oldInstallation = '@@VH_GUID_14@@';
+const oldDb = '@@VH_GUID_15@@';
+const sha = data => createHash('sha256').update(data).digest('hex');
+
+function regular(file, max) {
+  const s = lstatSync(file);
+  assert.ok(s.isFile() && s.nlink === 1 && s.size > 0 && s.size <= max && realpathSync(file) === file, 'FRESH_INPUT_FILE');
+  return readFileSync(file);
+}
+
+export function freshIdentity(intent, archive, archiveSha256) {
+  shape(intent, ['operationId','workPackage','vmId','owner','nodeId','deploymentId','storeId','installation','permitId','archiveSha256']);
+  const ids = ['operationId','vmId','nodeId','deploymentId','storeId','installation','permitId'].map(key => intent[key]);
+  const retired = new Set([oldOperation,oldVm,windowsVm,oldStore,oldDeployment,oldNode,oldInstallation,oldDb]);
+  assert.ok(intent.workPackage === workPackage && ids.every(id => uuid(id) && !retired.has(id)) &&
+    new Set(ids).size === ids.length && /^S-1-5-21-(\d+-){3}\d+$/.test(intent.owner) &&
+    /^[a-f0-9]{64}$/.test(archiveSha256) && archiveSha256 === intent.archiveSha256, 'FRESH_IDENTITY');
+  assert.ok(archive.workPackage === workPackage && archive.approvalSha256 === approval &&
+    archive.operationId === oldOperation && archive.planDigest === baselinePlan && archive.vmId === oldVm &&
+    archive.disposition === 'ABANDONED_BY_OWNER' && archive.stageUnchanged === 'OLD_ISOLATED' &&
+    archive.reservedWriterEpoch === @@VH_HISTORIC_16@@ && archive.operationContinuationDisabled === true &&
+    archive.linuxBusinessRevoked === true && archive.vmPower === 'Off' && archive.vhdReferences === 0 &&
+    archive.dispatchable === false, 'OLD_LINUX_ARCHIVE');
+  const deployment = {platform:'linux', vmId:intent.vmId, nodeId:intent.nodeId, configGeneration:2, resourcePolicyVersion:1};
+  return {deployment, floorEpoch:archive.reservedWriterEpoch+1, highWater:@@VH_HISTORIC_17@@};
+}
+
+if (import.meta.main) {
+  assert.ok(process.platform === 'win32' && import.meta.dirname === installedDir &&
+    path.win32.normalize(process.cwd()) === freshRoot && process.argv.length === 3 &&
+    process.argv[2] === '--initialize-fresh-linux' && !process.env.VH3_TEST_TRANSPORT && !process.env.VH3_SCOPE,
+    'FRESH_EXPLICIT_INIT_REQUIRED');
+  const cfgDir = path.join(freshRoot,'linux','config');
+  const admin = path.join(freshRoot,'admin');
+  const file = path.join(admin,'fresh-enrollment.json');
+  const intent = JSON.parse(regular(file,16384));
+  const archive = regular(path.join(admin,'old-linux-seal.json'),32768);
+  const permit = regular(path.join(admin,'fresh-permit-accepted.json'),4096);
+  const consent = JSON.parse(permit);
+  assert.ok(consent.operationId === intent.operationId && consent.permitId === intent.permitId &&
+    consent.owner === intent.owner && consent.scope === 'linux-dev' && consent.production === false &&
+    Number.isSafeInteger(consent.issued) && consent.issued > 0 && consent.issued <= Date.now(), 'FRESH_PERMIT_ACCEPTANCE');
+  const {deployment,floorEpoch,highWater} = freshIdentity(intent,JSON.parse(archive),sha(archive));
+  const save = (name,data) => writeFileSync(path.join(cfgDir,name),data,{flag:'wx',flush:true});
+  assert.ok(realpathSync(cfgDir) === cfgDir, 'FRESH_CONFIG_ROOT');
+  const result = initialize(freshRoot,'linux',{controllerEpoch:floorEpoch,deployment,storeId:intent.storeId,highWater});
+  const bootIdentity = {vmId:intent.vmId,nodeId:intent.nodeId,deploymentId:intent.deploymentId,
+    serviceId:'0000c341-facb-11e6-bd58-64006a7986d3',controllerEpoch:floorEpoch,
+    controllerInstanceId:randomUUID(),configGeneration:deployment.configGeneration};
+  const evidence = {version:1,kind:'FRESH_LINUX_ENROLLMENT',operationId:intent.operationId,archiveSha256:intent.archiveSha256,
+    dbId:result.dbId,storeId:intent.storeId,installation:intent.installation,prior:bootIdentity,floorEpoch,highWater};
+  const issued = consent.issued;
+  const grant = {type:'PERMANENT',owner:intent.owner,scope:'linux-dev',id:intent.permitId,installation:intent.installation,
+    dbId:result.dbId,storeId:intent.storeId,vmId:intent.vmId,nodeId:intent.nodeId,deploymentId:intent.deploymentId,
+    configGeneration:deployment.configGeneration,revision:2,issued,expires:null,profile:'linux-python-offline',
+    production:false,idleSeconds:90,historyDigest:digest(evidence)};
+  save('dev.pause',workPackage);
+  save('fresh-enrollment.json',canonical(evidence));
+  save('dev.json',canonical(grant));
+  save('dev.current',digest(grant));
+  save('ipc.key',randomBytes(32));
+  console.log(JSON.stringify({operationId:intent.operationId,vmId:intent.vmId,dbId:result.dbId,
+    newDomain:intent.storeId,floorEpoch,highWater,permitId:intent.permitId,dispatchable:false}));
+}

@@ -1,0 +1,152 @@
+#requires -Version 7.0
+#requires -RunAsAdministrator
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$Report)
+$ErrorActionPreference='Stop'
+$source=Join-Path $PSScriptRoot '..\deploy\windows-runtime-state.ps1'
+if(-not (Test-Path -LiteralPath $source)){ $source=Join-Path $PSScriptRoot '..\overlay\Controller\deploy\windows-runtime-state.ps1' }
+. $source
+$clock=[Diagnostics.Stopwatch]::StartNew()
+$result=[ordered]@{Result='FAIL';Tests=[ordered]@{}}
+$root=Join-Path $env:ProgramData ('VirtualHypo-Mount-Test-'+[guid]::NewGuid().ToString('N'))
+$mount=Join-Path $root 'mount'
+$vhd=Join-Path $root 'temporary-budget.vhdx'
+$lock=$null
+$backingId=$null
+function Copy-Policy($Source) {
+    $copy=[ordered]@{}
+    foreach($key in $Source.Keys){ $copy[$key]=$Source[$key] }
+    $copy
+}
+function Require($condition,$message){if(-not $condition){throw $message}}
+function Expect-Rejection([scriptblock]$Operation,[string]$Expected) {
+    try { $null=& $Operation } catch {
+        if ($_.Exception.Message -ceq $Expected) { return }
+        throw
+    }
+    throw "Expected rejection: $Expected"
+}
+function Set-PrivateAcl([string]$Path) {
+    $acl=Get-Acl -LiteralPath $Path
+    $acl.SetSecurityDescriptorSddlForm('O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)',
+        ([Security.AccessControl.AccessControlSections]::Owner -bor [Security.AccessControl.AccessControlSections]::Access))
+    Set-Acl -LiteralPath $Path -AclObject $acl
+}
+try {
+    $null=New-Item -ItemType Directory -Path $root
+    Set-PrivateAcl $root
+    $null=New-Item -ItemType Directory -Path $mount
+    Set-PrivateAcl $mount
+    $lock=Enter-WindowsRuntimeLock $root
+    Initialize-WindowsMountNative
+    $image=New-VHD -Path $vhd -SizeBytes 128MB -Fixed -ErrorAction Stop
+    $backingId=$image.DiskIdentifier
+    $image=Mount-VHD -Path $vhd -NoDriveLetter -Passthru -ErrorAction Stop
+    $disk=Get-Disk -Number $image.DiskNumber -ErrorAction Stop
+    Require ($image.Path -ieq $vhd -and $image.DiskIdentifier -eq $backingId -and
+        $disk.Size -eq 128MB -and $disk.PartitionStyle -eq 'RAW' -and -not $disk.IsSystem -and -not $disk.IsBoot) 'TEST_DISK_IDENTITY'
+    $null=Initialize-Disk -InputObject $disk -PartitionStyle GPT
+    $partition=New-Partition -DiskNumber $disk.Number -UseMaximumSize
+    $letter=@('Z','Y','X','W','U','T','S','Q' | Where-Object { -not (Get-PSDrive -Name $_ -ErrorAction Ignore) })[0]
+    Require ($letter -match '^[A-Z]$') 'TEST_NO_FREE_DRIVE_LETTER'
+    $drive=$letter+':\'
+    $null=Add-PartitionAccessPath -InputObject $partition -AccessPath $drive
+    $null=Format-Volume -Partition $partition -FileSystem NTFS -NewFileSystemLabel 'VH3-Mount-Test' -Confirm:$false
+    Set-PrivateAcl $drive
+    $working=Join-Path $drive 'VirtualHypoV3-WindowsRuntime'
+    $null=New-Item -ItemType Directory -Path $working
+    Set-PrivateAcl $working
+    $marker=Join-Path $working 'identity.txt'
+    [IO.File]::WriteAllText($marker,'virtualhypo test')
+    $id=Get-WindowsRuntimeFileId $marker
+    $partition=Get-Partition -DriveLetter $letter
+    $volume=Get-Volume -Partition $partition
+    $policy=[ordered]@{Version=2;DomainSha256=('a'*64);BackingPath=$vhd;MountPath=$mount
+        MountDirectoryId=[Vh3.WindowsMount]::DirectoryIdentity($mount);BackingBytes=$image.Size
+        BackingDiskId=([guid]$image.DiskIdentifier).ToString('D');BackingFileId=(Get-WindowsRuntimeFileId $vhd)
+        PartitionId=([guid]$partition.Guid).ToString('D');VolumeUniqueId=$volume.UniqueId
+        VolumePath=$volume.Path;VolumeBytes=$volume.Size}
+    Expect-Rejection { Get-WindowsRuntimeBudget $policy } 'WINDOWS_RUNTIME_MOUNT_MISSING'
+    $result.Tests.EmptyDirectoryRejected=$true
+    $budget=Initialize-WindowsRuntimeBudget $policy $root $lock -Migration
+    $result.Tests.LinkTarget=(Get-Item -LiteralPath $mount -Force).LinkTarget
+    $alias=Join-Path $budget.Root 'identity.txt'
+    Require ((Get-WindowsRuntimeFileId $alias) -ceq $id) 'TEST_FILE_ID_CHANGED'
+    $result.Tests.BothPaths=$true
+    $null=Remove-PartitionAccessPath -InputObject (Get-Partition -DriveLetter $letter) -AccessPath $drive
+    $budget=Get-WindowsRuntimeBudget $policy
+    Require ($budget.Capacity -eq $volume.Size -and $budget.Capacity -lt 129MB -and
+        (Get-WindowsRuntimeBudgetFree $budget) -le $budget.Capacity) 'TEST_VOLUME_CAPACITY'
+    $result.Tests.NoDriveLetter=$true
+    $null=Dismount-VHD -Path $vhd
+    $result.Tests.RemountInitial=$true
+    $budget=Initialize-WindowsRuntimeBudget $policy $root $lock
+    $enumBody=(Get-Item Function:Get-WindowsBudgetPartition).ScriptBlock
+    $script:enumerations=0
+    function Get-WindowsBudgetPartition($Policy,$Backing) {
+        $script:enumerations++
+        & $enumBody $Policy $Backing
+    }
+    $timing=[ordered]@{}
+    $same=Initialize-WindowsRuntimeBudget $policy $root $lock -Timing $timing
+    Require ($script:enumerations -eq 1 -and $timing.budgetFullEnumerations -eq 1 -and $timing.budgetFastPath) 'TEST_DUPLICATE_STORAGE_ENUMERATION'
+    $result.Tests.FastPathEnumerations=$script:enumerations
+    Require ($budget.Pin -ceq $same.Pin -and (Get-WindowsRuntimeFileId $alias) -ceq $id) 'TEST_REMOUNT_IDENTITY'
+    $result.Tests.RemountAndRepeat=$true
+    $storage=Get-WindowsBudgetPartition $policy (Get-WindowsBudgetBacking $policy)
+    $null=Remove-PartitionAccessPath -InputObject $storage.Partition -AccessPath ($mount+'\')
+    $null=Dismount-VHD -Path $vhd
+    $budget=Initialize-WindowsRuntimeBudget $policy $root $lock
+    Require ((Get-WindowsRuntimeFileId $alias) -ceq $id) 'TEST_MISSING_ACCESS_PATH_IDENTITY'
+    $result.Tests.RestoresMissingDirectoryAccess=$true
+    $incorrect=Copy-Policy $policy
+    $incorrect.PartitionId=[guid]::NewGuid().ToString('D')
+    Expect-Rejection { Initialize-WindowsRuntimeBudget $incorrect $root $lock } 'WINDOWS_RUNTIME_BUDGET_PARTITION'
+    $incorrect=Copy-Policy $policy
+    $incorrect.BackingFileId='0x'+'f'*32
+    Expect-Rejection { Initialize-WindowsRuntimeBudget $incorrect $root $lock } 'WINDOWS_RUNTIME_BUDGET_BACKING'
+    $incorrect=Copy-Policy $policy
+    $incorrect.VolumeUniqueId='incorrect-volume'
+    Expect-Rejection { Initialize-WindowsRuntimeBudget $incorrect $root $lock } 'WINDOWS_RUNTIME_BUDGET_VOLUME'
+    $result.Tests.WrongIdentityRejected=$true
+    $workAcl=Get-Acl -LiteralPath $budget.Root
+    $testAcl=Get-Acl -LiteralPath $budget.Root
+    $testAcl.SetSecurityDescriptorSddlForm('D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;FR;;;WD)',[Security.AccessControl.AccessControlSections]::Access)
+    try {
+        Set-Acl -LiteralPath $budget.Root -AclObject $testAcl
+        Expect-Rejection { Initialize-WindowsRuntimeBudget $policy $root $lock } 'WINDOWS_RUNTIME_STORAGE_ACL'
+    } finally { Set-Acl -LiteralPath $budget.Root -AclObject $workAcl }
+    $result.Tests.UnexpectedAclRejected=$true
+    $storage=Get-WindowsBudgetPartition $policy (Get-WindowsBudgetBacking $policy)
+    $null=Remove-PartitionAccessPath -InputObject $storage.Partition -AccessPath ($mount+'\')
+    $other=Join-Path $root 'not-a-volume'
+    $null=New-Item -ItemType Directory -Path $other
+    [IO.Directory]::Delete($mount)
+    $null=New-Item -ItemType Junction -Path $mount -Target $other
+    $junction=Copy-Policy $policy
+    $junction.MountDirectoryId=[Vh3.WindowsMount]::DirectoryIdentity($mount)
+    Set-PrivateAcl $other
+    try { $null=Initialize-WindowsRuntimeBudget $junction $root $lock; throw 'TEST_JUNCTION_ACCEPTED' }
+    catch { Require ($_.Exception.Message -cin 'WINDOWS_RUNTIME_MOUNT_TARGET','WINDOWS_RUNTIME_MOUNT_ACL') $_.Exception.Message }
+    $result.Tests.JunctionRejected=$true
+    $result.Identity=[ordered]@{FileId=$id;DiskId="$backingId";VolumePath=$volume.Path;PartitionId=$policy.PartitionId;Bytes=$volume.Size}
+    $result.Result='PASS'
+} catch {
+    $result.Error=$_.Exception.Message
+    $result.ErrorType=$_.Exception.GetType().FullName
+    $result.ScriptStackTrace=$_.ScriptStackTrace
+} finally {
+    if($lock){$lock.Dispose()}
+    if($backingId -and (Test-Path -LiteralPath $vhd)) {
+        try {
+            $verify=Get-VHD -Path $vhd
+            if ($verify.Path -ieq $vhd -and $verify.DiskIdentifier -eq $backingId) {
+                if ($verify.Attached) { Dismount-VHD -Path $vhd }
+                if (-not (Get-VHD -Path $vhd).Attached) { [IO.File]::Delete($vhd) }
+            }
+        } catch { $result.CleanupError=$_.Exception.Message }
+    }
+    $result.ElapsedMs=$clock.ElapsedMilliseconds
+    $result | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $Report -Encoding utf8
+}
+if ($result.Result -ne 'PASS' -or $result.CleanupError) { exit 1 }

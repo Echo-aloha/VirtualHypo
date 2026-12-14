@@ -1,0 +1,353 @@
+#requires -Version 7.5
+param([string]$Launcher,[string]$RunId)
+$ErrorActionPreference='Stop'
+function Need($ok,$why){if(!$ok){throw $why}}
+function Sha($f){(Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash}
+$admin=([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$repo='@@VH_LOCATION_1@@'
+$dest="$repo\test-output"
+Need ($PSCommandPath -ceq "$repo\deploy\enhanced-console.ps1" -and $Launcher -cmatch '^[0-9A-F]{64}$' -and (Sha $PSCommandPath) -ceq $Launcher) 'SOURCE'
+if(!$RunId){
+ Need (!$admin -and !((Get-Item $dest).Attributes -band [IO.FileAttributes]::ReparsePoint)) 'SCOPE'
+ $pin=[IO.File]::Open($PSCommandPath,'Open','Read','Read')
+ try{
+  Need ((Sha $PSCommandPath) -ceq $Launcher) 'DRIFT'
+  $runId=[guid]::NewGuid().ToString('N')
+  $log="$dest\enhanced-console-$runId.log"
+  $sink=[IO.StreamWriter]::new([IO.File]::Open($log,'CreateNew','Write','Read'))
+  $sink.AutoFlush=$true
+  $pipe=[IO.Pipes.NamedPipeServerStream]::new("VH3.Console.$RunId",'InOut',1,'Byte',([IO.Pipes.PipeOptions]::Asynchronous -bor [IO.Pipes.PipeOptions]::CurrentUserOnly))
+  $psi=[Diagnostics.ProcessStartInfo]::new()
+  $psi.FileName='@@VH_HOST_ROOT_2@@\PowerShell\7\pwsh.exe'
+  Need ((Get-AuthenticodeSignature $psi.FileName).Status -eq 'Valid' -and (Sha $psi.FileName) -ceq '@@VH_HEX_3@@') 'POWERSHELL'
+  $psi.WorkingDirectory=[Environment]::SystemDirectory
+  $psi.UseShellExecute=$true
+  $psi.Verb='runas'
+  $psi.WindowStyle='Hidden'
+  foreach($arg in '-NoProfile','-NonInteractive','-File',$PSCommandPath,'-RunId',$runId,'-Launcher',$Launcher){$psi.ArgumentList.Add($arg)}
+  $sink.WriteLine("$(Get-Date -Format o) script=$Launcher run=$runId")
+  "UAC log=$log"
+  $proc=[Diagnostics.Process]::Start($psi)
+  $wait=$pipe.WaitForConnectionAsync()
+  for($i=0;$i -lt 80 -and !$wait.IsCompleted -and !$proc.HasExited;$i++){Start-Sleep -Milliseconds 500}
+  Need $pipe.IsConnected 'ADMIN_CONNECTION'
+  $reader=[IO.StreamReader]::new($pipe)
+  $end=[datetime]::UtcNow.AddMinutes(35)
+  while($true){
+   $line=$reader.ReadLineAsync()
+   while(!$line.Wait(500)){Need ([datetime]::UtcNow -lt $end) 'TIMEOUT'}
+   if($null -eq $line.Result){break}
+   $sink.WriteLine("$(Get-Date -Format o) $($line.Result)")
+   $line.Result
+  }
+  Need ($proc.WaitForExit(12000)) 'WAIT_EXIT'
+  $sink.WriteLine("exit=$($proc.ExitCode)")
+  Need ($proc.ExitCode -eq 0) 'STOPPED'
+ }finally{
+  if($reader){$reader.Dispose()};if($pipe){$pipe.Dispose()};if($sink){$sink.Dispose()};$pin.Dispose()
+ }
+ "LOG_SHA256=$(Sha $log)"
+ return
+}
+Need ($admin -and $RunId -cmatch '^[a-f0-9]{32}$') 'SCOPE'
+$pipe=[IO.Pipes.NamedPipeClientStream]::new('.',"VH3.Console.$RunId",'Out','None','Identification')
+$pipe.Connect(5000)
+$report=[IO.StreamWriter]::new($pipe)
+$report.AutoFlush=$true
+function Note($msg){$report.WriteLine($msg)}
+function Fresh($p) {
+ Need (!(Test-Path -LiteralPath $p)) "EXISTS $p"
+ $acl=[Security.AccessControl.DirectorySecurity]::new()
+ $acl.SetOwner($admins)
+ $acl.SetAccessRuleProtection($true,$false)
+ foreach($sid in $admins,$system){
+  $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','ContainerInherit, ObjectInherit','None','Allow'))
+ }
+ [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($p),$acl)
+ Plain $p
+ $actual=Get-Acl -LiteralPath $p
+ Need ($actual.AreAccessRulesProtected -and $actual.GetOwner([Security.Principal.SecurityIdentifier]).Equals($admins)) 'ACL_ROOT'
+ foreach($ace in $actual.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+  Need ($ace.IdentityReference.Value -in $admins.Value,$system.Value) 'ACL_PRINCIPAL'
+ }
+}
+function GrantMedia($p,$rights){
+ Plain $p
+ $acl=Get-Acl -LiteralPath $p
+ $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($vmSid,$rights,'Allow'))
+ Set-Acl -LiteralPath $p -AclObject $acl
+ $after=Get-Acl -LiteralPath $p
+ $ok=$false
+ foreach($a in $after.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+  if($a.IdentityReference.Equals($vmSid) -and $a.AccessControlType -eq 'Allow'){$ok=$true}
+ }
+ Need $ok 'VM_MEDIA_ACCESS'
+}
+function ReadBootstrap($expected,[int]$seconds){
+ $until=[datetime]::UtcNow.AddSeconds($seconds)
+ $last='-'
+ for($i=1;$i -le 250 -and [datetime]::UtcNow -lt $until;$i++){
+  $v=Offline
+  Need ($v.State -eq 'Running') "HELPER_NOT_RUNNING $($v.State)"
+  $rid=[guid]::NewGuid().ToString('D')
+  $q=[ordered]@{major=3;minor=0;op='hello';requestId=$rid;deadlineUtc=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()+9000;binding=$pin;payload=@{}}
+  $encoded=$utf.GetBytes(($q|ConvertTo-Json -Compress -Depth 5))
+  $wire=[VirtualHypo.C1.Channel]::Pack($key,$encoded,'host')
+  $channel=[VirtualHypo.C1.Channel]::new(9000)
+  try{$raw=$channel.Exchange($vmId,$wire)}
+  catch{
+   $ex=$_.Exception.GetBaseException()
+   $last=if($ex -is [Net.Sockets.SocketException]){$ex.NativeErrorCode}else{$ex.HResult}
+   Record "BOOTSTRAP_PENDING phase=$expected attempt=$i stage=$($channel.Stage) code=$last sent=$($channel.Sent) reason=$($ex.GetType().Name)"
+   if($channel.Stage -ne 'connect' -or $channel.Sent -ne 0){throw}
+   Start-Sleep -Seconds 3
+   continue
+  }
+  $clear=[VirtualHypo.C1.Channel]::Unpack($key,$raw,'guest')
+  $reply=$utf.GetString($clear)|ConvertFrom-Json -AsHashtable -DateKind String
+  Need ($reply.requestId -ceq $rid -and $reply.op -ceq 'hello' -and $reply.major -eq 3 -and $reply.minor -eq 0 -and $reply.deadlineUtc -eq $q.deadlineUtc -and
+   $channel.Peer -ceq "$vmId/$svc" -and $reply.binding.Count -eq $pin.Count) 'BOOTSTRAP_RESPONSE'
+  foreach($field in $pin.Keys){Need ($reply.binding[$field] -ceq $pin[$field]) 'BOOTSTRAP_BINDING'}
+  $info=$reply.payload
+  Record "BOOTSTRAP peer=$($channel.Peer) request=$rid phase=$($info.phase) step=$($info.step) program=$($info.program) errno=$($info.errno) error=$($info.error) line=$($info.line) exit=$($info.exit) apt=$($info.aptExit) related=$($info.related -join ',')"
+  Need ($info.phase -ceq $expected -and $info.probeContract -eq $true) 'BOOTSTRAP_REFUSED'
+  return $info
+ }
+ throw "BOOTSTRAP_DEADLINE $last"
+}
+
+function Put($from,$to,$want){
+ Plain $from
+ Need (!(Test-Path -LiteralPath $to) -and (Get-Item $from).Length -lt 24MB) 'INPUT_SIZE'
+ $b=[IO.File]::ReadAllBytes($from)
+ Need ((Hash $b) -ieq $want) 'INPUT_DIGEST'
+ SaveBytes $to $b
+ Need ((Sha $to) -ieq $want) 'STAGE_DIGEST'
+}
+function Incident{
+ Need ((Sha "$root\pending.json") -ceq '@@VH_HEX_4@@' -and
+  (Sha "$root\writer-13.json") -ceq '@@VH_HEX_5@@' -and
+  !(Test-Path "$root\power.pending") -and !(Test-Path "$root\revoked") -and !(Test-Path "$root\writer-14.json")) 'INCIDENT'
+}
+function Held {
+ Incident
+ $s=FixedRegistration Linux
+ $task=Get-ScheduledTask -TaskPath '\' -TaskName $taskName
+ Need ($s.State -eq 'Stopped' -and $s.StartMode -eq 'Disabled' -and $task.State -eq 'Disabled' -and
+  $lease.CanRead -and [IO.File]::ReadAllText($pause) -ceq $RunId -and [IO.File]::ReadAllText("$root\stop") -ceq $RunId) 'NOT_HELD'
+}
+function AttachOnly($path){
+ $v=Offline
+ Need ($v.State -eq 'Off' -and !(Get-VMHardDiskDrive -VM $v) -and !(Get-VMDvdDrive -VM $v)) 'ATTACH_STATE'
+ $h=Add-VMHardDiskDrive -VM $v -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 0 -Path $path -Passthru
+ Set-VMFirmware -VM $v -BootOrder $h
+}
+function RecoverOff {
+ $v=Offline
+ Need ($v.State -eq 'Off' -and (Sha $disk) -ceq $pre) 'RECOVERY_STATE'
+ $drives=@(Get-VMHardDiskDrive -VM $v)
+ $dvds=@(Get-VMDvdDrive -VM $v)
+ foreach($h in $drives){Need ($h.Path -in $copyPath,$scratch,$disk) 'OTHER_DISK'}
+ foreach($dvd in $dvds){Need ($dvd.Path -ieq $iso) 'OTHER_DVD'}
+ foreach($dvd in $dvds){Remove-VMDvdDrive -VMDvdDrive $dvd -Confirm:$false}
+ foreach($h in $drives){if($h.Path -ine $disk){Remove-VMHardDiskDrive -VMHardDiskDrive $h -Confirm:$false}}
+ if(!(Get-VMHardDiskDrive -VM $v)){AttachOnly $disk}
+ Need ((InventoryD).State -eq 'Off') 'RESTORE'
+ Note 'Original boot disk retained Off'
+}
+$switched=$false
+$detached=$false
+$lease=$null
+try{
+ $common='@@VH_HOST_ROOT_6@@\VirtualHypoV3-Dev\A1\Adapter\dev-common.ps1'
+ Need ((Sha $common) -ceq '@@VH_HEX_7@@') 'COMMON'
+ . $common
+ function Record($msg){Note $msg}
+ $logName='enhanced.log'
+ $pre='@@VH_HEX_8@@'
+ $helperHash='@@VH_HEX_9@@'
+ $planHash='@@VH_HEX_10@@'
+ $work="$originalRoot\enhanced-01"
+ $seed="$work\seed"
+ $bundle="$repo\test-output\enhanced-noble-01"
+ $helper="$dest\disks\maintenance.vhdx"
+ $scratch="$dest\disks\enhanced-maint-01.vhdx"
+ $copyPath="$dest\disks\enhanced-stage-01.vhdx"
+ $iso="$dest\provision\enhanced-01.iso"
+ $backupDir="$dest\pre-enhanced-01"
+ $archive="$backupDir\linux-c1.original"
+ $vmSid=([Security.Principal.NTAccount]::new("NT VIRTUAL MACHINE\$vmId")).Translate([Security.Principal.SecurityIdentifier])
+ $pause="$linux\config\dev.pause"
+ $isoTool="$originalRoot\New-SeedIso.ps1"
+ $p1='@@VH_HOST_ROOT_11@@\VirtualHypoV3-Dev\A1P1\Adapter'
+ $v=InventoryD
+ Need ($v.State -eq 'Off' -and $v.EnhancedSessionTransportType -eq 'HvSocket' -and (Get-VMHost).EnableEnhancedSessionMode) 'SESSION'
+ Protection
+ Budget
+ Incident
+ Private $originalRoot
+ Private $root
+ foreach($x in $work,$backupDir,$scratch,$copyPath,$iso,$pause,"$root\stop"){Need (!(Test-Path -LiteralPath $x)) 'ALREADY_EXISTS'}
+ foreach($x in $dest,"$dest\disks","$dest\provision",$disk,$helper,$isoTool,$bundle,"$bundle\debs"){Plain $x}
+ Private $p1
+ Private "$p1\C1Channel.cs"
+ Private "$p1\dev-adapter.ps1"
+ $s=FixedRegistration Linux
+ $task=Get-ScheduledTask -TaskPath '\' -TaskName $taskName
+ Need ($s.State -eq 'Running' -and $s.StartMode -eq 'Manual' -and $task.State -eq 'Running' -and
+  $task.Principal.UserId -in 'SYSTEM','S-1-5-18','NT AUTHORITY\SYSTEM' -and $task.Actions.Count -eq 1 -and
+  $task.Actions[0].Execute -ieq $pwshPath -and $task.Actions[0].WorkingDirectory -ieq $p1 -and
+  $task.Actions[0].Arguments -ceq ('-NoProfile -NonInteractive -File "'+$p1+'\dev-adapter.ps1"') -and
+  (Sha "$p1\dev-adapter.ps1") -ceq '@@VH_HEX_12@@' -and
+  (Sha "$app\build\VhController-R1.exe") -ceq $hostHash) 'REGISTRATION'
+ $vd=Get-VHD -Path $helper
+ Need (!$vd.Attached -and !$vd.ParentPath -and $vd.DiskIdentifier -ieq '@@VH_GUID_13@@' -and
+  (Sha $helper) -ceq $helperHash -and (Sha $disk) -ceq $pre -and
+  (Sha $isoTool) -ceq '@@VH_HEX_14@@') 'ASSETS'
+ $origAcl=Get-Acl $disk
+ CheckDiskAcl $origAcl
+ Fresh $work
+ Fresh $backupDir
+ foreach($p in $seed,"$seed\guest","$seed\debs"){[void][IO.Directory]::CreateDirectory($p);Private $p}
+ Put "$repo\guest\enhanced_install.py" "$seed\guest\desktop.py" '@@VH_HEX_15@@'
+ Put "$repo\guest\c1_probe.py" "$seed\guest\c1_probe.py" '@@VH_HEX_16@@'
+ Put "$bundle\plan1.json" "$seed\plan.json" $planHash
+ $plan=Get-Content "$seed\plan.json" -Raw|ConvertFrom-Json -AsHashtable
+ Need ($plan.Count -eq 87) 'PLAN'
+ for($i=0;$i -lt 87;$i++){
+  $r=$plan[$i]
+  Need ($r.Package -cmatch '^[a-z0-9.+-]+$' -and $r.SHA256 -cmatch '^[0-9a-f]{64}$') 'PACKAGE'
+  Put "$bundle\debs\$($r.Package).deb" ("$seed\debs\p{0:D3}.deb" -f $i) $r.SHA256
+ }
+ $pin=[ordered]@{vmId="$vmId";serviceId=$svc;deploymentId='@@VH_GUID_17@@';nodeId='@@VH_GUID_18@@';controllerInstanceId=([guid]$RunId).ToString('D');controllerEpoch=13;configGeneration=2}
+ $key=[Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
+ SaveBytes "$seed\channel.key" $key
+ SaveText "$seed\binding.json" ($pin|ConvertTo-Json -Compress)
+ SaveText "$seed\meta-data" ("instance-id: vhdesk-"+$RunId+[char]10+"local-hostname: vhdesk-helper"+[char]10)
+ SaveText "$seed\network-config" ("version: 2"+[char]10+"ethernets: {}"+[char]10)
+ $cloud=@'
+#cloud-config
+runcmd:
+  - |
+    set -eu
+    trap 'sync; systemctl --no-block poweroff' EXIT
+    modprobe hv_sock || true
+    modprobe sr_mod || true
+    modprobe isofs || true
+    mkdir -p /mnt/vhdesk
+    mount -o ro,nodev,nosuid,noexec /dev/sr0 /mnt/vhdesk
+    rc=0
+    /usr/bin/python3 -I -B /mnt/vhdesk/guest/desktop.py || rc=$?
+    exit "$rc"
+'@
+ SaveText "$seed\user-data" ($cloud.Replace([string][char]13,'')+[char]10)
+ & $isoTool -Source $seed -Destination $iso -Label CIDATA
+ GrantMedia $iso 'ReadAndExecute'
+ $isoHash=Sha $iso
+ Note "seed=$isoHash packages=87"
+ [IO.File]::Copy($helper,$scratch,$false)
+ Need ((Sha $scratch) -ceq $helperHash) 'HELPER_COPY'
+ Set-VHD -Path $scratch -ResetDiskIdentifier -Force -Confirm:$false
+ GrantMedia $scratch 'Modify'
+ $scratchId=(Get-VHD -Path $scratch).DiskIdentifier
+ Need ($scratchId -and $scratchId -ne $vd.DiskIdentifier -and $scratchId -ne $diskId) 'HELPER_ID'
+ [IO.File]::Copy($disk,$copyPath,$false)
+ Need ((Sha $copyPath) -ceq $pre -and (Sha $disk) -ceq $pre) 'COPY'
+ GrantMedia $copyPath 'Modify'
+ Need ((Sha "$p1\C1Channel.cs") -ceq '@@VH_HEX_19@@') 'CHANNEL'
+ Add-Type -Path "$p1\C1Channel.cs"
+ Need ((InventoryD).State -eq 'Off') 'STATE'
+ Incident
+ Protection
+ SaveText $pause $RunId
+ Note 'pause=created'
+ $null=& $sc config $s.Name start= disabled
+ Need (!$LASTEXITCODE) 'DISABLE'
+ $null=& $sc stop $s.Name
+ Need (!$LASTEXITCODE) 'STOP'
+ $timer=[Diagnostics.Stopwatch]::StartNew()
+ do{Start-Sleep -Milliseconds 500;$s=FixedRegistration Linux}until($s.State -eq 'Stopped' -or $timer.Elapsed.TotalSeconds -ge 40)
+ Need ($s.State -eq 'Stopped' -and $s.ExitCode -eq 0) 'STOP_TIMEOUT'
+ SaveText "$root\stop" $RunId
+ Note 'controller=stopped adapter_stop=requested'
+ $timer.Restart()
+ do{Start-Sleep -Milliseconds 500;$task=Get-ScheduledTask -TaskPath '\' -TaskName $taskName}until($task.State -eq 'Ready' -or $timer.Elapsed.TotalSeconds -ge 35)
+ Need ($task.State -eq 'Ready' -and (Get-ScheduledTaskInfo -InputObject $task).LastTaskResult -eq 0) 'ADAPTER_STOP'
+ $null=Disable-ScheduledTask -TaskPath '\' -TaskName $taskName
+ OwnVm
+ Held
+ Note 'owner=exclusive stop=graceful pause=retained'
+ $v=InventoryD
+ Need ($v.State -eq 'Off' -and (Sha $iso) -ceq $isoHash) 'PREBOOT'
+ $detached=$true
+ Remove-VMHardDiskDrive -VMHardDiskDrive (Get-VMHardDiskDrive -VM $v) -Confirm:$false
+ AttachOnly $scratch
+ Add-VMDvdDrive -VM $v -ControllerNumber 0 -ControllerLocation 2 -Path $iso
+ $v=Offline
+ $hd=@(Get-VMHardDiskDrive -VM $v)
+ Need ($hd.Count -eq 1 -and $hd[0].Path -ieq $scratch -and (Get-VMDvdDrive -VM $v).Path -ieq $iso) 'HELPER'
+ Held
+ Protection
+ Budget
+ Start-VM -VM $v -Confirm:$false
+ Note "helper=boot disk=$scratchId"
+ Start-Sleep -Seconds 10
+ $info=ReadBootstrap 'DESK_READY' 390
+ Need ($info.maintenanceId -ceq $pin.controllerInstanceId) 'WINDOW'
+ Held
+ Budget -Running
+ $v=Offline
+ Need ($v.State -eq 'Running' -and (Get-VMHardDiskDrive -VM $v).Path -ieq $scratch -and (Get-VMDvdDrive -VM $v).Path -ieq $iso -and
+  (Sha $copyPath) -ceq $pre -and !(Get-VHD -Path $disk).Attached) 'STAGE'
+ Add-VMHardDiskDrive -VM $v -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 1 -Path $copyPath
+ Note 'staging_copy_attached=true original_attached=false'
+ Start-Sleep -Seconds 8
+ $info=ReadBootstrap 'DESK_INSTALLED' 720
+ Need ($info.maintenanceId -ceq $pin.controllerInstanceId -and $info.high -eq 125 -and $info.packages -eq 87 -and $info.installed -eq $true -and $info.receipts -cmatch '^[0-9a-f]{64}$') 'INSTALL_EVIDENCE'
+ Note "packages=87 ledger=125 receipts=$($info.receipts)"
+ WaitOff 150
+ Held
+ $v=Offline
+ $hd=@(Get-VMHardDiskDrive -VM $v)
+ Need ($hd.Count -eq 2 -and $hd.Path -icontains $copyPath -and $hd.Path -icontains $scratch -and (Get-VMDvdDrive -VM $v).Path -ieq $iso) 'DISCONNECT'
+ Remove-VMDvdDrive -VMDvdDrive (Get-VMDvdDrive -VM $v) -Confirm:$false
+ foreach($h in $hd){Remove-VMHardDiskDrive -VMHardDiskDrive $h -Confirm:$false}
+ $post=Sha $copyPath
+ Need ((Sha $disk) -ceq $pre -and (Sha $helper) -ceq $helperHash -and $post -cne $pre -and
+  (Get-VHD -Path $copyPath).DiskIdentifier -ieq $diskId -and (Test-VHD -Path $copyPath) -and !(Test-Path $archive)) 'POST_DISK'
+ Note "before=$pre after=$post"
+ Held
+ Protection
+ Budget
+ [IO.File]::Replace($copyPath,$disk,$archive,$false)
+ $switched=$true
+ Need ((Sha $archive) -ceq $pre -and (Sha $disk) -ceq $post) 'SWITCH'
+ Set-Acl -LiteralPath $disk -AclObject $origAcl
+ CheckDiskAcl (Get-Acl $disk)
+ AttachOnly $disk
+ $v=InventoryD
+ Held
+ Need ($v.State -eq 'Off' -and $v.EnhancedSessionTransportType -eq 'HvSocket') 'BOOT_TARGET'
+ Start-VM -VM $v -Confirm:$false
+ Note 'desktop_boot_requested=true'
+ $timer.Restart()
+ do{
+  Start-Sleep -Seconds 4
+  $v=InventoryD
+  $state=(Get-CimInstance -Namespace root/virtualization/v2 -ClassName Msvm_ComputerSystem -Filter "Name='$vmId'" -OperationTimeoutSec 8).EnhancedSessionModeState
+  Need ($v.State -eq 'Running') 'POWER'
+ }until($state -eq 2 -or $timer.Elapsed.TotalSeconds -ge 130)
+ Held
+ Note "vm=$vmId power=$($v.State) nic=0 enhanced=$state pending=unchanged controllers=paused"
+}catch{
+ $err=$_
+ $why=if($err.Exception.Message -cmatch '^[A-Z_]{2,60}$'){$err.Exception.Message}else{$err.Exception.GetType().Name}
+ Note "STOP line=$($err.InvocationInfo.ScriptLineNumber) code=$why hr=$($err.Exception.HResult) switched=$switched"
+ if($detached -and !$switched){
+  try{
+   if((Specific).State -ne 'Off'){WaitOff 100}
+   RecoverOff
+  }catch{Note 'preserve: no forced stop or unverified media change'}
+ }
+ exit 2
+}finally{if($lease){$lease.Dispose()};$report.Dispose();$pipe.Dispose()}

@@ -1,0 +1,372 @@
+#nullable enable
+using System.Diagnostics;
+
+namespace VirtualHypo.Windows;
+
+internal static class WindowsColdBoot
+{
+    internal const string Evidence = @"@@VH_HOST_ROOT_1@@\VirtualHypoV3-Windows\supervisor\boot.json";
+    private const string Prepare = """
+        $ErrorActionPreference='Stop'
+        $traceStartup=$env:VH3_BOOT_TIMING -ceq '1'
+        if($traceStartup){[Console]::WriteLine('VH3_BOOT_SCRIPT_START')}
+        $startupWatch=[Diagnostics.Stopwatch]::StartNew()
+        function Mark-Startup([int]$stage,[long]$from){
+            if($traceStartup){[Console]::WriteLine(('VH3_BOOT_PHASE {0} {1}' -f $stage,($startupWatch.ElapsedMilliseconds-$from)))}
+        }
+        $failureCode=20
+        $workspaceEvidence=$null
+        trap {
+            $failure=$_
+            if($failureCode -in 31,32,33,34,35,36 -and $workspaceEvidence){
+                try{
+                    $receiptPath=Join-Path $state 'workspace-start-failure.json'
+                    $prior=Get-Item -LiteralPath $receiptPath -Force -ErrorAction SilentlyContinue
+                    if(-not $prior -or ($prior -is [IO.FileInfo] -and -not ($prior.Attributes -band [IO.FileAttributes]::ReparsePoint))){
+                        $diagnostic=[ordered]@{Stage=$failureCode;Operation=$workspaceOperation;BootAtUtc=$bootAt
+                            ErrorCategory=$failure.CategoryInfo.Category.ToString();HResult=$failure.Exception.HResult;Objects=$workspaceEvidence}
+                        [IO.File]::WriteAllText($receiptPath,($diagnostic|ConvertTo-Json -Depth 4 -Compress))
+                    }
+                }catch{}
+            }
+            exit $failureCode
+        }
+
+        $state='@@VH_HOST_ROOT_2@@\VirtualHypoV3-Windows\supervisor'
+        $settings=Join-Path $state 'session.json'
+        function Read-StartupJson([string]$Path) {
+            # The supervisor's files are UTF-8 without a BOM, even on localized installations.
+            Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+        }
+
+        $cfg=Read-StartupJson $settings
+        if ($env:COMPUTERNAME -ine '@@VH_HOSTNAME_3@@' -or (Get-Item -LiteralPath $state).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'Unexpected bootstrap directory or machine'
+        }
+        $task=Get-LocalUser -Name vh3task
+        if (-not $task.Enabled -or @(Get-LocalGroupMember -SID 'S-1-5-32-544' | Where-Object SID -EQ $task.SID).Count) {
+            throw 'Unexpected task account'
+        }
+        $persistent = $cfg.persistent -eq $true
+        $failureCode=21
+        $os=Get-CimInstance Win32_OperatingSystem
+        $bootAt=$os.LastBootUpTime.ToUniversalTime().ToString('o')
+        # WORKSPACE_PREPARE_BEGIN
+        $failureCode=31
+        $workspaceOperation='READ_BOOT_AND_PIN'
+        $workspaceEvidence=[ordered]@{}
+        function Workspace-Guid($value) {
+            $id=[guid]::Empty
+            if(-not [guid]::TryParse([string]$value,[ref]$id) -or $id -eq [guid]::Empty) {
+                throw 'Missing or invalid workspace GUID'
+            }
+            $id
+        }
+        function Workspace-VolumeGuid([string]$path) {
+            if($path -notmatch '^\\\\\?\\Volume\{([0-9a-f-]{36})\}\\$') {
+                throw 'Unexpected workspace volume path'
+            }
+            Workspace-Guid $Matches[1]
+        }
+
+
+        function Assert-WorkspaceImagePath([switch]$MayBeMissing) {
+            foreach ($path in '@@VH_PROGRAM_ROOT_4@@','@@VH_HOST_ROOT_5@@\VirtualHypoV3-Windows',$state) {
+                $directory=Get-Item -LiteralPath $path -Force
+                if ($directory -isnot [IO.DirectoryInfo] -or ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                    throw 'Workspace image directory changed'
+                }
+            }
+            if (-not $MayBeMissing -or (Test-Path -LiteralPath $image)) {
+                $item=Get-Item -LiteralPath $image -Force
+                if ($item -isnot [IO.FileInfo] -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                    throw 'Workspace image path changed'
+                }
+            }
+        }
+
+        function Get-WorkspaceDisk($imageInfo,[string]$style) {
+            if ($imageInfo.Attached -ne $true -or $imageInfo.ImagePath -ine $image) {
+                throw 'Unexpected workspace image attachment'
+            }
+            $disks=@($imageInfo | Get-Disk)
+            $workspaceEvidence.DiskCount=$disks.Count
+            if ($disks.Count -ne 1) { throw 'Unexpected workspace disk count' }
+            $disk=$disks[0]
+            $workspaceEvidence.DiskNumber=$disk.Number
+            $workspaceEvidence.Size=$disk.Size
+            $workspaceEvidence.PartitionStyle=[string]$disk.PartitionStyle
+            $workspaceEvidence.Offline=$disk.IsOffline
+            if ($disk.IsBoot -ne $false -or $disk.IsSystem -ne $false -or $disk.IsOffline -ne $false -or
+                $disk.Size -ne 128MB -or $disk.PartitionStyle -ne $style) {
+                throw 'Unexpected workspace disk identity'
+            }
+            $disk
+        }
+
+        $traceAt=$startupWatch.ElapsedMilliseconds
+        $oldBoot=Join-Path $state 'boot.json'
+        $volumePin=Join-Path $state 'workspace-identity.json'
+        $image=Join-Path $state 'workspace.vhdx'
+        $commands=Join-Path $state 'workspace-setup.txt'
+        if ((Test-Path -LiteralPath $commands) -or (Test-Path -LiteralPath (Join-Path $state 'boot.pending'))) {
+            throw 'An incomplete workspace initialization requires reset'
+        }
+        $reuse = $persistent -and (Test-Path -LiteralPath $volumePin -PathType Leaf)
+        $workspaceEvidence.Reuse=$reuse
+        Assert-WorkspaceImagePath -MayBeMissing:(-not $reuse)
+        if ($reuse) {
+            foreach ($path in $volumePin,$oldBoot,$image) {
+                $item=Get-Item -LiteralPath $path -Force
+                if ($item -isnot [IO.FileInfo] -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                    throw 'Workspace or startup identity changed'
+                }
+            }
+            $previous=Read-StartupJson $oldBoot
+            $expected=Read-StartupJson $volumePin
+            $environment=Workspace-Guid $cfg.generation
+            $workspaceEvidence.SameBoot=[DateTimeOffset]::Parse($previous.BootAtUtc,[Globalization.CultureInfo]::InvariantCulture) -eq
+                [DateTimeOffset]::Parse($bootAt,[Globalization.CultureInfo]::InvariantCulture)
+            if ((Workspace-Guid $expected.EnvironmentId) -ne $environment -or
+                (Workspace-Guid $previous.EnvironmentId) -ne $environment -or $workspaceEvidence.SameBoot) {
+                throw 'The persisted environment has not entered a new boot'
+            }
+            $diskPin=Workspace-Guid $expected.DiskId
+            $partitionPin=Workspace-Guid $expected.PartitionId
+            $volumeGuidPin=Workspace-VolumeGuid $expected.VolumeId
+        } elseif ((Test-Path -LiteralPath $image) -or (Test-Path -LiteralPath $oldBoot) -or
+            (Test-Path -LiteralPath $volumePin)) {
+            throw 'The cold-start workspace already exists'
+        }
+
+        Mark-Startup 10 $traceAt
+        $taskSid=$task.SID.Value
+        $acl="D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x1301BF;;;$taskSid)"
+        $create='create vdisk file="{0}" maximum=128 type=expandable' -f $image
+        $select='select vdisk file="{0}"' -f $image
+        $failureCode=32
+        $workspaceOperation='QUERY_ATTACHMENT'
+        $traceAt=$startupWatch.ElapsedMilliseconds
+        $observedImage=if ($reuse) { Get-DiskImage -ImagePath $image }
+        $attachedBefore=$observedImage.Attached -eq $true
+        Mark-Startup 11 $traceAt
+        $workspaceEvidence.AttachedBefore=$attachedBefore
+        if (-not $attachedBefore) {
+            if (-not $reuse -and (Get-Volume -DriveLetter @@VH_DRIVE_6@@ -ErrorAction SilentlyContinue)) { throw 'Unexpected work drive' }
+            $failureCode=33
+            $workspaceOperation='DISKPART_ATTACH'
+            $setup = if ($reuse) { @($select,"attach vdisk sd=$acl") } else { @($create,$select,"attach vdisk sd=$acl") }
+            $setup | Set-Content -LiteralPath $commands -Encoding ASCII
+            try {
+                $traceAt=$startupWatch.ElapsedMilliseconds
+                & "$env:SystemRoot\System32\diskpart.exe" /s $commands | Out-Null
+                $diskpartExit=$LASTEXITCODE
+                Mark-Startup 12 $traceAt
+                $workspaceEvidence.DiskPartExit=[int]$diskpartExit
+                if ($diskpartExit) { throw 'Windows work disk initialization failed' }
+                $observedImage=$null
+            } finally { Remove-Item -LiteralPath $commands }
+        }
+        $traceAt=$startupWatch.ElapsedMilliseconds
+        if (-not $reuse) {
+            $failureCode=34
+            $workspaceOperation='ENUMERATE_NEW_DISK'
+            $disk=Get-WorkspaceDisk (Get-DiskImage -ImagePath $image) 'RAW'
+            Mark-Startup 13 $traceAt
+            $traceAt=$startupWatch.ElapsedMilliseconds
+            $workspaceOperation='CREATE_AND_PROTECT_PARTITION'
+            $access=[Security.AccessControl.AccessControlSections]::Access
+            $rootAccess="D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;FRFX;;;$taskSid)"
+            $jobAccess="D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;$taskSid)"
+            Initialize-Disk -InputObject $disk -PartitionStyle GPT -Confirm:$false
+            $null=New-Partition -DiskNumber $disk.Number -UseMaximumSize -DriveLetter @@VH_DRIVE_7@@
+            $created=@(Get-Partition -DriveLetter @@VH_DRIVE_8@@)
+            if ($created.Count -ne 1 -or $created[0].DiskNumber -ne $disk.Number) { throw 'Unexpected workspace partition' }
+            Format-Volume -DriveLetter @@VH_DRIVE_9@@ -FileSystem NTFS -NewFileSystemLabel 'VH3Work' -Confirm:$false | Out-Null
+            $rootAcl=Get-Acl -LiteralPath '@@VH_WORKDIR_10@@\'
+            $rootAcl.SetSecurityDescriptorSddlForm($rootAccess,$access)
+            if ($persistent) {
+                $administrators=[Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
+                $rootAcl.SetOwner($administrators)
+            }
+            Set-Acl -LiteralPath '@@VH_WORKDIR_11@@\' -AclObject $rootAcl
+            $null=New-Item -Path '@@VH_WORKDIR_12@@\job','@@VH_WORKDIR_13@@\job\project','@@VH_WORKDIR_14@@\job\scratch' -ItemType Directory
+            $jobAcl=Get-Acl -LiteralPath '@@VH_WORKDIR_15@@\job'
+            $jobAcl.SetSecurityDescriptorSddlForm($jobAccess,$access)
+            if ($persistent) { $jobAcl.SetOwner($administrators) }
+            Set-Acl -LiteralPath '@@VH_WORKDIR_16@@\job' -AclObject $jobAcl
+            Mark-Startup 14 $traceAt
+        } else {
+            $failureCode=35
+            $workspaceOperation='CHECK_WORKSPACE_LETTER'
+            $assigned=@(Get-Partition -DriveLetter @@VH_DRIVE_17@@ -ErrorAction SilentlyContinue)
+            $workspaceEvidence.LetterIsAssigned=$assigned.Count -gt 0
+            if ($assigned.Count -gt 0) {
+                if ($assigned.Count -ne 1 -or (Workspace-Guid $assigned[0].Guid) -ne $partitionPin) {
+                    throw 'Workspace drive letter is occupied'
+                }
+            } else {
+                if (Get-Volume -DriveLetter @@VH_DRIVE_18@@ -ErrorAction SilentlyContinue) { throw 'Workspace drive letter is occupied' }
+                $workspaceOperation='VERIFY_PARTITION_BEFORE_LETTER'
+                if (-not $observedImage) { $observedImage=Get-DiskImage -ImagePath $image }
+                $disk=Get-WorkspaceDisk $observedImage 'GPT'
+                if ((Workspace-Guid $disk.Guid) -ne $diskPin) { throw 'Workspace disk identity changed' }
+                $part=@(Get-Partition -DiskNumber $disk.Number | Where-Object {
+                    $id=[guid]::Empty
+                    [guid]::TryParse([string]$_.Guid,[ref]$id) -and $id -eq $partitionPin
+                })
+                if ($part.Count -ne 1) { throw 'Unexpected workspace partition' }
+                $volume=@(Get-Volume -Partition $part[0])
+                if ($volume.Count -ne 1 -or (Workspace-VolumeGuid $volume[0].UniqueId) -ne $volumeGuidPin) {
+                    throw 'Workspace volume identity changed'
+                }
+                $workspaceOperation='RESTORE_WORKSPACE_LETTER'
+                Set-Partition -InputObject $part[0] -NewDriveLetter V
+            }
+            Mark-Startup 14 $traceAt
+        }
+        # WORKSPACE_PREPARE_END
+        $failureCode=23
+        $traceAt=$startupWatch.ElapsedMilliseconds
+        $tpm=Get-Tpm
+        Mark-Startup 16 $traceAt
+        $traceAt=$startupWatch.ElapsedMilliseconds
+        $ek=Get-TpmEndorsementKeyInfo -HashAlgorithm Sha256
+        Mark-Startup 17 $traceAt
+        $traceAt=$startupWatch.ElapsedMilliseconds
+        $volume=Get-BitLockerVolume -MountPoint $env:SystemDrive
+        Mark-Startup 18 $traceAt
+        $traceAt=$startupWatch.ElapsedMilliseconds
+        $secureBoot=Confirm-SecureBootUEFI
+        Mark-Startup 19 $traceAt
+
+        $receipt=[ordered]@{BootAtUtc=$bootAt
+            SecureBoot=$secureBoot; TpmReady=$tpm.TpmReady; TpmEndorsementKeyDigest=[string]$ek.PublicKeyHash
+
+            BitLocker=[ordered]@{VolumeStatus=[string]$volume.VolumeStatus; ProtectionStatus=[string]$volume.ProtectionStatus
+                EncryptionPercentage=$volume.EncryptionPercentage; LockStatus=[string]$volume.LockStatus
+                ProtectorTypes=@($volume.KeyProtector | ForEach-Object {[string]$_.KeyProtectorType})}}
+        if (-not $reuse) {
+            $receipt.Activation=@(Get-CimInstance SoftwareLicensingProduct -Filter "ApplicationID='55c92734-d682-4d71-983e-d6ec3f16059f' AND PartialProductKey IS NOT NULL" |
+                Select-Object Name,LicenseStatus)
+            $winRe=& "$env:SystemRoot\System32\reagentc.exe" /info
+            $receipt.WinRE=[ordered]@{ExitCode=$LASTEXITCODE;Information=@($winRe)}
+        }
+        if ($persistent) {
+            $receipt.EnvironmentId=[string]$cfg.generation
+            $receipt.BootId=[guid]::NewGuid().ToString('D')
+        } else {
+            $receipt.Challenge=[string]$cfg.bootId
+        }
+
+        # WORKSPACE_FINAL_BEGIN
+        $failureCode=36
+        $workspaceOperation='VERIFY_FINAL_WORKSPACE_BINDING'
+        $finalAt=$startupWatch.ElapsedMilliseconds
+        Assert-WorkspaceImagePath
+        $traceAt=$startupWatch.ElapsedMilliseconds
+        $disk=Get-WorkspaceDisk (Get-DiskImage -ImagePath $image) 'GPT'
+        # First preparation already reports its earlier RAW enumeration as stage 13.
+        if ($reuse) { Mark-Startup 13 $traceAt }
+        $partition=@(Get-Partition -DriveLetter @@VH_DRIVE_19@@)
+        if ($partition.Count -ne 1 -or $partition[0].DriveLetter -ine '@@VH_WORK_DRIVE_9001@@' -or $partition[0].DiskNumber -ne $disk.Number) {
+            throw 'Unexpected workspace partition'
+        }
+        $volume=@(Get-Volume -Partition $partition[0])
+        if ($volume.Count -ne 1 -or $volume[0].DriveLetter -ine '@@VH_WORK_DRIVE_9002@@' -or $volume[0].FileSystem -ne 'NTFS' -or
+            $volume[0].FileSystemLabel -cne 'VH3Work') {
+            throw 'Unexpected workspace volume'
+        }
+        $diskId=Workspace-Guid $disk.Guid
+        $partitionId=Workspace-Guid $partition[0].Guid
+        $volumeId=Workspace-VolumeGuid $volume[0].UniqueId
+        if ($reuse -and ($diskId -ne $diskPin -or $partitionId -ne $partitionPin -or $volumeId -ne $volumeGuidPin)) {
+            throw 'Workspace identity changed'
+        }
+        Mark-Startup 21 $finalAt
+
+        $traceAt=$startupWatch.ElapsedMilliseconds
+        if ($persistent) {
+            $failureCode=22
+            foreach ($path in '@@VH_WORKDIR_20@@\job','@@VH_WORKDIR_21@@\job\project','@@VH_WORKDIR_22@@\job\scratch') {
+                $directory=Get-Item -LiteralPath $path -Force
+                if ($directory -isnot [IO.DirectoryInfo] -or ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                    throw 'Workspace directory redirected'
+                }
+            }
+            if (@(Get-ChildItem -LiteralPath '@@VH_WORKDIR_23@@\job\project','@@VH_WORKDIR_24@@\job\scratch' -Force).Count) {
+                throw 'Workspace still contains task data'
+            }
+            if (-not $reuse) {
+                $pin=[ordered]@{ EnvironmentId=[string]$cfg.generation; DiskId=[string]$disk.Guid
+                    PartitionId=[string]$partition[0].Guid; VolumeId=[string]$volume[0].UniqueId }
+                [IO.File]::WriteAllText($volumePin,($pin | ConvertTo-Json -Compress))
+            }
+        }
+        Mark-Startup 15 $traceAt
+        # WORKSPACE_FINAL_END
+
+        $failureCode=26
+        $traceAt=$startupWatch.ElapsedMilliseconds
+        [IO.File]::WriteAllText((Join-Path $state 'boot.pending'),($receipt | ConvertTo-Json -Depth 8 -Compress))
+        Mark-Startup 20 $traceAt
+        """;
+
+    // These fixed codes are recorded as service-specific SCM startup failures.
+    internal sealed class StartupException(int stage, Exception? inner = null)
+        : IOException($"WINDOWS_BOOT_STAGE_{stage}", inner)
+    {
+        internal int Stage { get; } = stage;
+    }
+
+    internal static int PrepareFailureStage(int exitCode) =>
+        exitCode is 20 or 21 or 22 or 23 or 26 or (>= 31 and <= 36) ? exitCode : 20;
+
+    internal static async Task PrepareGuest(WindowsSupervisor.Configuration configuration, CancellationToken stop, WindowsBootTiming? timing = null)
+    {
+        using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+        if (!identity.IsSystem) throw new UnauthorizedAccessException("WINDOWS_BOOT_IDENTITY");
+        var shell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
+        var start = new ProcessStartInfo(shell) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true };
+        foreach (var arg in new[] {"-NoLogo", "-NoProfile", "-NonInteractive", "-Command", Prepare}) start.ArgumentList.Add(arg);
+        if (timing is not null)
+        {
+            start.Environment["VH3_BOOT_TIMING"] = "1";
+            start.RedirectStandardOutput = true;
+        }
+        var launched = Stopwatch.GetTimestamp();
+        using var process = Process.Start(start) ?? throw new IOException("WINDOWS_BOOT_START");
+        timing?.RecordPowerShellProcess();
+        process.StandardInput.Close();
+        var trace = timing?.ReadScript(process.StandardOutput, launched);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        deadline.CancelAfter(TimeSpan.FromSeconds(100));
+        try { await process.WaitForExitAsync(deadline.Token); }
+        catch (OperationCanceledException)
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+            if (!stop.IsCancellationRequested) throw new StartupException(24);
+            throw;
+        }
+        if (trace is not null)
+        {
+            try { await trace.WaitAsync(TimeSpan.FromSeconds(1)); }
+            catch (Exception error) when (error is TimeoutException or IOException) { }
+        }
+        timing?.AddElapsed(5, launched);
+        if (process.ExitCode != 0)
+            throw new StartupException(PrepareFailureStage(process.ExitCode));
+        stop.ThrowIfCancellationRequested();
+        if (configuration.Persistent)
+        {
+            var aclAt = Stopwatch.GetTimestamp();
+            try { WindowsWorkspaceAcl.Verify(); }
+            catch (Exception error) when (!stop.IsCancellationRequested) { throw new StartupException(22, error); }
+            timing?.AddElapsed(22, aclAt);
+        }
+        var phaseAt = Stopwatch.GetTimestamp();
+        try { File.Move(Path.Combine(Path.GetDirectoryName(Evidence)!, "boot.pending"), Evidence, overwrite: configuration.Persistent); }
+        catch (IOException error) { throw new StartupException(26, error); }
+        timing?.AddElapsed(23, phaseAt);
+    }
+}

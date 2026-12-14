@@ -1,0 +1,125 @@
+#requires -Version 7.5
+# Run only from an ordinary account in a disposable copy. No real process, pipe, VM, disk or service.
+$ErrorActionPreference='Stop'
+if(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or
+ !$PSScriptRoot.StartsWith([IO.Path]::GetTempPath(),[StringComparison]::OrdinalIgnoreCase)){throw 'TEMP_ONLY'}
+function Need($ok,$code){if(!$ok){throw $code}}
+$rootDir=Split-Path $PSScriptRoot
+$asts=@{}
+foreach($file in 'dr-launch','dr-coordinator','dr-flow','dr-window'){
+ $err=$null
+ $ast=[Management.Automation.Language.Parser]::ParseFile("$rootDir\deploy\$file.ps1",[ref]$null,[ref]$err)
+ Need (!$err) "$file $err"
+ $asts[$file]=$ast
+}
+. "$rootDir\deploy\dr-flow.ps1"
+# Exercise the actual child-ticket handoff, substitute only the effects.
+foreach($fn in 'Step','Lower','InvokeGate'){
+ $def=$asts['dr-coordinator'].Find({param($x)$x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -ceq $fn},$true)
+ . ([scriptblock]::Create($def.Extent.Text))
+}
+function Digest($p){(Get-FileHash -LiteralPath $p).Hash}
+function SaveText($p,$s){[IO.File]::WriteAllText($p,$s)}
+function NowMs {1700000000000L}
+function Record {}
+function Idle($held){Need ($held -eq $model.held) 'HOLD'}
+function OffDrive($d){Need ($d -in $disk,$trial) 'MEDIA'}
+function CheckHelper($n){Need ($n -eq 3) 'DRIVES'}
+function StableDb {return @{'jobs.sqlite'=$hash;'authority.sqlite'=$hash;'project-v2.sqlite'=$hash}}
+function mark($label){
+ $trace.Add($label)
+ if($trace.Count -eq $fail){throw 'INJECTED'}
+}
+function Preflight {mark 'pre'}
+function Hold {Idle $false;mark 'hold';$model.held=$true}
+function ReleaseDemand {Idle $true;mark 'release';$model.held=$false}
+function TrialBoot {Idle $true;mark 'boot';$scope.booted=$true;$scope.trial=$hash}
+function Normal($i){Idle $false;mark "normal$i";$scope.sessions++}
+function FinalCheck {Idle $false;mark 'check'}
+function ReceivePhase($phase,$timeout,$confirm='-'){
+ mark $phase
+ if($phase.EndsWith('_go')){Need ($confirm -ceq $lowerHash) 'CAPABILITY';return 'OK'}
+ if($phase -eq 'bind_ok'){
+  $message="DR-PAIR-1|$($scope.op)|$vmId|$jobDb|$guestDb|42|5|$lowerHash|$lowerHash|$lowerHash|$lowerHash"
+  return "BOUND $($scope.op) 5 42 $((Hash $utf.GetBytes($message)).ToLowerInvariant())|DR_OK bind"
+ }
+ if($phase -eq 'layout_ok'){return 'DR_MEDIA_OK layout'}
+ if($phase.EndsWith('_ok')){return 'DR_OK '+$phase.Split('_')[0]}
+ return $lowerHash
+}
+function Hash($bytes){[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))}
+function Helper($role){
+ Idle $true
+ if($role -eq 'capture'){
+  InvokeGate install;InvokeGate layout;InvokeGate capture
+  $scope.baseline=$lowerHash;$scope.clean=$true
+ }else{InvokeGate bind;$scope.image=$lowerHash}
+}
+function SimulatedChild {
+ $stage=$args[5];$approval=$args[7]
+ Need ($args.Count -eq 8 -and $args[3] -eq "$kit\dr-window.ps1" -and $args[4] -eq '-Action' -and
+  $args[6] -eq '-Approval' -and (Digest "$kit\window.json") -ceq $approval) 'LAUNCH'
+ $t=Get-Content "$kit\window.json" -Raw|ConvertFrom-Json -AsHashtable
+ Need ($t.operationId -ceq $scope.op -and $t.action -ceq $stage -and $t.vmId -ceq $vmId -and
+  $t.expires -gt (NowMs) -and $t.expires -le (NowMs)+3600000 -and $t.idle -and $t.noTransfers -and
+  $t.isolated -and $t.databases.Count -eq 3 -and $t.program -ceq $hash -and $t.disk -ceq $hash) 'TICKET'
+ mark $stage
+ if($stage -eq 'Stage'){SaveText "$kit\reset.child" 'fixture'}
+ if($stage -eq 'Activate'){Need ($t.bound -and $t.floorEpoch -is [long] -and $t.pair -ceq $lowerHash) 'ACTIVATE'}
+ if($stage -eq 'CommitReset'){
+  $raw=Get-Content "$kit\reset.json" -Raw
+  $r=$raw|ConvertFrom-Json
+  Need ($t.proof -ceq (Lower "$kit\reset.json") -and $r.guestBindingDigest -ceq $scope.binding -and
+   $r.operationId -ceq $scope.op -and $r.seq -eq 9 -and $r.high -eq 5 -and $r.operatorSid -eq $user.Value) 'RESET'
+  $sorted=[ordered]@{}
+  foreach($k in $r.psobject.Properties.Name|Sort-Object -CaseSensitive){$sorted[$k]=$r.$k}
+  Need (($sorted|ConvertTo-Json -Compress) -ceq $raw) 'PROOF_ORDER'
+ }
+ if($stage -eq 'Finish'){Need ($t.original -ceq $hash -and $t.resetFile -ceq $scope.proof -and $scope.sessions -eq 2) 'CLOSE'}
+ SaveText "$kit\$stage-$($scope.op).once" $approval
+ $global:LASTEXITCODE=0
+}
+$proofReg="$rootDir\absent.txt"
+$pwshPath='SimulatedChild'
+$vmId=[guid]::NewGuid().ToString();$jobDb=[guid]::NewGuid().ToString();$guestDb=[guid]::NewGuid().ToString()
+$user=@{Value='TEST'};$initial=@{seq=9;eventId=[guid]::NewGuid().ToString()}
+$utf=[Text.UTF8Encoding]::new($false)
+$expected='pre hold NewBase install install_go install_ok layout layout_go layout_ok capture capture_go capture_ok Trial boot Return Seal Switch Stage bind bind_go bind_ok Activate CommitReset release normal1 normal2 hold Finish release check'.Split(' ')
+for($fail=0;$fail -le $expected.Count;$fail++){
+ $trace=[Collections.Generic.List[string]]::new()
+ $model=@{held=$false}
+ $kit="$rootDir\run-$fail";$null=New-Item -ItemType Directory $kit
+ $disk="$kit\sample.txt";$trial='trial'
+ SaveText $disk 'fixture';SaveText "$kit\dr-window.ps1" 'fixture'
+ $hash=Digest $disk;$lowerHash=$hash.ToLowerInvariant()
+ $scope=@{op=[guid]::NewGuid().ToString();vm=$vmId;program=$hash;end=(NowMs)+3600000;policy=$lowerHash;source=$hash
+  floorEpoch=42L;high=5;chain=$lowerHash;sessions=0;active=$hash;adapter=$hash;resetTool=$hash}
+ try{Invoke-DrFlow Apply;Need (!$fail) 'DID_NOT_STOP'}catch{if(!$fail -or $_.Exception.Message -cne 'INJECTED'){throw}}
+ $n=if($fail){$fail}else{$expected.Count}
+ Need (($trace -join ' ') -ceq ($expected[0..($n-1)] -join ' ')) 'SEQUENCE'
+}
+"PASS Apply $($expected.Count) boundaries, $($expected.Count) stop prefixes, ticket hashes, canonical reset proof"
+$fail=0;$trace.Clear();$model.held=$false
+Invoke-DrFlow Verify
+Need (($trace -join ' ') -ceq 'pre check') 'VERIFY_MUTATED'
+$q=@{phase='bind';requestId=$vmId;run=$scope.op;deadlineUtc=10L;vm=$vmId;confirm=$hash}
+$a=$q+@{boot=$jobDb;fact='OK'}
+CheckFrame $q $a $jobDb 9
+foreach($k in 'boot','requestId','confirm','phase','run','vm','deadlineUtc'){
+ $copy=$a.Clone();$copy[$k]='bad'
+ try{CheckFrame $q $copy $jobDb 9;throw 'ACCEPTED'}catch{if($_.Exception.Message -notin 'FRAME','CORRELATION'){throw}}
+}
+try{CheckFrame $q $a $jobDb 10;throw 'STALE'}catch{if($_.Exception.Message -ne 'FRAME'){throw}}
+'PASS Verify read-only sequence and eight rejected proofs'
+# Static linkage check. No CLI, service or privileged script is invoked.
+$def=$asts['dr-launch'].Find({param($x)$x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -ceq 'RunOrdinary'},$true)
+Need ($def.Extent.Text.Contains('submit "$out\$i.json" --wait')) 'FIXED_CALL'
+$controller=$asts['dr-coordinator'].FindAll({param($x)$x -is [Management.Automation.Language.FunctionDefinitionAst]},$true).Name
+foreach($fn in 'Preflight','Hold','Step','TrialBoot','Helper','Normal','ReleaseDemand','FinalCheck','ReceivePhase','InvokeGate'){
+ Need ($controller -ccontains $fn) "MISSING_$fn"
+}
+$window=$asts['dr-window'].ParamBlock.Parameters[0].Extent.Text
+foreach($s in 'NewBase','Trial','Return','Seal','Switch','Stage','Activate','CommitReset','Finish'){
+ Need ($window.Contains("'$s'")) 'CHILD_ACTION'
+}
+'PASS fixed CLI shape, coordinator functions and 9 offline action signatures'

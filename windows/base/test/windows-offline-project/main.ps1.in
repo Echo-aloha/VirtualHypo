@@ -1,0 +1,55 @@
+param([switch]$FailCpp)
+$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath $PSScriptRoot
+$identity = & whoami.exe
+if ($LASTEXITCODE -or $identity -notlike '*\vh3task') {
+    throw 'Expected the dedicated business identity.'
+}
+$groups = & whoami.exe /groups /fo csv /nh
+if ($LASTEXITCODE -or ($groups -match 'S-1-5-32-544')) {
+    throw 'Expected the dedicated non-admin business identity.'
+}
+$sample = Join-Path $PSScriptRoot 'data\sample.bin'
+$native = Join-Path $PSScriptRoot 'fixture-native.exe'
+$resultFile = Join-Path $PSScriptRoot 'toolchain.json'
+if ((Test-Path -LiteralPath $native) -or (Test-Path -LiteralPath $resultFile)) { throw 'Stale fixture output' }
+$env:DOTNET_CLI_HOME = Join-Path $PSScriptRoot 'dotnet-home'
+$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+$env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
+
+$cmd = & cmd.exe /d /c ver
+if ($LASTEXITCODE) { throw 'CMD failed' }
+$python = & python.exe 'check.py' $sample
+if ($LASTEXITCODE) { throw 'Python failed' }
+$node = & node.exe 'check.mjs' $sample
+if ($LASTEXITCODE) { throw 'Node.js failed' }
+$common = @('/nologo', '/EHsc', '/MT', '/W4', '/WX', ('/Fe:' + $native), 'native\sum.cpp')
+if ($FailCpp) { $common += '/DFAIL_CPP' }
+& cl.exe @common | Out-Host
+$compileExitCode = $LASTEXITCODE
+if ($compileExitCode) {
+    [ordered]@{compileExitCode=$compileExitCode;nativeRan=$false;staleOutput=(Test-Path -LiteralPath $native)} |
+        ConvertTo-Json | Set-Content -LiteralPath $resultFile -Encoding UTF8
+    exit $compileExitCode
+}
+if ($FailCpp) { throw 'A deliberate compile failure unexpectedly succeeded.' }
+$cpp = & $native $sample
+if ($LASTEXITCODE) { throw 'C++ program failed' }
+
+& dotnet.exe build 'managed\Sample.csproj' --configuration Release --nologo --configfile 'nuget.config' -p:NuGetAudit=false --disable-build-servers | Out-Host
+if ($LASTEXITCODE) { throw '.NET compilation failed' }
+$managed = & dotnet.exe 'managed\bin\Release\net10.0\Sample.dll' $sample
+if ($LASTEXITCODE) { throw '.NET program failed' }
+
+if (@($python, $node, $cpp, $managed) | Where-Object { $_ -ne '601' }) { throw 'Tool checksums disagreed' }
+[ordered]@{
+    identity=$identity
+    windowsPowerShell="$($PSVersionTable.PSVersion)"
+    cmd=($cmd | Where-Object { $_ }).Trim()
+    inputHash=(Get-FileHash -LiteralPath $sample -Algorithm SHA256).Hash
+    python=[int]$python
+    node=[int]$node
+    cpp=[int]$cpp
+    dotnet=[int]$managed
+    nativeRan=$true
+} | ConvertTo-Json | Set-Content -LiteralPath $resultFile -Encoding UTF8

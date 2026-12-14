@@ -1,0 +1,58 @@
+# A1 elevated installer, never a task submitter.
+#requires -Version 7.5
+param([Parameter(Mandatory)][ValidateSet('Stage','Handoff','Activate','Status','Stop','Start','RestartLinux','Maintenance','Revoke','Uninstall','Observe')][string]$Action,
+      [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Commit,
+      [Parameter(Mandatory)][ValidatePattern('^[A-F0-9]{64}$')][string]$Expected)
+$ErrorActionPreference='Stop'
+$repo='@@VH_LOCATION_1@@'
+if(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'ordinary caller only'}
+if($PSScriptRoot -ine "$repo\deploy" -or (git -C $repo rev-parse HEAD) -cne $Commit -or (git -C $repo status --porcelain)){throw 'candidate changed'}
+if((Get-Item -LiteralPath "$repo\test-output" -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'redirected'}
+$adminPath="$repo\deploy\dev-setup.ps1"
+$pin=[IO.File]::Open($adminPath,'Open','Read','Read')
+try{
+ $bytes=[IO.File]::ReadAllBytes("$repo\docs\manifests\dev-demand.sha256")
+ $text=[Text.Encoding]::UTF8.GetString($bytes)
+ if(!$text.Contains((Get-FileHash -LiteralPath $adminPath).Hash+'  tool/deploy/dev-setup.ps1') -or
+  !$text.Contains((Get-FileHash -LiteralPath $PSCommandPath).Hash+'  tool/deploy/dev-launch.ps1')){throw 'launcher changed'}
+ if([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -cne $Expected){throw 'unexpected bytes'}
+ $runId=[guid]::NewGuid().ToString('N')
+ $dir="$repo\test-output\dev-$runId"
+ if(Test-Path -LiteralPath $dir){throw 'occupied'}
+ [void][IO.Directory]::CreateDirectory($dir)
+ [IO.File]::WriteAllBytes("$dir\inputs.sha256",$bytes)
+ $sink=[IO.StreamWriter]::new("$dir\events.log",$false,[Text.UTF8Encoding]::new($false))
+ $sink.AutoFlush=$true
+ $pipe=[IO.Pipes.NamedPipeServerStream]::new("VirtualHypo.Dev.Install.$RunId",[IO.Pipes.PipeDirection]::InOut,1,[IO.Pipes.PipeTransmissionMode]::Byte,([IO.Pipes.PipeOptions]::Asynchronous -bor [IO.Pipes.PipeOptions]::CurrentUserOnly))
+ $psi=[Diagnostics.ProcessStartInfo]::new()
+ $psi.FileName='@@VH_HOST_ROOT_2@@\PowerShell\7\pwsh.exe'
+ if((Get-AuthenticodeSignature -LiteralPath $psi.FileName).Status -ne 'Valid' -or (Get-FileHash -LiteralPath $psi.FileName).Hash -cne '@@VH_HEX_3@@'){throw 'PowerShell changed'}
+ $psi.WorkingDirectory=[Environment]::SystemDirectory
+ $psi.UseShellExecute=$true
+ $psi.Verb='runas'
+ $psi.WindowStyle=[Diagnostics.ProcessWindowStyle]::Hidden
+ foreach($arg in '-NoProfile','-NonInteractive','-File',$adminPath,'-RunId',$runId,'-Expected',$Expected,'-Launcher',(Get-FileHash $adminPath).Hash,'-Action',$Action){$psi.ArgumentList.Add($arg)}
+ $sink.WriteLine("$(Get-Date -Format o) action=$Action candidate=$Commit run=$runId manifest=$Expected")
+ "UAC $runId at $(Get-Date -Format o)"
+ $p=[Diagnostics.Process]::Start($psi)
+ $task=$pipe.WaitForConnectionAsync()
+ for($i=0;$i -lt 360 -and !$task.IsCompleted -and !$p.HasExited;$i++){Start-Sleep -Milliseconds 500}
+ if(!$pipe.IsConnected){throw 'admin handshake failed'}
+ $reader=[IO.StreamReader]::new($pipe)
+ $until=[datetime]::UtcNow.AddMinutes(22)
+ while($true){
+  $line=$reader.ReadLineAsync()
+  while(!$line.Wait(500)){if([datetime]::UtcNow -gt $until){throw 'observation timeout, check protected evidence'}}
+  if($null -eq $line.Result){break}
+  $sink.WriteLine("$(Get-Date -Format o) $($line.Result)")
+  $line.Result
+ }
+ if(!$p.WaitForExit(15000)){throw 'exit unconfirmed'}
+ $sink.WriteLine("exit=$($p.ExitCode)")
+ if($p.ExitCode){throw "administrative step stopped $($p.ExitCode)"}
+}finally{
+ if($reader){$reader.Dispose()}
+ if($pipe){$pipe.Dispose()}
+ if($sink){$sink.Dispose()}
+ $pin.Dispose()
+}

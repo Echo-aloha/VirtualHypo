@@ -1,0 +1,193 @@
+"""One owner-started, expiring console test. No installation or command RPC."""
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+import signal
+import socket
+import sqlite3
+import stat
+import struct
+import subprocess
+import sys
+import time
+
+
+def check(ok, code):
+    if not ok:
+        raise RuntimeError(code)
+
+
+def sha(path):
+    s = path.lstat()
+    check(stat.S_ISREG(s.st_mode) and s.st_uid == 0 and not s.st_mode & 0o022, 'MODE')
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def system(*args):
+    subprocess.run(['/usr/bin/systemctl', *args], check=True, timeout=20)
+
+
+def active(name):
+    v = subprocess.check_output(['/usr/bin/systemctl', 'show', '-p', 'ActiveState', '--value', name],
+                                text=True, timeout=5).strip()
+    check(v in ('active', 'inactive'), 'SERVICE')
+    return v == 'active'
+
+
+def expired(*_):
+    raise TimeoutError('WINDOW_END')
+
+
+check(os.geteuid() == 0 and os.environ.get('SUDO_USER') == '@@VH_SERVICE_ACCOUNT_1@@' and os.isatty(0), 'CONSOLE')
+os.umask(0o077)
+os.chdir('/')
+app = Path('/usr/local/lib/vh3d')
+cfg = json.loads(Path('/mnt/window.json').read_bytes())
+run = cfg['run']
+now = lambda: time.time_ns() // 1000000
+check(len(run) == 32 and int(run, 16) > 0 and 0 < cfg['expires']-now() <= 1800000, 'SCOPE')
+limit = time.monotonic() + (cfg['expires']-now())/1000
+boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+check(boot != '@@VH_GUID_2@@', 'OLD_BOOT')
+for n, want in cfg['files'].items():
+    parent = (Path('/etc/systemd/system') if n.endswith(('.service','.slice','.mount')) else
+              Path('/usr/local/lib/vh3-maint') if n == 'er2_status.py' else app)
+    check(Path(n).name == n and sha(parent/n) == want.lower(), 'FILE_'+n)
+check(sha(Path('/usr/local/lib/vh3-maint/c1_probe.py')) == sha(app/'c1_probe.py'), 'WIRE')
+sys.path.insert(0, str(app))
+import c1_probe as wire
+import d_model as model
+import er2_recovery as old
+import d_runner as runner
+
+fence = model.CONF/'er2.json'
+saved = model.CONF/'er2.json.er3'
+seal = sha(fence)
+check(not os.path.lexists(saved) and not os.path.lexists(model.CONF/'er-maintenance.json'), 'FENCES')
+pin = wire.decode((model.CONF/'binding.json').read_bytes())
+check(pin['vmId'] == '@@VH_GUID_3@@', 'VM')
+source = Path('/etc/vh3-maint/channel.key')
+model.protected(source)
+management = source.read_bytes()
+check(len(management) == 32, 'KEY')
+derive = lambda label: hmac.digest(management, ('VH3-ER3/'+label+'/'+run).encode('ascii'), 'sha256')
+proof_key = derive('proof')
+agent, maint = 'vh3-agent.service', 'vh3-maint.service'
+drop = Path('/run/systemd/system/vh3-maint.service.d')
+override = drop/'er3.conf'
+temp = Path('/run/vh3-er3-test')
+check(not os.path.lexists(drop) and not os.path.lexists(temp), 'TEMP')
+check(active(agent) and active(maint) and active('vh3-supervisor.service'), 'BASELINE')
+seen = set()
+
+
+def snapshot(final):
+    path = model.ROOT/'receipts.db'
+    s = object.__new__(model.Store)
+    s.path, s.head, s.file_id = path, model.ROOT/'head', path.stat().st_ino
+    s.base, s.instance = model.digest(pin), old.STORE
+    s.db = sqlite3.connect(path.as_uri()+'?mode=ro', uri=True, timeout=1)
+    try:
+        s.db.execute('PRAGMA trusted_schema=OFF')
+        s.db.execute('BEGIN')
+        s.verify()
+        row = s.record(old.ATTEMPT)
+        check(old.validated(old.ATTEMPT,row) and s.unresolved() is None, 'HISTORY')
+        d = model.digest(row['bootRetirement'])
+        check(d == '@@VH_HEX_4@@', 'PROOF')
+        check(s.seq == (125 if final else 97) and runner.zero() and runner.root_ok()
+              and not any(model.WORK.iterdir()), 'IDLE')
+        writer = wire.decode((model.ROOT/'writer.json').read_bytes())
+        check(writer['controllerEpoch'] == (10 if final else 7), 'EPOCH')
+        audit = []
+        for a, in s.db.execute("SELECT attempt FROM audit WHERE seq>97 AND kind='intent' ORDER BY seq"):
+            r = s.record(a)
+            check(set(r) == {'intent','decision','start','result','ack','cleanup','receipt'} and
+                  r['receipt']['success'] and r['result']['zero'] and r['start']['uid'] == 38102 and
+                  runner.launch_record(a,r['start']) == model.digest(r['start']), 'ATTEMPT')
+            audit.append(dict(attempt=a, launch=model.digest(r['start']), receipt=model.digest(r['receipt']),
+                              request=r['intent']['requestId'], cleanup=r['receipt']['cleanupOpId']))
+        check(len(audit) == (4 if final else 0), 'COUNT')
+        return dict(proof=d, high=s.seq, chain=s.chain, writer=writer, attempts=audit, zero=True, empty=True)
+    finally:
+        s.db.close()
+
+
+def gate(phase, a=True, m=True, evidence=None):
+    check(active(agent) == a and active(maint) == m and active('vh3-supervisor.service'), 'UNITS')
+    check(wire.network()['offline'], 'NETWORK')
+    print('ER3',phase,flush=True)
+    while time.monotonic() < limit and now() < cfg['expires']:
+        try:
+            conn, peer = server.accept()
+        except TimeoutError:
+            continue
+        with conn:
+            end = time.monotonic()+4
+            check(peer[0] == socket.VMADDR_CID_HOST, 'HOST')
+            size, = struct.unpack('>I', wire.read_exact(conn,4,end))
+            check(0 < size <= 2048, 'SIZE')
+            q = wire.unpack(proof_key,wire.read_exact(conn,size,end))
+            check(set(q) == {'phase','requestId','run','deadlineUtc','ack'} and q['run'] == run and
+                  q['phase'] in (phase, 'ABORT') and type(q['ack']) is bool and wire.valid_uuid(q['requestId']) and
+                  q['requestId'] not in seen and now() < q['deadlineUtc'] <= now()+10000 and
+                  len(seen) < 32 and now() < cfg['expires'], 'STEP')
+            seen.add(q['requestId'])
+            conn.settimeout(2)
+            conn.sendall(wire.pack(proof_key,dict(q,boot=boot,agent=a,maintenance=m,offline=True,
+                                                  evidence=evidence,seal=seal),'guest'))
+            if q['phase'] == 'ABORT':
+                expired()
+            if q['ack']:
+                return
+    expired()
+
+
+for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+    signal.signal(sig,expired)
+with socket.socket(socket.AF_VSOCK,socket.SOCK_STREAM) as server:
+    server.bind((socket.VMADDR_CID_ANY,49923))
+    server.listen(1)
+    server.settimeout(1)
+    gate('READY',evidence=snapshot(False))
+    try:
+        system('stop',agent)
+        gate('AGENT_OFF',a=False)
+    finally:
+        system('start',agent)
+    try:
+        system('stop',maint)
+        gate('MAINT_OFF',m=False)
+        drop.mkdir(mode=0o700)
+        with temp.open('xb') as f:
+            f.write(derive('test'))
+        with override.open('x') as f:
+            f.write('[Service]\nLoadCredential=\nLoadCredential=maintenance:/run/vh3-er3-test\n')
+        system('daemon-reload')
+        system('start',maint)
+        gate('TEMP')
+    finally:
+        if override.exists():
+            system('stop',maint)
+            override.unlink()
+        if drop.exists():
+            drop.rmdir()
+        if temp.exists():
+            temp.unlink()
+        system('daemon-reload')
+        system('start',maint)
+    gate('RESTORED')
+    check(sha(fence) == seal and not os.path.lexists(saved), 'FENCE_CHANGED')
+    try:
+        fence.rename(saved)
+        gate('OPEN')
+        gate('DRAIN')
+    finally:
+        if saved.exists():
+            check(sha(saved) == seal and not os.path.lexists(fence), 'FENCE_CONFLICT')
+            saved.rename(fence)
+    check(sha(fence) == seal and source.read_bytes() == management, 'RESTORE')
+    gate('FINAL',evidence=snapshot(True))
+print('ER3 COMPLETE',flush=True)

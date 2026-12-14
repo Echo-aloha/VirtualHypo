@@ -1,0 +1,36 @@
+# Phase 01-A2-R1 only. Register ONE pre-staged node, or remove its stopped registration.
+# No file deployment, ACL edits, service start, credential prompts or VM operations.
+[CmdletBinding(SupportsShouldProcess, ConfirmImpact='High')]
+param(
+    [Parameter(Mandatory)][ValidateSet('Register','Unregister')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('linux','windows')][string]$Node
+)
+$ErrorActionPreference = 'Stop'
+$role = $Node.ToLowerInvariant()
+$shortName = if ($role -eq 'linux') { 'Linux' } else { 'Windows' }
+$name = "VirtualHypoV3-A2-$shortName"
+$account = "NT SERVICE\$name"
+$app = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'VirtualHypoV3-A2-R1\Controller'
+$hostExe = Join-Path $app 'build\VhController-R1.exe'
+$commandLine = '"{0}" scm a2 {1}' -f $hostExe,$role
+$state = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) "VirtualHypoV3-A2-R1\$role"
+$existing = Get-CimInstance Win32_Service -Filter "Name='$name'"
+$sc = Join-Path ([Environment]::SystemDirectory) 'sc.exe'
+if ($Action -eq 'Register') {
+    if ($existing) { throw "Service name occupied: $name" }
+    foreach ($item in @($hostExe, "$app\build\node.exe", "$app\src\node-entry.mjs", "$state\config\client.sid", "$state\config\service.json", "$state\state\jobs.sqlite", "$state\state\authority.sqlite")) {
+        if (!(Test-Path -LiteralPath $item -PathType Leaf)) { throw "Missing approved deployment file: $item" }
+    }
+    if ($PSCmdlet.ShouldProcess($name, 'Create demand-start virtual-account service')) {
+        & $sc create $name type= own start= demand binPath= $commandLine obj= $account
+        if ($LASTEXITCODE) { throw "Registration failed: $LASTEXITCODE" }
+    }
+} else {
+    if (!$existing -or $existing.PathName -cne $commandLine -or $existing.StartName -ine $account -or $existing.State -ne 'Stopped') {
+        throw "Registration missing, changed or running: $name"
+    }
+    if ($PSCmdlet.ShouldProcess($name, 'Delete stopped A2 service registration')) {
+        & $sc delete $name
+        if ($LASTEXITCODE) { throw "Unregistration failed: $LASTEXITCODE" }
+    }
+}

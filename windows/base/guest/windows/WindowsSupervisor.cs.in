@@ -1,0 +1,327 @@
+#nullable enable
+using System.Buffers.Binary;
+using System.IO.Pipes;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace VirtualHypo.Windows;
+
+internal static class WindowsSupervisor
+{
+    internal const string ServiceName = "VirtualHypoV3-WindowsSupervisor";
+    internal const string PipeName = "VirtualHypoV3.Windows.Supervisor";
+    private const int MaxFrame = 12 * 1024 * 1024;
+    private const string Workspace = @"@@VH_WORKDIR_1@@\job\project";
+    private const string Scratch = @"@@VH_WORKDIR_2@@\job\scratch";
+    private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web)
+    {
+        PropertyNameCaseInsensitive = false,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        RespectRequiredConstructorParameters = true
+    };
+
+    internal sealed record Configuration(Guid Generation, Guid BootId, string AgentSid, bool Persistent = false);
+    internal sealed record Request(Guid Generation, Guid Attempt, string Op, WindowsTaskRunner.Input? Input, byte[]? Project,
+        Guid PackageId = default, string? BindingDigest = null, WindowsPackageRoute.Permit? Permit = null,
+        WindowsPackageRoute.Project? Container = null, Guid TaskId = default, WindowsPackageStream.Validation? Acceptance=null);
+    internal sealed record Cleanup(long StartedAt, long EndedAt, bool Removed,
+        bool TaskContentsCleared = false, bool WorkVolumeRetained = false);
+    internal sealed record Reply(Guid Generation, Guid Attempt, string State, WindowsTaskRunner.Result? Result,
+        Cleanup? Receipt = null, string? Error = null, string? ExecutionPhase = null,
+        WindowsSupervisorPackages.Result? PackageResult = null, WindowsSupervisorPackages.Description? Offered = null,
+        string? PackageTrace = null);
+    private enum ExecutionPhase { PreparingVolume, PreparingProcess, ProcessStarted }
+
+    internal static async Task Listen(Configuration settings, CancellationToken stop)
+    {
+        using var supervisorIdentity = WindowsIdentity.GetCurrent();
+        if (!supervisorIdentity.IsSystem || settings.Generation == Guid.Empty || settings.BootId == Guid.Empty)
+            throw new UnauthorizedAccessException("WINDOWS_SUPERVISOR_IDENTITY");
+        var agentSid = new SecurityIdentifier(settings.AgentSid);
+        var agentAccount = (SecurityIdentifier)new NTAccount("NT SERVICE", "vh3agent").Translate(typeof(SecurityIdentifier));
+        if (agentSid != agentAccount)
+            throw new UnauthorizedAccessException("WINDOWS_SUPERVISOR_AGENT");
+        var pipeSecurity = new PipeSecurity();
+        pipeSecurity.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        pipeSecurity.AddAccessRule(new PipeAccessRule(supervisorIdentity.User!, PipeAccessRights.FullControl, AccessControlType.Allow));
+        pipeSecurity.AddAccessRule(new PipeAccessRule(agentSid, PipeAccessRights.ReadWrite, AccessControlType.Allow));
+        CancellationTokenSource? activeCancellation = null;
+        var accepted = new HashSet<Guid>();
+        Guid attempt = Guid.Empty;
+        Task<WindowsTaskRunner.Result>? active = null;
+        Task<Cleanup>? cleanup = null;
+        int executionPhase = (int)ExecutionPhase.PreparingVolume;
+        bool streamed = false;
+        using var dataLife = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        using var data = new WindowsPackageRoute(dataLife.Token);
+        WindowsSupervisorPackages? packages = null;
+        WindowsSupervisorPackages? validationPackages = null;
+        WindowsPackageStream.Validation? validation = null;
+        bool validationRetired = false;
+        Task? dataListener = null;
+
+        try
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                using var pipe = NamedPipeServerStreamAcl.Create(PipeName, PipeDirection.InOut, 1,
+                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096, pipeSecurity);
+                await pipe.WaitForConnectionAsync(stop);
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                deadline.CancelAfter(TimeSpan.FromSeconds(10));
+                try
+                {
+                    var request = await Read<Request>(pipe, deadline.Token);
+                    bool allowed = false;
+                    pipe.RunAsClient(() =>
+                    {
+                        using var caller = WindowsIdentity.GetCurrent();
+                        allowed = caller.User == agentSid;
+                    });
+                    if (!allowed || request.Generation != settings.Generation || request.Attempt == Guid.Empty)
+                        throw new UnauthorizedAccessException("WINDOWS_SUPERVISOR_BINDING");
+                    string status;
+                    WindowsTaskRunner.Result? result = null;
+                    Cleanup? receipt = null;
+                    string? errorCode = null;
+                    WindowsSupervisorPackages.Result? packageResult = null;
+                    WindowsSupervisorPackages.Description? offered = null;
+                    switch (request.Op)
+                    {
+                        case "package-arm" when settings.Persistent && request.Permit is { } permit &&
+                            permit.Ticket.EnvironmentId == settings.Generation && permit.Ticket.BootId == settings.BootId:
+                            var ticket=permit.Ticket;
+                            if(ticket.Acceptance is { } gate)
+                            {
+                                if(validationRetired||active is not null||attempt!=Guid.Empty||request.Attempt!=gate.RunId||
+                                    validation is not null&&validation!=gate)
+                                    throw new InvalidDataException("PACKAGE_ACCEPTANCE_SUPERVISOR");
+                                bool first=validation is null;
+                                validation=gate;
+                                validationPackages??=new WindowsSupervisorPackages(settings.BootId,acceptance:true);
+                                dataListener??=data.ServePipe(WindowsPackageEndpoint.SupervisorPipe,agentSid);
+                                if(dataListener.IsCompleted)await dataListener;
+                                if(first)WindowsPackageEndpoint.RequireTaskAccountDenied(WindowsPackageEndpoint.SupervisorPipe);
+                                if(ticket.Direction=="input")
+                                {
+                                    var fixedInput=new WindowsPackageRoute.Project(WindowsPackageAcceptance.InputPath,WindowsPackageAcceptance.Input);
+                                    if(request.Container!=fixedInput||ticket.Size!=fixedInput.Descriptor.Size||
+                                        ticket.Sha256!=fixedInput.Descriptor.Sha256)
+                                        throw new InvalidDataException("PACKAGE_ACCEPTANCE_FIXTURE");
+                                    data.Arm(permit,(link,ct)=>validationPackages.Receive(link,fixedInput,ct));
+                                }
+                                else data.Arm(permit,validationPackages.Send);
+                                status="ARMED";
+                                break;
+                            }
+                            if(validation is not null&&!validationRetired)
+                                throw new InvalidDataException("PACKAGE_ACCEPTANCE_OPEN");
+                            if(ticket.Direction=="input"
+                                ? ticket.TaskId!=request.Attempt || active is not null && cleanup?.IsCompletedSuccessfully!=true
+                                : !streamed || ticket.AttemptId!=attempt || request.Attempt!=attempt ||
+                                    active?.IsCompletedSuccessfully!=true || cleanup is not null)
+                                throw new InvalidDataException("PACKAGE_SUPERVISOR_BINDING");
+                            packages??=new WindowsSupervisorPackages(settings.BootId);
+                            dataListener??=data.ServePipe(WindowsPackageEndpoint.SupervisorPipe,agentSid);
+                            if(dataListener.IsCompleted)await dataListener;
+                            if(ticket.Direction=="input")
+                            {
+                                var container=request.Container??throw new InvalidDataException("PACKAGE_INPUT_DESCRIPTOR");
+                                data.Arm(permit,(link,ct)=>packages.Receive(link,container,ct));
+                            }
+                            else data.Arm(permit,packages.Send);
+                            status="ARMED";
+                            break;
+                        case "package-validation-result" when validation is not null && !validationRetired &&
+                            request.Attempt==validation.RunId && request.Acceptance==validation &&
+                            validationPackages?.InputSealed==true && active is null:
+                            offered=validationPackages.Prepare(request.PackageId,validation.RunId,validation.ReleaseDigest,
+                                WindowsPackageAcceptance.Result());
+                            status="PRESENT";
+                            break;
+                        case "package-validation-clear" when settings.Persistent && request.Acceptance is { } ending &&
+                            request.Attempt==ending.RunId && (validation is null||validation==ending) && active is null:
+                            await data.CancelAndDrain(deadline.Token);
+                            validationPackages?.Clear(Guid.Empty);
+                            validation=ending;
+                            validationRetired=true;
+                            status="CLEARED";
+                            break;
+                        case "package-cancel" when settings.Persistent && request.PackageId!=Guid.Empty:
+                            data.Cancel(request.PackageId);
+                            status="CANCELLED";
+                            break;
+                        case "package-result" when streamed && request.Attempt==attempt && packages is not null &&
+                            active?.IsCompletedSuccessfully==true && cleanup is null && request.BindingDigest is not null:
+                            offered=packages.Prepare(request.PackageId,attempt,request.BindingDigest,active.Result);
+                            status="PRESENT";
+                            break;
+                        case "run" or "package-run" when (active is null || (settings.Persistent && cleanup?.IsCompletedSuccessfully == true)) &&
+                            request.Input is not null:
+                            if(validation is not null&&!validationRetired)
+                                throw new InvalidDataException("PACKAGE_ACCEPTANCE_OPEN");
+                            streamed=request.Op=="package-run";
+                            if (streamed
+                                ? !settings.Persistent || packages is null || request.Project is not null || request.PackageId==Guid.Empty
+                                : settings.Persistent || request.Project is null || request.PackageId!=Guid.Empty)
+                                throw new InvalidDataException("PACKAGE_RUN_BINDING");
+                            if (accepted.Count >= 1024 || !accepted.Add(request.Attempt))
+                                throw new InvalidDataException("WINDOWS_SUPERVISOR_ATTEMPT");
+                            Stream project = streamed ? packages!.Claim(request.PackageId,request.TaskId,request.BindingDigest,
+                                request.Attempt,request.Input) :
+                                new MemoryStream(request.Project!,writable:false);
+                            activeCancellation?.Dispose();
+                            activeCancellation = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                            var taskToken = activeCancellation.Token;
+                            cleanup = null;
+                            Volatile.Write(ref executionPhase, (int)ExecutionPhase.PreparingVolume);
+                            attempt = request.Attempt;
+                            // Acknowledge this intent promptly. The trusted volume check still
+                            // finishes before the first business process can start.
+                            active = Task.Run(async () =>
+                            {
+                                using var source = project;
+                                await WindowsWorkVolume.Verify(remove: false, stop);
+                                Volatile.Write(ref executionPhase, (int)ExecutionPhase.PreparingProcess);
+                                return await WindowsTaskRunner.Execute(source, request.Input,
+                                    Workspace, Scratch, taskToken,
+                                    () => Volatile.Write(ref executionPhase, (int)ExecutionPhase.ProcessStarted));
+                            }, CancellationToken.None);
+                            status = "ACCEPTED";
+                            break;
+                        case "result" when request.Attempt == attempt && active is not null &&
+                            request.Input is null && request.Project is null:
+                            result = active.IsCompletedSuccessfully ? active.Result : null;
+                            status = result is not null ? "PRESENT" : active.IsCompleted ? "UNRESOLVED" : "IN_PROGRESS";
+                            if(streamed && result is not null)
+                            {
+                                packageResult=WindowsSupervisorPackages.Summarize(result);
+                                result=null;
+                            }
+                            errorCode = Fault(active);
+                            break;
+                        case "cancel" when request.Attempt == attempt && active is not null &&
+                            request.Input is null && request.Project is null:
+                            status = active.IsCompleted ? "ALREADY_TERMINAL" : "ACCEPTED";
+                            data.Cancel(Guid.Empty);
+                            if (!active.IsCompleted) await activeCancellation!.CancelAsync();
+                            break;
+                        case "finalize" when request.Attempt == attempt && active?.IsCompletedSuccessfully == true &&
+                            request.Input is null && request.Project is null && cleanup is null:
+                            cleanup = Task.Run(async () =>
+                            {
+                                var started = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                                await data.CancelAndDrain(stop);
+                                if (settings.Persistent)
+                                {
+                                    await WindowsWorkVolume.Verify(remove: false, stop);
+                                    WorkspaceFiles.ClearDirectory(Workspace, stop);
+                                    WorkspaceFiles.ClearDirectory(Scratch, stop);
+                                    if (Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(Workspace)!)
+                                        .Any(path => !string.Equals(path, Workspace, StringComparison.OrdinalIgnoreCase) &&
+                                            !string.Equals(path, Scratch, StringComparison.OrdinalIgnoreCase)))
+                                        throw new InvalidDataException("WORKSPACE_LAYOUT");
+                                }
+                                else await WindowsWorkVolume.Verify(remove: true, stop);
+                                if(streamed)packages!.Clear(Guid.Empty);
+                                return new Cleanup(started, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), !settings.Persistent,
+                                    TaskContentsCleared: settings.Persistent, WorkVolumeRetained: settings.Persistent);
+                            }, CancellationToken.None);
+                            status = "IN_PROGRESS";
+                            break;
+                        case "queryCleanup" when request.Attempt == attempt && request.Input is null && request.Project is null:
+                            receipt = cleanup?.IsCompletedSuccessfully == true ? cleanup.Result : null;
+                            status = receipt is not null ? "PRESENT" : cleanup?.IsCompleted == false ? "IN_PROGRESS" : "UNRESOLVED";
+                            errorCode = cleanup is null ? "WINDOWS_CLEANUP_NOT_STARTED" : Fault(cleanup);
+                            break;
+                        default:
+                            status = "REFUSED";
+                            break;
+                    }
+                    string? progress = request.Op == "result" && (status is "PRESENT" or "IN_PROGRESS" or "UNRESOLVED")
+                        ? ((ExecutionPhase)Volatile.Read(ref executionPhase)) switch
+                        {
+                            ExecutionPhase.PreparingVolume => "PREPARING_VOLUME",
+                            ExecutionPhase.PreparingProcess => "PREPARING_PROCESS",
+                            ExecutionPhase.ProcessStarted => "PROCESS_STARTED",
+                            _ => throw new InvalidOperationException("WINDOWS_SUPERVISOR_PHASE")
+                        }
+                        : null;
+                    await Write(pipe, new Reply(settings.Generation, request.Attempt, status, result, receipt, errorCode, progress,
+                        packageResult,offered,request.Op=="package-validation-clear"&&status=="CLEARED"
+                           ?data.ReadDiagnostic(request.Acceptance!.RunId):null), deadline.Token);
+                }
+                catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException or
+                    OperationCanceledException)
+                {
+                    // Only the current connection is discarded. A run intent is never reopened.
+                }
+            }
+        }
+        finally
+        {
+            await dataLife.CancelAsync();
+            if(dataListener is not null)
+                try { await dataListener; } catch(OperationCanceledException) { }
+            if (activeCancellation is not null) await activeCancellation.CancelAsync();
+            if (active is not null)
+            {
+                try { await active; }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or
+                    OperationCanceledException or TimeoutException or System.ComponentModel.Win32Exception or JsonException)
+                {
+                    Console.Error.WriteLine("WINDOWS_TASK_UNRESOLVED");
+                }
+            }
+            if (cleanup is not null)
+            {
+                try { await cleanup; }
+                catch (Exception error) when (error is IOException or OperationCanceledException or TimeoutException or
+                    UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+                {
+                    Console.Error.WriteLine("WINDOWS_TASK_CLEANUP_UNRESOLVED");
+                }
+            }
+            activeCancellation?.Dispose();
+        }
+    }
+
+    private static string? Fault(Task task)
+    {
+        if (task.IsCanceled) return "WINDOWS_SUPERVISOR_CANCELLED";
+        var error = task.Exception?.GetBaseException();
+        if (error is null) return null;
+        // A work item or its output can influence exception text. Only fixed
+        // supervisor reasons and error categories are sent through the channel.
+        return error.Message switch
+        {
+            "WINDOWS_VOLUME_PROCESS" or "WINDOWS_VOLUME_TIMEOUT" or "WINDOWS_VOLUME_IDENTITY" or "WINDOWS_TASK_PROFILE" or
+            "WORKSPACE_VOLUME" or "WORKSPACE_NOT_EMPTY" => error.Message,
+            _ => error is System.ComponentModel.Win32Exception ? "WINDOWS_NATIVE_START_FAILURE" : "WINDOWS_SUPERVISOR_FAULT"
+        };
+    }
+
+    internal static async Task<T> Read<T>(Stream stream, CancellationToken token)
+    {
+        var header = new byte[4];
+        await stream.ReadExactlyAsync(header, token);
+        int length = BinaryPrimitives.ReadInt32BigEndian(header);
+        if (length is < 1 or > MaxFrame) throw new InvalidDataException("WINDOWS_SUPERVISOR_FRAME");
+        byte[] bytes = new byte[length];
+        await stream.ReadExactlyAsync(bytes, token);
+        return JsonSerializer.Deserialize<T>(bytes, Wire) ?? throw new InvalidDataException("WINDOWS_SUPERVISOR_NULL");
+    }
+
+    internal static async Task Write<T>(Stream stream, T value, CancellationToken token)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(value, Wire);
+        if (bytes.Length is < 1 or > MaxFrame) throw new InvalidDataException("WINDOWS_SUPERVISOR_FRAME");
+        var header = new byte[4];
+        BinaryPrimitives.WriteInt32BigEndian(header, bytes.Length);
+        await stream.WriteAsync(header, token);
+        await stream.WriteAsync(bytes, token);
+        await stream.FlushAsync(token);
+    }
+}

@@ -1,0 +1,55 @@
+#requires -Version 7.0
+$ErrorActionPreference='Stop'
+$source=Join-Path $PSScriptRoot '..\deploy\windows-run-automatic.ps1'
+$errors=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile($source,[ref]$null,[ref]$errors)
+if($errors){throw 'Parse failed'}
+$fn=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Publish'},$true)
+. ([scriptblock]::Create($fn.Extent.Text))
+$progress=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Publish-Progress'},$true)
+. ([scriptblock]::Create($progress.Extent.Text))
+Add-Type -TypeDefinition @'
+public static class VhPublishTest {
+    public static async System.Threading.Tasks.Task Release(System.IO.FileStream reader) {
+        await System.Threading.Tasks.Task.Delay(90).ConfigureAwait(false);
+        reader.Dispose();
+    }
+}
+'@
+$dir=[IO.Directory]::CreateTempSubdirectory('vh-publish-').FullName
+$invocation=[guid]::NewGuid().ToString('N')
+$vmId=[guid]::NewGuid()
+$started=[DateTimeOffset]::UtcNow
+$runtimePolicy=@{}
+$report=Join-Path $dir 'last.json'
+$tmpPath=Join-Path $dir ($invocation+'.partial')
+$reader=$null
+try {
+    Publish 'BOOTING'
+    $reader=[IO.File]::Open($report,'Open','Read','ReadWrite')
+    $timer=[VhPublishTest]::Release($reader)
+    Publish 'READY' @{Generation=1}
+    $null=$timer.GetAwaiter().GetResult()
+    $reader.Dispose()
+    $r=Get-Content -LiteralPath $report -Raw|ConvertFrom-Json
+    if($r.Phase -cne 'READY' -or $r.Generation -ne 1 -or $r.Dispatchable -ne $false -or (Test-Path $tmpPath)){throw 'Wrong publication'}
+    $reader=[IO.File]::Open($report,'Open','Read','ReadWrite')
+    $watch=[Diagnostics.Stopwatch]::StartNew()
+    try {Publish 'RECOVERED';throw 'Unexpected success'}catch [UnauthorizedAccessException],[IO.IOException] {}
+    if($watch.ElapsedMilliseconds -gt 5000 -or (Get-Content $report -Raw|ConvertFrom-Json).Phase -cne 'READY'){throw 'Failed publication'}
+    $maintenanceMode=$false
+    $publicationFailure=$null
+    Publish-Progress 'RECOVERING' @{}
+    if(!$publicationFailure -or (Get-Content $report -Raw|ConvertFrom-Json).Phase -cne 'READY'){throw 'Lost publication failure'}
+    $maintenanceMode=$true
+    try {Publish-Progress 'READY' @{};throw 'Maintenance must fail closed'}catch [UnauthorizedAccessException],[IO.IOException] {}
+    $reader.Dispose()
+    Publish 'BLOCKED'
+    if((Get-Content $report -Raw|ConvertFrom-Json).Phase -cne 'BLOCKED'){throw 'Subsequent write'}
+    'PASS: transient reader, persistent denial, subsequent publication'
+} finally {
+    if($reader){$reader.Dispose()}
+    [IO.File]::Delete($tmpPath)
+    [IO.File]::Delete($report)
+    [IO.Directory]::Delete($dir)
+}

@@ -1,0 +1,317 @@
+#nullable enable annotations
+using System.ComponentModel;
+using System.IO.Pipes;
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using Microsoft.Win32.SafeHandles;
+
+namespace VirtualHypo.Windows;
+
+internal static class WindowsPackageEndpoint
+{
+    internal static readonly Guid DataService = new("@@VH_GUID_1@@");
+    internal static readonly Guid Parent = new("a42e7cda-d03f-480c-9cc2-a4de20abb878");
+    internal const string ControllerPipe = "VirtualHypoV3.Windows.Package.Controller";
+    internal const string AdapterPipe = "VirtualHypoV3.Windows.Package.Adapter";
+    internal const string SupervisorPipe = "VirtualHypoV3.Windows.Package.Supervisor";
+    internal const uint ClientAccess = 0x00120083;
+    internal const uint QueryLimited = 0x1000;
+    internal const uint Synchronize = 0x100000;
+    private const uint Overlapped = 0x40000000, First = 0x80000, RejectRemote = 8;
+
+    internal static SecurityIdentifier ServiceSid(string name) =>
+        (SecurityIdentifier)new NTAccount("NT SERVICE",name).Translate(typeof(SecurityIdentifier));
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Attributes { public int Size; public IntPtr Descriptor; public int Inherit; }
+    [DllImport("kernel32.dll",EntryPoint="CreateNamedPipeW",CharSet=CharSet.Unicode,SetLastError=true)]
+    private static extern SafePipeHandle CreatePipe(string path,uint open,uint mode,uint instances,
+        uint output,uint input,uint timeout,ref Attributes attributes);
+    [DllImport("kernel32.dll",EntryPoint="CreateFileW",CharSet=CharSet.Unicode,SetLastError=true)]
+    private static extern SafePipeHandle OpenPipe(string path,uint access,uint share,IntPtr attributes,
+        uint disposition,uint flags,IntPtr template);
+    [DllImport("kernel32.dll",SetLastError=true)]
+    private static extern bool GetNamedPipeClientProcessId(SafePipeHandle h,out uint pid);
+    [DllImport("kernel32.dll",SetLastError=true)]
+    private static extern bool GetNamedPipeServerProcessId(SafePipeHandle h,out uint pid);
+    [DllImport("kernel32.dll",SetLastError=true)]
+    private static extern SafeProcessHandle OpenProcess(uint access,bool inherit,uint pid);
+    [DllImport("kernel32.dll",SetLastError=true)]
+    private static extern uint GetProcessId(SafeProcessHandle process);
+    [DllImport("kernel32.dll",SetLastError=true)]
+    private static extern uint WaitForSingleObject(SafeProcessHandle process,uint milliseconds);
+    [DllImport("kernel32.dll",SetLastError=true)]
+    private static extern bool GetProcessTimes(SafeProcessHandle h,out long created,out long exited,out long kernel,out long user);
+    [DllImport("advapi32.dll",SetLastError=true)]
+    private static extern bool OpenProcessToken(SafeProcessHandle h,uint rights,out SafeAccessTokenHandle token);
+    [DllImport("ws2_32.dll",SetLastError=true)]
+    private static extern int getpeername(SafeSocketHandle h,[Out] byte[] address,ref int length);
+
+    private static string PathFor(string name)
+    {
+        if (name is not (ControllerPipe or AdapterPipe or SupervisorPipe) &&
+            !name.StartsWith("VirtualHypoV3.Package.Test.",StringComparison.Ordinal))
+            throw new InvalidDataException("PACKAGE_PIPE_NAME");
+        return @"\\.\pipe\"+name;
+    }
+
+    internal static NamedPipeServerStream Listen(string name, SecurityIdentifier peer)
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        var owner = identity.User ?? throw new UnauthorizedAccessException("PACKAGE_PIPE_OWNER");
+        var acl = new RawSecurityDescriptor($"O:{owner}D:P(A;;GA;;;{owner})(A;;0x00120083;;;{peer})");
+        byte[] bytes = new byte[acl.BinaryLength];
+        acl.GetBinaryForm(bytes,0);
+        var pin = GCHandle.Alloc(bytes,GCHandleType.Pinned);
+        try
+        {
+            var attributes = new Attributes { Size=Marshal.SizeOf<Attributes>(),Descriptor=pin.AddrOfPinnedObject() };
+            var handle = CreatePipe(PathFor(name),3|Overlapped|First,RejectRemote,1,65536,65536,0,ref attributes);
+            if (handle.IsInvalid)
+            {
+                var error = new Win32Exception(Marshal.GetLastWin32Error());
+                handle.Dispose();
+                throw error;
+            }
+            try
+            {
+                var pipe = new NamedPipeServerStream(PipeDirection.InOut,true,false,handle);
+                CheckAcl(pipe,owner,peer);
+                return pipe;
+            }
+            catch { handle.Dispose(); throw; }
+        }
+        finally { pin.Free(); }
+    }
+
+    internal static async Task<NamedPipeClientStream> ConnectPipe(string name, SecurityIdentifier owner, CancellationToken stop)
+    {
+        using var identity=WindowsIdentity.GetCurrent();
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(stop);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        while(true)
+        {
+            timeout.Token.ThrowIfCancellationRequested();
+            var handle=OpenPipe(PathFor(name),ClientAccess,0,IntPtr.Zero,3,Overlapped|0x100000|0x10000,IntPtr.Zero);
+            if (!handle.IsInvalid)
+            {
+                try
+                {
+                    var pipe = new NamedPipeClientStream(PipeDirection.InOut,true,true,handle);
+                    CheckAcl(pipe,owner,identity.User!);
+                    return pipe;
+                }
+                catch { handle.Dispose(); throw; }
+            }
+            int code=Marshal.GetLastWin32Error();
+            handle.Dispose();
+            if(code is not (2 or 231)) throw new Win32Exception(code);
+            await Task.Delay(25,timeout.Token);
+        }
+    }
+
+    internal static void RequireTaskAccountDenied(string name)
+    {
+        using var task=TaskAccount.Open();
+        WindowsIdentity.RunImpersonated(task,()=>
+        {
+            using var handle=OpenPipe(PathFor(name),ClientAccess,0,IntPtr.Zero,3,Overlapped|0x100000|0x10000,IntPtr.Zero);
+            int error=Marshal.GetLastWin32Error();
+            if(!handle.IsInvalid||error!=5)
+                throw new UnauthorizedAccessException("PACKAGE_ACCEPTANCE_TASK_ACCOUNT_ACCESS");
+        });
+    }
+
+    private static void CheckAcl(PipeStream pipe,SecurityIdentifier owner,SecurityIdentifier peer)
+    {
+        var acl=new RawSecurityDescriptor(pipe.GetAccessControl().GetSecurityDescriptorBinaryForm(),0);
+        if(acl.Owner!=owner||(acl.ControlFlags&ControlFlags.DiscretionaryAclProtected)==0||
+            acl.DiscretionaryAcl is not {Count:2} rules)
+            throw new UnauthorizedAccessException("PACKAGE_PIPE_DACL");
+        // Windows can return the two explicit allow ACEs in either order.
+        static bool Matches(GenericAce ace,SecurityIdentifier sid,uint mask) =>
+            ace is CommonAce rule && !rule.IsCallback && rule.AceType==AceType.AccessAllowed &&
+            rule.AceFlags==AceFlags.None && rule.SecurityIdentifier==sid && rule.AccessMask==mask;
+        if(!rules.Cast<GenericAce>().Any(ace=>Matches(ace,owner,0x001f01ff)) ||
+            !rules.Cast<GenericAce>().Any(ace=>Matches(ace,peer,ClientAccess)))
+            throw new UnauthorizedAccessException("PACKAGE_PIPE_DACL");
+    }
+
+    internal sealed class Peer : IDisposable
+    {
+        private readonly SafeProcessHandle process;
+        private readonly PipeStream pipe;
+        private readonly bool server;
+        private readonly uint pid;
+        private readonly long instance;
+
+        internal Peer(PipeStream pipe,bool verifyClient,SecurityIdentifier sid)
+        {
+            this.pipe=pipe;
+            server=verifyClient;
+            pid=ReadPid();
+            if (verifyClient)
+            {
+                var serverStream=(NamedPipeServerStream)pipe;
+                SecurityIdentifier? caller=null;
+                serverStream.RunAsClient(() =>
+                {
+                    using var identity=WindowsIdentity.GetCurrent(true);
+                    caller=identity?.User;
+                });
+                if(caller!=sid)throw new UnauthorizedAccessException("PACKAGE_PIPE_CLIENT_SID");
+            }
+
+            // A call through the data pipe does not grant process access. A denied minimal
+            // handle is terminal. The candidate never edits a running process object's DACL.
+            process=OpenProcess(QueryLimited|Synchronize,false,pid);
+            if(process.IsInvalid)
+            {
+                var error=new Win32Exception(Marshal.GetLastWin32Error());
+                process.Dispose();
+                throw error;
+            }
+            try
+            {
+                if(!GetProcessTimes(process,out instance,out _,out _,out _)||instance<=0)
+                    throw new UnauthorizedAccessException("PACKAGE_PIPE_PROCESS");
+                if(!OpenProcessToken(process,8,out var token))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                using(token)
+                using(var identity = new WindowsIdentity(token.DangerousGetHandle()))
+                    if(identity.User!=sid)throw new UnauthorizedAccessException("PACKAGE_PIPE_PROCESS_SID");
+                Verify();
+            }
+            catch { process.Dispose(); throw; }
+        }
+
+        private uint ReadPid()
+        {
+            uint result;
+            bool ok=server?GetNamedPipeClientProcessId(pipe.SafePipeHandle,out result):
+                GetNamedPipeServerProcessId(pipe.SafePipeHandle,out result);
+            if(!ok||result==0)throw new UnauthorizedAccessException("PACKAGE_PIPE_PID");
+            return result;
+        }
+        internal void Verify()
+        {
+            if(ReadPid()!=pid||GetProcessId(process)!=pid||WaitForSingleObject(process,0)!=258||
+                !GetProcessTimes(process,out long time,out _,out _,out _)||time!=instance)
+                throw new UnauthorizedAccessException("PACKAGE_PIPE_PEER_CHANGED");
+        }
+        internal Action Attest(WindowsPackageStream.PeerStamp authenticated)
+        {
+            Verify();
+            if(authenticated.Pid!=pid||authenticated.Created!=instance)
+                throw new UnauthorizedAccessException("PACKAGE_PIPE_PROCESS_ATTESTATION");
+            return Verify;
+        }
+        public void Dispose()=>process.Dispose();
+    }
+
+    private sealed class Endpoint(Guid vm) : EndPoint
+    {
+        public override AddressFamily AddressFamily => (AddressFamily)34;
+        public override SocketAddress Serialize()
+        {
+            var value=new SocketAddress(AddressFamily,36);
+            byte[] vmBytes=vm.ToByteArray(), service=DataService.ToByteArray();
+            for(int i=0;i<16;i++){value[4+i]=vmBytes[i];value[20+i]=service[i];}
+            return value;
+        }
+        public override EndPoint Create(SocketAddress value) =>
+            value.Family==AddressFamily&&value.Size==36 ? this : throw new InvalidDataException("PACKAGE_SOCKET_ADDRESS");
+    }
+
+    internal sealed class GuestListener : IDisposable
+    {
+        private readonly Socket listener = new((AddressFamily)34, SocketType.Stream, (ProtocolType)1);
+
+        internal GuestListener()
+        {
+            try { listener.Bind(new Endpoint(Parent)); listener.Listen(1); }
+            catch { listener.Dispose(); throw; }
+        }
+
+        internal async Task Accept(CancellationToken stop, Func<Stream,Action,Task> use)
+        {
+            using var socket=await listener.AcceptAsync(stop);
+            using var stream=new NetworkStream(socket);
+            // This socket came from the private listener bound to DataService.
+            // Connected socket addresses describe the connection instance.
+            await use(stream,()=>VerifyGuestPeer(ReadSocketAddress(socket).Partition));
+        }
+
+        public void Dispose()=>listener.Dispose();
+    }
+
+    internal static async Task<NetworkStream> ConnectGuest(Guid vm,CancellationToken stop)
+    {
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(stop);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        var socket=new Socket((AddressFamily)34, SocketType.Stream, (ProtocolType)1);
+        try
+        {
+            await ConnectNonblocking(socket,new Endpoint(vm),timeout.Token);
+            VerifyHostPeer(ReadSocketAddress(socket),vm);
+            return new NetworkStream(socket,ownsSocket:true);
+        }
+        catch { socket.Dispose(); throw; }
+    }
+
+    internal static async Task ConnectNonblocking(Socket socket,EndPoint target,CancellationToken stop)
+    {
+        stop.ThrowIfCancellationRequested();
+        // AF_HYPERV follows the established C1 Winsock connect path. On Windows
+        // Socket.ConnectAsync can select ConnectEx, which rejects this endpoint.
+        socket.Blocking=false;
+        try {socket.Connect(target);}
+        catch(SocketException error) when(error.SocketErrorCode is
+            SocketError.WouldBlock or SocketError.InProgress or SocketError.AlreadyInProgress)
+        {
+            var writable=new List<Socket>(1);
+            var failed=new List<Socket>(1);
+            while(true)
+            {
+                stop.ThrowIfCancellationRequested();
+                writable.Add(socket);
+                failed.Add(socket);
+                Socket.Select(null,writable,failed,0);
+                if(writable.Count+failed.Count!=0)
+                {
+                    int status=(int)socket.GetSocketOption(SocketOptionLevel.Socket,SocketOptionName.Error)!;
+                    if(status!=0)throw new SocketException(status);
+                    if(writable.Count!=1||!socket.Connected)throw new IOException("PACKAGE_SOCKET_CONNECT_INCOMPLETE");
+                    break;
+                }
+                await Task.Delay(10,stop);
+            }
+        }
+        stop.ThrowIfCancellationRequested();
+        socket.Blocking=true;
+    }
+
+    private static (Guid Partition, Guid Service) ReadSocketAddress(Socket socket)
+    {
+        byte[] address=new byte[36];
+        int length=address.Length;
+        if(getpeername(socket.SafeHandle,address,ref length)!=0)throw new Win32Exception(Marshal.GetLastWin32Error());
+        if(length!=address.Length||address[0]!=34||address[1]!=0)
+            throw new UnauthorizedAccessException("PACKAGE_SOCKET_ADDRESS");
+        return (new Guid(address.AsSpan(4,16)),new Guid(address.AsSpan(20,16)));
+    }
+
+    internal static void VerifyHostPeer((Guid Partition, Guid Service) peer,Guid vm)
+    {
+        if(peer.Partition!=vm)throw new UnauthorizedAccessException("PACKAGE_SOCKET_PARTITION");
+        if(peer.Service!=DataService)throw new UnauthorizedAccessException("PACKAGE_SOCKET_SERVICE");
+    }
+
+    internal static void VerifyGuestPeer(Guid partition)
+    {
+        if(partition!=Parent)throw new UnauthorizedAccessException("PACKAGE_SOCKET_PARTITION");
+    }
+}

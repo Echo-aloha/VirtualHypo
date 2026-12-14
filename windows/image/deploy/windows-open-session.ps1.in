@@ -1,0 +1,89 @@
+#requires -Version 5.1
+#requires -RunAsAdministrator
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$EvidenceRoot,[switch]$VerifyOnly)
+
+$ErrorActionPreference = 'Stop'
+$app = '@@VH_HOST_ROOT_1@@\VirtualHypoV3-Windows03\Controller'
+$security = '@@VH_HOST_ROOT_2@@\VirtualHypoV3-Windows03\windows\security'
+$vmId = [guid]'@@VH_GUID_3@@'
+$release = Join-Path $app 'deploy\windows-release.json'
+$reference = Join-Path $security 'approved-guest-reference.json'
+$operations = Join-Path $app 'deploy'
+if ($PSScriptRoot -ine $operations) { throw 'Run the installed Windows session entry.' }
+$out = Get-Item -LiteralPath $EvidenceRoot -Force
+if ($out -isnot [IO.DirectoryInfo]) { throw 'A new evidence directory is required.' }
+for ($entry = $out; $entry; $entry = $entry.Parent) {
+    if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'The evidence path is redirected.' }
+}
+if (@(Get-ChildItem -LiteralPath $out.FullName -Force).Count) { throw 'The evidence directory is not empty.' }
+$frozen = Get-Content -LiteralPath $release -Raw -Encoding UTF8 | ConvertFrom-Json
+$required = 'deploy\windows-open-session.ps1','deploy\windows-g1.ps1','deploy\windows-security-state.ps1',
+    'deploy\windows-business-session.ps1','deploy\windows-g3.ps1','deploy\windows-job-state.mjs',
+    'src\windows-authority.mjs','src\windows-business.mjs','src\windows-service.mjs','src\node-entry.mjs',
+    'build\VhController-R1.exe','build\node.exe','adapter\VirtualHypo.Windows.dll',
+    'adapter\VirtualHypo.Windows.runtimeconfig.json','adapter\VirtualHypo.Windows.deps.json','cli.mjs','mcp.mjs'
+if ($frozen.AutomaticHostPower -eq $true) {
+    $required += 'deploy\windows-stage-cold-boot.ps1','deploy\windows-run-automatic.ps1','src\windows-demand.mjs','src\er-lifecycle.mjs'
+}
+if ($frozen.PersistentRuntime -eq $true) {
+    if ($frozen.AutomaticHostPower -ne $true) { throw 'The persistent runtime requires automatic host power.' }
+    $required += 'deploy\windows-runtime-state.ps1','deploy\windows-runtime-reset.ps1','deploy\windows-runtime-volume.ps1','deploy\windows-migrate-runtime-storage.ps1','deploy\windows-harness.ps1'
+}
+if ($frozen.WindowsFileStream -eq 1) {
+    $required += 'deploy\windows-package-maintenance.ps1','src\windows-file-stream.mjs','src\windows-task-link.mjs','src\windows-package-acceptance.mjs','package-harness.sid'
+}
+if ($frozen.WindowsPreservingMaintenance -eq 1) {
+    if ($frozen.WindowsFileStream -ne 1 -or -not $frozen.PersistentRuntime) { throw 'WINDOWS_PRESERVING_RELEASE' }
+    $required += 'deploy\windows-preserving-maintenance.ps1'
+}
+$entries = @($frozen.Files.RelativePath)
+if ($frozen.VmId -ine "$vmId" -or $frozen.Source -cne 'WINDOWS_DEV' -or $frozen.Dispatchable -ne $false -or
+    @($entries | Sort-Object -Unique).Count -ne $entries.Count -or
+    @($required | Where-Object { $_ -cnotin $entries }).Count) { throw 'Incomplete or unexpected Windows release.' }
+foreach ($item in $frozen.Files) {
+    if ($item.RelativePath -cnotmatch '^(?:(?:deploy|src|adapter|build)\\)?[a-zA-Z0-9][a-zA-Z0-9_.-]*$') {
+        throw 'Unexpected Windows release file path.'
+    }
+    $path = Join-Path $app $item.RelativePath
+    $file = Get-Item -LiteralPath $path -Force
+    if ($file -isnot [IO.FileInfo] -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -cne $item.Sha256) {
+        throw "Windows release digest mismatch: $($item.RelativePath)"
+    }
+}
+if($frozen.WindowsFileStream -eq 1){
+    $null=& (Join-Path $operations 'windows-package-maintenance.ps1') -VerifyOnly
+}
+if ((Get-FileHash -LiteralPath $reference -Algorithm SHA256).Hash -cne
+    '@@VH_HEX_4@@') {
+    throw 'Unexpected approved Windows Guest boot reference.'
+}
+if ($VerifyOnly) {
+    [ordered]@{Status='VERIFIED';VmId="$vmId";VerifiedFiles=$entries.Count;
+        PersistentRuntime=($frozen.PersistentRuntime -eq $true);Dispatchable=$false} |
+        ConvertTo-Json | Set-Content -LiteralPath (Join-Path $out.FullName 'installed-entry-verification.json') -Encoding UTF8
+    return
+}
+
+if ($frozen.PersistentRuntime -eq $true) { throw 'Use the protected automatic lifecycle for the persistent runtime.' }
+$target = Get-VM -Id $vmId
+if ($target.Name -cne '@@VH_HOSTNAME_5@@' -or $target.State -ne 'Off' -or
+    @(Get-VMHardDiskDrive -VM $target).Count -or @(Get-VMNetworkAdapter -VM $target).Count -or
+    (Get-Service -Name VirtualHypoV3-A2-Windows).Status -ne 'Stopped') { throw 'Windows is not off and ready for a new session.' }
+
+
+$credential = Get-Credential -UserName '@@VH_HOSTNAME_6@@\@@VH_SERVICE_ACCOUNT_7@@' -Message 'Open one Windows development session.'
+if (-not $credential -or $credential.UserName -ine '@@VH_HOSTNAME_8@@\@@VH_SERVICE_ACCOUNT_9@@') { throw 'The Guest-local administrator is required.' }
+$guest = $null
+try {
+    & (Join-Path $operations 'windows-g1.ps1') -Reference $reference -EvidenceRoot $out.FullName -Credential $credential
+    & (Join-Path $operations 'windows-security-state.ps1') -PilotReceipt (Join-Path $out.FullName 'windows-g1.json') -EvidenceRoot $out.FullName
+    $guest = New-PSSession -VMId $vmId -Credential $credential
+    Remove-Variable credential
+    $stage=@{GuestSession=$guest;BuildDirectory=(Join-Path $app 'adapter');EvidenceRoot=$out.FullName}
+    & (Join-Path $operations 'windows-business-session.ps1') @stage
+} finally {
+    if ($guest) { Remove-PSSession -Session $guest -ErrorAction SilentlyContinue }
+    Remove-Variable credential -ErrorAction SilentlyContinue
+}

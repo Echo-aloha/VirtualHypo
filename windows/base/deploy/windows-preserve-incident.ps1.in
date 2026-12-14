@@ -1,0 +1,80 @@
+#requires -Version 5.1
+#requires -RunAsAdministrator
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$ShutdownEvidence,
+    [Parameter(Mandatory)][string]$FenceEvidence,
+    [Parameter(Mandatory)][string]$EvidenceRoot
+)
+$ErrorActionPreference='Stop'
+$localRelease=Join-Path $PSScriptRoot 'windows-release.json'
+if ((Test-Path -LiteralPath $localRelease) -and
+    (Get-Content -LiteralPath $localRelease -Raw | ConvertFrom-Json).PersistentRuntime -eq $true) {
+    throw 'Use the locked automatic reset for a persistent runtime.'
+}
+$vmId=[guid]'@@VH_GUID_1@@'
+$root='@@VH_HOST_ROOT_2@@\VirtualHypoV3-Windows03\windows'
+$base='@@VH_LOCATION_3@@\@@VH_HOSTNAME_4@@'
+$windows='VirtualHypoV3-A2-Windows'
+function Require([bool]$condition,[string]$message){if(-not $condition){throw $message}}
+function Read-Record([string]$p){Get-Content -LiteralPath $p -Raw -Encoding UTF8 | ConvertFrom-Json}
+function Read-FileId([string]$p){
+    $item=Get-Item -LiteralPath $p -Force
+    while($item){
+        Require (-not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Unexpected Windows disk path redirection.'
+        $item=if($item -is [IO.FileInfo]){$item.Directory}else{$item.Parent}
+    }
+    $result=& "$env:SystemRoot\System32\fsutil.exe" file queryfileid $p
+    $m=[regex]::Match(($result -join ' '),'(?i)\b0x[a-f0-9]{16,32}\b')
+    Require ($LASTEXITCODE -eq 0 -and $m.Success) 'Windows incident file ID is unavailable.'
+    $m.Value.ToLowerInvariant()
+}
+
+$g1=Read-Record (Join-Path $root 'security\g1.json')
+$fence=Read-Record $FenceEvidence
+$shutdown=Read-Record $ShutdownEvidence
+$id=$g1.SessionId
+Require ($id -cmatch '^[a-f0-9]{32}$') 'Unexpected session ID.'
+$child=Join-Path $base ('session-disks\run-'+$id+'.vhdx')
+$parent=Join-Path $base 'recovery\windows-base.vhdx'
+$quarantine=Join-Path $root 'security\quarantine.json'
+Require ($g1.G1 -ceq 'PASS' -and $g1.VmId -ieq "$vmId" -and $g1.Child -ieq $child -and
+    $g1.Parent -ieq $parent -and
+    $g1.ParentSha256 -ceq '@@VH_HEX_5@@' -and
+    $shutdown.SessionId -ceq $id -and $shutdown.VmId -ieq "$vmId" -and $shutdown.Power -ceq 'Off' -and
+    $shutdown.Child -ieq $child -and $shutdown.ChildFileId -ceq $g1.ChildFileId -and
+    $fence.session.sessionId -ceq $id -and $shutdown.Generation -eq $fence.session.generation -and
+    $fence.session.state -ceq 'INVALIDATED' -and $fence.session.admission -ceq 'CLOSED' -and
+    $fence.preserved.verdict -ceq 'INDETERMINATE' -and $fence.preserved.jobId -match '^[a-f0-9-]{36}$' -and
+    -not (Test-Path -LiteralPath $quarantine) -and (Get-Service -Name $windows).Status -eq 'Stopped') 'The unresolved session is not independently fenced.'
+$vm=Get-VM -Id $vmId
+$attached=@(Get-VMHardDiskDrive -VM $vm)
+$vhd=Get-VHD -Path $child
+$security=Get-VMSecurity -VM $vm
+$firmware=Get-VMFirmware -VM $vm
+Require ($vm.State -eq 'Off' -and $vm.Name -ceq '@@VH_HOSTNAME_6@@' -and
+    $attached.Count -eq 1 -and $attached[0].Path -ieq $child -and $attached[0].ControllerType -eq 'SCSI' -and
+    $attached[0].ControllerNumber -eq 0 -and $attached[0].ControllerLocation -eq 0 -and
+    $vhd.ParentPath -ieq $parent -and $vhd.VhdType -eq 'Differencing' -and
+    (Read-FileId $child) -ceq $g1.ChildFileId -and (Get-Item -LiteralPath $parent).IsReadOnly -and
+    (Get-Acl -LiteralPath $parent).Sddl -ceq $g1.ProtectedParentAcl -and $security.TpmEnabled -and
+    $firmware.SecureBoot -eq 'On' -and -not @(Get-VMNetworkAdapter -VM $vm).Count -and
+    -not @(Get-VMSnapshot -VM $vm).Count) 'Incident disk or trusted platform identity changed.'
+$parentId=Read-FileId $parent
+Require ((Get-FileHash -LiteralPath $parent -Algorithm SHA256).Hash -ceq $g1.ParentSha256) 'The trusted parent digest changed.'
+Require ((Get-VM -Id $vmId).State -eq 'Off' -and (Read-FileId $child) -ceq $g1.ChildFileId) 'Windows state changed during the incident review.'
+Remove-VMHardDiskDrive -VMHardDiskDrive $attached[0]
+$after=Get-VHD -Path $child
+Require (-not @(Get-VMHardDiskDrive -VM (Get-VM -Id $vmId)).Count -and -not $after.Attached -and
+    $after.ParentPath -ieq $parent -and (Read-FileId $child) -ceq $g1.ChildFileId -and
+    (Read-FileId $parent) -ceq $parentId -and (Get-Item -LiteralPath $parent).IsReadOnly) 'Preserved disk identity changed after detachment.'
+$record=[ordered]@{VmId="$vmId";SessionId=$id;Generation=$fence.session.generation;BootChallenge=$g1.BootChallenge
+    JobId=$fence.preserved.jobId;JobVerdict='INDETERMINATE';G3='UNRESOLVED';Admission='CLOSED';Power='Off'
+    Disposition='PRESERVED_DETACHED';DiskAttached=$false;Child=$child;ChildFileId=$g1.ChildFileId
+    Parent=$parent;ParentFileId=$parentId;ParentSha256=$g1.ParentSha256
+    FenceEvidenceSHA256=(Get-FileHash -LiteralPath $FenceEvidence).Hash
+    ShutdownEvidenceSHA256=(Get-FileHash -LiteralPath $ShutdownEvidence).Hash
+    ObservedAt=[DateTimeOffset]::UtcNow.ToString('o')}
+$json=$record | ConvertTo-Json -Depth 6
+[IO.File]::WriteAllText($quarantine,$json)
+[IO.File]::WriteAllText((Join-Path $EvidenceRoot 'windows-incident-disposition.json'),$json)

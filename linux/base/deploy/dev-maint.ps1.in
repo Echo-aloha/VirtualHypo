@@ -1,0 +1,35 @@
+# An invocation-scoped capability. No user wire format, arbitrary address or service control.
+function Use-MaintPermit($ticket,$session,[long]$now){
+ if($ticket.vm -cne '@@VH_GUID_1@@' -or
+    $ticket.boot -cne $session.boot -or $ticket.op -cne 'verifyInstallation' -or
+    $ticket.port -ne 49922 -or $ticket.owner -cne $session.owner -or
+    $ticket.nonce -cne $session.nonce){throw 'WRONG_BINDING'}
+ if($ticket.issued -gt $now -or $ticket.expires -le $now -or
+    $ticket.expires-$ticket.issued -gt 15000){throw 'EXPIRED'}
+ if($session.revoked){throw 'REVOKED'}
+ if($session.used){throw 'CONSUMED'}
+ $session.used=$true
+}
+function New-MaintSession([guid]$bootId,[string]$operator,[long]$at){
+ if($bootId -eq [guid]::Empty -or !$operator){throw 'INVALID_SESSION'}
+ $s=@{nonce=[guid]::NewGuid().ToString();owner=$operator;boot=$bootId.ToString();used=$false;revoked=$false}
+ $t=@{vm='@@VH_GUID_2@@';boot=$s.boot;nonce=$s.nonce;owner=$operator
+   op='verifyInstallation';port=49922;issued=$at;expires=$at+15000}
+ return @{session=$s;ticket=$t}
+}
+function Test-MaintPermit([guid]$bootId,[string]$operator,[long]$at){
+ foreach($case in 'WRONG_BINDING','EXPIRED','REVOKED','CONSUMED'){
+  $p=New-MaintSession $bootId $operator $at
+  $time=$at
+  switch($case){
+   WRONG_BINDING {$p.ticket.vm=[guid]::Empty.ToString()}
+   EXPIRED {$time+=15000}
+   REVOKED {$p.session.revoked=$true}
+   CONSUMED {Use-MaintPermit $p.ticket $p.session $at}
+  }
+  foreach($i in 1,2){
+   try{Use-MaintPermit $p.ticket $p.session $time;throw 'UNEXPECTED_ALLOW'}
+   catch{if($_.Exception.Message -cne $case){throw}}
+  }
+ }
+}

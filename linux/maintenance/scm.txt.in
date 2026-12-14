@@ -1,0 +1,54 @@
+// Read configuration and current PID through one fresh handle per check.
+    [DllImport("advapi32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern IntPtr OpenSCManager(string machine,string database,uint access);
+    [DllImport("advapi32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern IntPtr OpenService(IntPtr manager,string name,uint access);
+    [DllImport("advapi32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern bool QueryServiceConfig(IntPtr service,IntPtr config,int size,out int needed);
+    [DllImport("advapi32.dll",SetLastError=true)]
+    static extern bool QueryServiceStatusEx(IntPtr service,int level,[Out] uint[] status,int size,out int needed);
+    [DllImport("advapi32.dll")] static extern bool CloseServiceHandle(IntPtr handle);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Config {
+        public uint Type,Start,Error;
+        public IntPtr Path,Group;
+        public uint Tag;
+        public IntPtr Dependencies,Account,Display;
+    }
+    public sealed class Registration {
+        public string PathName,StartName,ServiceType,State;
+        public uint ProcessId;
+    }
+    public static Registration ReadService(string name) {
+        var manager=OpenSCManager(null,null,1); // SC_MANAGER_CONNECT
+        if(manager==IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
+        try {
+            var service=OpenService(manager,name,1|4); // QUERY_CONFIG | QUERY_STATUS
+            if(service==IntPtr.Zero) {
+                int error=Marshal.GetLastWin32Error();
+                if(error==1060) return null; // absent, rejected by FixedRegistration
+                throw new System.ComponentModel.Win32Exception(error);
+            }
+            try {
+                const int maxConfig=8192; // documented QUERY_SERVICE_CONFIG limit
+                var buffer=Marshal.AllocHGlobal(maxConfig);
+                try {
+                    if(!QueryServiceConfig(service,buffer,maxConfig,out _))
+                        throw new System.ComponentModel.Win32Exception();
+                    var config=Marshal.PtrToStructure<Config>(buffer);
+                    var status=new uint[9]; // SERVICE_STATUS_PROCESS
+                    if(!QueryServiceStatusEx(service,0,status,36,out _))
+                        throw new System.ComponentModel.Win32Exception();
+                    return new Registration {
+                        PathName=Marshal.PtrToStringUni(config.Path),
+                        StartName=Marshal.PtrToStringUni(config.Account),
+                        ServiceType=config.Type==0x10 && status[0]==0x10 ? "Own Process" : null,
+                        State=status[1]==4 ? "Running" : status[1]==2 ? "Start Pending" :
+                              status[1]==1 ? "Stopped" : "Not Running",
+                        ProcessId=status[7]
+                    };
+                } finally { Marshal.FreeHGlobal(buffer); }
+            } finally { CloseServiceHandle(service); }
+        } finally { CloseServiceHandle(manager); }
+    }

@@ -1,0 +1,377 @@
+#requires -Version 7.5
+$ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
+$name='@@VH_HOSTNAME_1@@'
+$top='@@VH_LOCATION_2@@'
+$dest="$top\$name"
+$disk="$dest\disks\linux-c1.vhdx"
+$machine='@@VH_HEX_3@@'
+$diskId='@@VH_GUID_4@@'
+$vmId=[guid]'@@VH_GUID_5@@'
+$script:idle=$false
+$owners='@@VH_HOST_ROOT_6@@\VirtualHypoV3-Delegations'
+$svc='0000c301-facb-11e6-bd58-64006a7986d3'
+$parentReg='HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\GuestCommunicationServices'
+$reg="$parentReg\$svc"
+$admins=[Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
+$system=[Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+$utf=[Text.UTF8Encoding]::new($false,$true)
+$data='@@VH_HOST_ROOT_7@@\VirtualHypoV3-A2-R1'
+$homeE='@@VH_HOST_ROOT_8@@\VirtualHypoV3-E1'
+$root="$homeE\admin"
+$owner="$owners\$vmId.json"
+$linux="$homeE\linux"
+$sc=Join-Path ([Environment]::SystemDirectory) 'sc.exe'
+$roles='Linux','Windows'
+$mgmtSvc='0000c302-facb-11e6-bd58-64006a7986d3'
+$proofSvc='0000c303-facb-11e6-bd58-64006a7986d3'
+$proofReg="$parentReg\$proofSvc"
+$caller='@@VH_GUID_9@@'
+$linuxSid='@@VH_SID_10@@'
+$originalRoot=$root
+$root="$originalRoot\dev-a1"
+$base='@@VH_HOST_ROOT_11@@\VirtualHypoV3-Dev'
+$release="$base\A1"
+$app="$release\Controller"
+$tools="$release\Adapter"
+$grantFile="$linux\config\dev.json"
+$historyFile="$linux\config\dev-history.json"
+$installation=$caller
+$taskName='@@VH_HOSTNAME_12@@-Adapter'
+$pwshPath='@@VH_HOST_ROOT_13@@\PowerShell\7\pwsh.exe'
+$clientHash='@@VH_HEX_14@@'
+$nodeHash='@@VH_HEX_15@@'
+$hostHash='@@VH_HEX_16@@'
+$jobDb='@@VH_GUID_17@@'
+$guestDb='@@VH_GUID_18@@'
+function NowMs {[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()}
+function Record($line){
+ $msg=[datetime]::UtcNow.ToString('o')+' '+$line
+ [IO.File]::AppendAllText("$root\$logName",$msg+[Environment]::NewLine,$utf)
+}
+function Json($p){Get-Content -LiteralPath $p -Raw|ConvertFrom-Json -AsHashtable -Depth 24 -DateKind String}
+function FixedRegistration($r){
+ $s=ServiceInfo $r
+ $n=NameOf $r
+ $cmd='"'+$app+'\build\VhController-R1.exe" scm a2 '+$r.ToLowerInvariant()
+ Need ($s -and $s.PathName -ceq $cmd -and $s.StartName -ieq "NT SERVICE\$n" -and $s.ServiceType -eq 'Own Process') 'REGISTRATION'
+ return $s
+}
+function Private($path){
+ Plain $path
+ $acl=Get-Acl -LiteralPath $path
+ Need ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -in $admins.Value,$system.Value) 'PRIVATE_OWNER'
+ foreach($a in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+  Need ($a.IdentityReference.Value -in $admins.Value,$system.Value) 'PRIVATE_ACL'
+ }
+}
+function Need($condition,[string]$code){if(!$condition){throw $code}}
+function Plain($p){
+ $i=Get-Item -LiteralPath $p -Force
+ Need (!($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) "REDIRECTED $p"
+}
+function SaveBytes($p,[byte[]]$b){
+ $f=[IO.File]::Open($p,'CreateNew','Write','None')
+ try{$f.Write($b,0,$b.Length);$f.Flush($true)}finally{$f.Dispose()}
+}
+function SaveText($p,[string]$s){SaveBytes $p ($utf.GetBytes($s))}
+function Digest($p){(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash}
+function PersonalHostRelease {
+ $recordPath="$root\personal-host-release.json"
+ Private $root
+ Private $recordPath
+ Private "$root\active.sha256"
+ Private "$root\tools.adapter.sha256"
+ $bytes=[IO.File]::ReadAllBytes($recordPath)
+ Need ($bytes.Length -gt 0 -and $bytes.Length -le 4096) 'HOST_RELEASE'
+ $record=$utf.GetString($bytes)|ConvertFrom-Json -AsHashtable -Depth 4
+ Need ($record -is [System.Collections.IDictionary] -and $record.Count -eq 9 -and
+   $record.version -is [long] -and $record.version -eq 1 -and $record.scope -ceq 'linux-dev' -and
+   $record.production -is [bool] -and !$record.production -and $record.allowSacOff -is [bool] -and $record.allowSacOff -and
+   $record.installation -ceq $installation -and $record.vmId -ceq "$vmId" -and
+   $record.sourceCommit -is [string] -and $record.sourceCommit -cmatch '^[0-9a-f]{40}$' -and
+   $record.manifestSha256 -is [string] -and $record.manifestSha256 -cmatch '^[0-9A-F]{64}$' -and
+   $record.adapterSha256 -is [string] -and $record.adapterSha256 -cmatch '^[0-9A-F]{64}$') 'HOST_RELEASE'
+ $entry="$base\A1C\Adapter\dev-adapter.ps1"
+ Private $entry
+ Need ((Digest "$root\active.sha256") -ceq $record.manifestSha256 -and
+   [IO.File]::ReadAllText("$root\tools.adapter.sha256") -ceq $record.adapterSha256 -and
+   (Digest $entry) -ceq $record.adapterSha256 -and
+   (Digest "$app\build\VhController-R1.exe") -ceq $hostHash -and
+   (Digest "$app\build\node.exe") -ceq $nodeHash) 'HOST_RELEASE_PIN'
+ return @{record=$record;sha256=(Hash $bytes)}
+}
+# The personal Linux release permits an explicit Off state only with its
+# existing release binding. Never coerce a missing value to zero or false.
+function Confirm-LinuxSacOff($kind,$value,$exitCode,$inventory) {
+ Need ($kind -ceq 'DWord' -and $value -is [int] -and $value -eq 0 -and
+   $exitCode -is [int] -and $exitCode -eq 0 -and
+   ($inventory.OperationResult -is [long] -or $inventory.OperationResult -is [int]) -and
+   $inventory.OperationResult -eq 0 -and $inventory.Policies -is [array]) 'PROTECTION'
+ $required=@{
+  '0283ac0f-fff1-49ae-ada1-8a933130cad6'='VerifiedAndReputableDesktop'
+  '1283ac0f-fff1-49ae-ada1-8a933130cad6'='VerifiedAndReputableDesktopEvaluation'
+ }
+ $seen=@{}
+ foreach($policy in $inventory.Policies){
+  Need ($policy.PolicyID -is [string] -and $policy.FriendlyName -is [string] -and
+    $policy.IsEnforced -is [bool] -and !$seen.ContainsKey($policy.PolicyID)) 'PROTECTION'
+  $seen[$policy.PolicyID]=$true
+  if($required.ContainsKey($policy.PolicyID)){
+   Need ($policy.FriendlyName -ceq $required[$policy.PolicyID] -and
+     $policy.BasePolicyID -is [string] -and $policy.BasePolicyID -eq $policy.PolicyID -and $policy.IsOnDisk -is [bool] -and
+     $policy.IsOnDisk -and !$policy.IsEnforced) 'PROTECTION'
+   $required.Remove($policy.PolicyID)
+  }elseif($policy.FriendlyName -like 'VerifiedAndReputableDesktop*'){
+   Need (!$policy.IsEnforced -and $policy.FriendlyName -notin
+     'VerifiedAndReputableDesktop','VerifiedAndReputableDesktopEvaluation') 'PROTECTION'
+  }
+ }
+ Need ($required.Count -eq 0) 'PROTECTION'
+ return 'Off'
+}
+function Read-LinuxSacState {
+ $mp=Get-MpComputerStatus -ErrorAction Stop
+ Need ($null -ne $mp -and $null -ne $mp.PSObject.Properties['SmartAppControlState']) 'PROTECTION'
+ $raw=$mp.SmartAppControlState
+ if($null -ne $raw -and !($raw -is [string] -and $raw.Length -eq 0)){
+  Need ($raw -is [string] -and $raw -cin 'Off','On') 'PROTECTION'
+  return $raw
+ }
+ $key=Get-Item -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -ErrorAction Stop
+ $field='VerifiedAndReputablePolicyState'
+ $kind=$key.GetValueKind($field).ToString()
+ $value=$key.GetValue($field)
+ $json=& (Join-Path ([Environment]::SystemDirectory) 'CiTool.exe') -lp -json 2>&1
+ $code=$LASTEXITCODE
+ Need ($code -eq 0 -and $null -ne $json -and !@($json|Where-Object {$_ -isnot [string]}).Count) 'PROTECTION'
+ $inventory=($json -join [Environment]::NewLine)|ConvertFrom-Json -ErrorAction Stop
+ return Confirm-LinuxSacOff $kind $value $code $inventory
+}
+function Protection {
+ $h=-1
+ $hr=[WscHealthC1]::WscGetSecurityProviderHealth(4,[ref]$h)
+ $sac=Read-LinuxSacState
+ $fw=@(Get-NetFirewallProfile -PolicyStore ActiveStore)
+ Record "SECURITY SAC=$sac AV=$hr/$h firewall=$(@($fw|Where-Object {$_.Enabled -eq 'True'}).Count)"
+ Need ($hr -eq 0 -and $h -eq 0 -and $fw.Count -eq 3 -and !@($fw|Where-Object {$_.Enabled -ne 'True'}).Count) 'PROTECTION'
+ if($sac -ceq 'Off' -and (Test-Path -LiteralPath "$root\personal-host-release.json")){
+  $null=PersonalHostRelease
+ }else{
+  Need ($sac -ceq 'On') 'PROTECTION'
+ }
+}
+function sid($v){[Security.Principal.SecurityIdentifier]::new($v)}
+function Hash([byte[]]$bytes){[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))}
+function NameOf($r){"VirtualHypoV3-A2-$r"}
+function ServiceInfo($r){
+ $name=NameOf $r
+ Get-CimInstance Win32_Service -Filter "Name='$name'"
+}
+function CheckDiskAcl($acl){
+ $vmPrincipal=[Security.Principal.NTAccount]::new("NT VIRTUAL MACHINE\$vmId").Translate([Security.Principal.SecurityIdentifier]).Value
+ $cap='@@VH_CAPABILITY_9001@@'
+ $classes=Get-Item 'HKLM:\SOFTWARE\Microsoft\SecurityManager\CapabilityClasses'
+ Need ($classes.GetValue('AllCachedCapabilities') -ccontains $cap -and
+  (Get-Item "$($classes.PSPath)\capabilityClass_Windows").GetValue('MemberCapability') -ccontains 'vmWorkerProcess') 'CAPABILITY'
+ Need ($vmPrincipal -ceq '@@VH_SID_19@@' -and
+  $acl.GetOwner([Security.Principal.SecurityIdentifier]).Equals($admins) -and !$acl.AreAccessRulesProtected) 'DISK_OWNER'
+ # Pin the observed file DACL as a multiset. A capability is never the VM identity.
+ $expected=@("$vmPrincipal|1180063|False","$cap|1180063|False","$cap|2032127|True",
+  "$($system.Value)|2032127|True","$($admins.Value)|2032127|True")
+ $actual=@(foreach($a in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+  Need ($a.AccessControlType -eq 'Allow' -and $a.InheritanceFlags -eq 'None' -and $a.PropagationFlags -eq 'None') 'DISK_FLAGS'
+  "$($a.IdentityReference.Value)|$([int]$a.FileSystemRights)|$($a.IsInherited)"
+ })
+ Need ($actual.Count -eq 5 -and !(Compare-Object -ReferenceObject $expected -DifferenceObject $actual -CaseSensitive)) 'DISK_ACL'
+ if(!$script:aclLogged){Record "DISK_ACL owner=Administrators vm=$vmPrincipal capability=vmWorkerProcess entries=5 matched=True";$script:aclLogged=$true}
+}
+function Budget([switch]$Running) {
+ $v=Offline
+ $floor=if($Running){
+  Need ($v.State -eq 'Running' -and $v.MemoryAssigned -eq 4GB) 'BUDGET_RUNNING'
+  4GB
+ }else{
+  Need ($v.State -eq 'Off') 'BUDGET_OFF'
+  9GB
+ }
+ $free=(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory*1KB
+ $space=(Get-PSDrive -Name @@VH_DRIVE_20@@).Free
+ Record "BUDGET state=$($v.State) memory=$free minimum=$floor disk=$space"
+ Need ($free -ge $floor -and $space -ge 60GB) 'INSUFFICIENT_RESERVE'
+}
+function Specific {
+ Need ($null -ne $script:vmId -and $script:vmId -ne [guid]::Empty) 'NO_VM'
+ $v=Get-VM -Id $script:vmId -ErrorAction Stop
+ Need ($v.Name -ceq $name -and $v.Id -eq $script:vmId -and $v.Generation -eq 2 -and
+   $v.Path -ieq "$dest\vm\$name" -and !(Get-VMSnapshot -VM $v)) 'NOT_OWN_VM'
+ return $v
+}
+function Offline {
+ $v=Specific
+ Need (@(Get-VMNetworkAdapter -VM $v).Count -eq 0 -and !$v.DynamicMemoryEnabled -and $v.MemoryStartup -eq 4GB -and
+   $v.AutomaticStartAction -eq 'Nothing' -and $v.AutomaticStopAction -eq 'ShutDown' -and
+   $v.ProcessorCount -eq 2 -and !$v.AutomaticCheckpointsEnabled -and $v.CheckpointType -eq 'Disabled') 'TOPOLOGY'
+ $fw=Get-VMFirmware -VM $v
+ Need ($fw.SecureBoot -eq 'On' -and $fw.SecureBootTemplate -ieq 'MicrosoftUEFICertificateAuthority') 'FIRMWARE'
+ return $v
+}
+function WaitOff($seconds){
+ $until=[datetime]::UtcNow.AddSeconds($seconds)
+ do{ $v=Specific;if($v.State -eq 'Off'){return}; Start-Sleep -Seconds 2 }while([datetime]::UtcNow -lt $until)
+ throw 'POWER_OFF_UNCONFIRMED'
+}
+ Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+public static class WscHealthC1 {
+ [DllImport("wscapi.dll",ExactSpelling=true)] public static extern int WscGetSecurityProviderHealth(uint providers, out int health);
+}
+public static class DrFile {
+ [DllImport("kernel32.dll", CharSet=CharSet.Unicode, ExactSpelling=true, SetLastError=true)]
+ static extern SafeFileHandle CreateFileW(string path, uint access, uint share, System.IntPtr security, uint mode, uint flags, System.IntPtr template);
+ [DllImport("kernel32.dll", SetLastError=true)]
+ static extern bool GetFileInformationByHandle(SafeFileHandle h, [Out] uint[] fields);
+ [DllImport("kernel32.dll", CharSet=CharSet.Unicode, ExactSpelling=true, SetLastError=true)]
+ static extern uint GetCompressedFileSizeW(string path, out uint high);
+ public static string Id(string path) {
+   using(var h=CreateFileW(path,0,7,System.IntPtr.Zero,3,0x00200000,System.IntPtr.Zero)){
+     var a=new uint[13]; // BY_HANDLE_FILE_INFORMATION, reject links and reparse points
+     if(h.IsInvalid || !GetFileInformationByHandle(h,a) || a[10]!=1 || (a[0]&0x410)!=0)
+       throw new System.IO.IOException("DISK_FILE");
+     return $"{a[7]:X8}-{a[11]:X8}{a[12]:X8}";
+   }
+ }
+ public static ulong Allocated(string path) {
+   uint hi,lo=GetCompressedFileSizeW(path,out hi);
+   if(lo==0xffffffff && Marshal.GetLastWin32Error()!=0) throw new System.IO.IOException("ALLOCATION");
+   return ((ulong)hi<<32)|lo;
+ }
+}
+
+public static class E1Local {
+ [DllImport("kernel32.dll",ExactSpelling=true)] public static extern bool GetNamedPipeClientProcessId(SafePipeHandle h,out uint pid);
+ public static bool Equal(byte[] a,byte[] b) { return System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(a,b); }
+}
+'@
+ $hv=Get-Module -ListAvailable Hyper-V | Where-Object {$_.ModuleBase.StartsWith("$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules\Hyper-V\",[StringComparison]::OrdinalIgnoreCase)} | Select-Object -First 1
+ Need ($null -ne $hv) 'MODULE'
+ Import-Module $hv.Path -Scope Global -ErrorAction Stop
+$drVault="$dest\recovery\dr-02"
+$drBase="$drVault\clean.vhdx"
+$drKit="$originalRoot\dr-02"
+$drPin="$drKit\running.json"
+$script:parentRead=$null
+function BaseAcl {
+ $acl=Get-Acl -LiteralPath $drBase
+ Need ($acl.AreAccessRulesProtected -and $acl.GetOwner([Security.Principal.SecurityIdentifier]).Equals($admins)) 'PARENT_OWNER'
+ $vmSid=[Security.Principal.NTAccount]::new("NT VIRTUAL MACHINE\$vmId").Translate([Security.Principal.SecurityIdentifier])
+ $expected=@("$admins|2032127","$system|2032127","$vmSid|1179785")
+ $actual=@(foreach($a in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+   Need (!$a.IsInherited -and $a.AccessControlType -eq 'Allow' -and $a.InheritanceFlags -eq 'None' -and $a.PropagationFlags -eq 'None') 'PARENT_RULE'
+   "$($a.IdentityReference.Value)|$([int]$a.FileSystemRights)"
+ })
+ Need ($actual.Count -eq 3 -and !(Compare-Object $expected $actual -CaseSensitive)) 'PARENT_ACL'
+}
+function CheckBase($seal,[System.Collections.IDictionary]$timing){
+ $started=[Diagnostics.Stopwatch]::GetTimestamp()
+ foreach($p in $top,$dest,"$dest\disks","$dest\recovery",$drBase){Plain $p}
+ Private $drVault
+ Private $drKit
+ Private "$drKit\sealed.sha256"
+ $b=Get-VHD -Path $drBase
+ Need ($b.Path -ieq $drBase -and $b.VhdFormat -eq 'VHDX' -and $b.VhdType -eq 'Dynamic' -and
+   !$b.ParentPath -and $b.Size -eq 32GB -and (Get-Item -LiteralPath $drBase).IsReadOnly -and
+   $seal -cmatch '^[A-F0-9]{64}$' -and $seal -ceq [IO.File]::ReadAllText("$drKit\sealed.sha256")) 'BASE_DISK'
+ BaseAcl
+ $identity=[DrFile]::Id($drBase)
+ Private "$drKit\sealed.identity"
+ Need ([IO.File]::ReadAllText("$drKit\sealed.identity") -ceq "$identity|$($b.DiskIdentifier)") 'SEALED_ID'
+ if($null -ne $timing){$timing.parentIdentityAclMs=[Diagnostics.Stopwatch]::GetElapsedTime($started).TotalMilliseconds}
+ # Hash once per Adapter lifetime. Keep the same file locked against writes and replacement.
+ if(!$script:parentRead){
+   $started=[Diagnostics.Stopwatch]::GetTimestamp()
+   $stream=[IO.FileStream]::new($drBase,[IO.FileMode]::Open,[IO.FileAccess]::Read,
+     [IO.FileShare]::Read,1MB,[IO.FileOptions]::SequentialScan)
+   try{
+     Need ([DrFile]::Id($drBase) -ceq $identity -and [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)) -ceq $seal) 'BASE_HASH'
+     if($null -ne $timing){$timing.parentSha256Ms=[Diagnostics.Stopwatch]::GetElapsedTime($started).TotalMilliseconds}
+     $script:parentIdentity=$identity
+     $script:parentDigest=$seal
+     $script:parentRead=$stream
+   }catch{$stream.Dispose();throw}
+ }
+ Need ($script:parentIdentity -ceq $identity -and $script:parentDigest -ceq $seal) 'BASE_CHANGED'
+ return $b
+}
+function DiskPair($path,$seal,[System.Collections.IDictionary]$timing){
+ Need ($path -iin $disk,"$dest\disks\work.vhdx") 'RUN_PATH'
+ $b=CheckBase $seal $timing
+ Plain $path
+ $c=Get-VHD -Path $path
+ Need ($c.Path -ieq $path -and $c.VhdFormat -eq 'VHDX' -and $c.VhdType -eq 'Differencing' -and
+   $c.Size -eq 32GB -and $c.ParentPath -ieq $drBase -and !(Get-Item -LiteralPath $path).IsReadOnly -and
+   [guid]$b.DiskIdentifier -ne [guid]::Empty -and [guid]$c.DiskIdentifier -ne [guid]::Empty) 'CHILD_CHAIN'
+ # A differencing disk may report the same virtual disk GUID. Also bind both NTFS file IDs.
+ return [ordered]@{vmId="$vmId";installation=$installation;deployment=$prior.deploymentId;storeId=$guestDb;dbId=$jobDb
+  policy=(Digest $grantFile);path=$disk;childId="$($c.DiskIdentifier)";childFile=[DrFile]::Id($path)
+  parent=$drBase;parentId="$($b.DiskIdentifier)";parentFile=$script:parentIdentity;sha256=$seal}
+}
+function CheckRunningDisk($manifest,[System.Collections.IDictionary]$timing){
+ $started=[Diagnostics.Stopwatch]::GetTimestamp()
+ Private $drKit
+ Private $manifest
+ $pinDisk=Json $manifest
+ $actualPair=DiskPair $disk $pinDisk.sha256 $timing
+ Need ($pinDisk.Count -eq $actualPair.Count) 'PAIR_FIELDS'
+ foreach($k in $actualPair.Keys){Need ($pinDisk[$k] -is [string] -and $pinDisk[$k] -ceq $actualPair[$k]) 'PAIR_IDENTITY'}
+ CheckDiskAcl (Get-Acl $disk)
+ if($null -ne $timing){$timing.diskChainMs=[Diagnostics.Stopwatch]::GetElapsedTime($started).TotalMilliseconds}
+}
+
+function InventoryD([System.Collections.IDictionary]$timing){
+ $started=[Diagnostics.Stopwatch]::GetTimestamp()
+ $v=Offline
+ $hd=@(Get-VMHardDiskDrive -VM $v)
+ Need ($hd.Count -eq 1 -and $hd[0].Path -ieq $disk -and !(Get-VMDvdDrive -VM $v)) 'MEDIA'
+ if($null -ne $timing){$timing.vmTopologyMs=[Diagnostics.Stopwatch]::GetElapsedTime($started).TotalMilliseconds}
+ CheckRunningDisk $drPin $timing
+ $started=[Diagnostics.Stopwatch]::GetTimestamp()
+ Need ((Get-ItemProperty $reg).ElementName -ceq '@@VH_HOSTNAME_21@@ C1 Offline Probe' -and
+   (Get-ItemProperty "$parentReg\$mgmtSvc").ElementName -ceq '@@VH_HOSTNAME_22@@ ER2 read-only maintenance' -and !(Test-Path $proofReg)) 'ENDPOINTS'
+ if($null -ne $timing){$timing.endpointRegistryMs=[Diagnostics.Stopwatch]::GetElapsedTime($started).TotalMilliseconds}
+ return $v
+}
+function OwnVm {
+ Private $owners
+ Private $owner
+ $script:lease=[IO.File]::Open($owner,'Open','Read','None')
+ $b=[byte[]]::new($lease.Length);$lease.ReadExactly($b,0,$b.Length)
+ $d=$utf.GetString($b)|ConvertFrom-Json -AsHashtable -DateKind String
+ Need ($d.service -ceq $linuxSid -and $d.vmId -ceq "$vmId" -and $d.installation -ceq $installation -and
+  $d.authority -ceq $jobDb -and $d.storeId -ceq $guestDb -and $d.prior.configGeneration -eq 2 -and
+  $d.prior.deploymentId -ceq '@@VH_GUID_23@@' -and
+  $d.prior.nodeId -ceq '@@VH_GUID_24@@' -and $d.prior.serviceId -ceq $svc -and
+  $d.prior.vmId -ceq "$vmId" -and $d.prior.Count -eq 7 -and !(Test-Path "$owners\$vmId.pending") -and
+  !(Test-Path "$originalRoot\power.pending")) 'DELEGATION'
+ $script:prior=$d.prior
+}
+function DemandGrant {
+ Need ($lease.CanRead -and (NowMs) -ge $policy.issued -and (NowMs) -lt $policy.expires -and
+   !(Test-Path "$root\revoked") -and (Digest $grantFile) -ceq $policyHash -and
+   (Digest "$root\active.sha256") -ceq $activeHash) 'REVOKED'
+}
+function VerifyFiles {
+ $list=Get-Content "$root\active.sha256"
+ $count=0
+ foreach($row in $list){
+  if(!$row -or $row.StartsWith('#')){continue}
+  Need ($row -cmatch '^([A-F0-9]{64})  (Controller|Adapter|Admin)/([a-zA-Z0-9_.@+/-]+)$') 'BAD_MANIFEST'
+  $p="$release\$($Matches[2])\$($Matches[3])";$expected=$Matches[1]
+  Need (!$p.Contains('..')) 'PATH'
+  Plain $p
+  Need ((Digest $p) -ceq $expected) 'INSTALLED_HASH'
+  $count++
+ }
+ Need ($count -gt 3600 -and @(Get-ChildItem $release -File -Recurse -Force).Count -eq $count) 'RUNTIME'
+}

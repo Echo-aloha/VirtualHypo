@@ -1,0 +1,358 @@
+#requires -Version 7.5
+param([Parameter(Mandatory)][ValidatePattern('^[A-F0-9]{64}$')][string]$Expected,
+      [Parameter(Mandatory)][ValidatePattern('^[A-F0-9]{64}$')][string]$Launcher,
+      [ValidateSet('Stage','Handoff','Activate','Status','Stop','Start','RestartLinux','Maintenance','Revoke','Uninstall','Observe')][string]$Action='Stage',
+      [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{32}$')][string]$RunId)
+$ErrorActionPreference='Stop'
+$repo='@@VH_LOCATION_1@@'
+$inventory="$repo\docs\manifests\dev-demand.sha256"
+$program='@@VH_HOST_ROOT_2@@\VirtualHypoV3-Dev'
+$root='@@VH_HOST_ROOT_3@@\VirtualHypoV3-E1\admin\dev-a1'
+$admins=[Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
+$system=[Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+$utf=[Text.UTF8Encoding]::new($false,$true)
+$logName='install.log'
+$user=[Security.Principal.WindowsIdentity]::GetCurrent().User
+$old='@@VH_HOST_ROOT_4@@\VirtualHypoV3-E1\Controller'
+$registered=@()
+$createdTask=$false
+$allowLog=$false
+$activating=$false
+$report=$null
+function Note([string]$line){
+ if($report){$report.WriteLine($line)}
+}
+function Private($path){
+ Plain $path
+ $acl=Get-Acl -LiteralPath $path
+ Need ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -in $admins.Value,$system.Value) 'PRIVATE_OWNER'
+ foreach($a in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+  Need ($a.IdentityReference.Value -in $admins.Value,$system.Value) 'PRIVATE_ACL'
+ }
+}
+function Need($condition,[string]$code){if(!$condition){throw $code}}
+function Plain($p){
+ $i=Get-Item -LiteralPath $p -Force
+ Need (!($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) "REDIRECTED $p"
+}
+function Fresh($p) {
+ Need (!(Test-Path -LiteralPath $p)) "EXISTS $p"
+ $acl=[Security.AccessControl.DirectorySecurity]::new()
+ $acl.SetOwner($admins)
+ $acl.SetAccessRuleProtection($true,$false)
+ foreach($sid in $admins,$system){
+  $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','ContainerInherit, ObjectInherit','None','Allow'))
+ }
+ [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($p),$acl)
+ Plain $p
+ $actual=Get-Acl -LiteralPath $p
+ Need ($actual.AreAccessRulesProtected -and $actual.GetOwner([Security.Principal.SecurityIdentifier]).Equals($admins)) 'ACL_ROOT'
+ foreach($ace in $actual.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+  Need ($ace.IdentityReference.Value -in $admins.Value,$system.Value) 'ACL_PRINCIPAL'
+ }
+}
+function SaveBytes($p,[byte[]]$b){
+ $f=[IO.File]::Open($p,'CreateNew','Write','None')
+ try{$f.Write($b,0,$b.Length);$f.Flush($true)}finally{$f.Dispose()}
+}
+function SaveText($p,[string]$s){SaveBytes $p ($utf.GetBytes($s))}
+function Digest($p){(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash}
+function CopyPinned($from,$to,$sha){
+ Plain $from
+ $bytes=[IO.File]::ReadAllBytes($from)
+ Need ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -ceq $sha) "INPUT_CHANGED $from"
+ SaveBytes $to $bytes
+}
+function Locked($path){
+ Plain $path
+ $acl=Get-Acl -LiteralPath $path
+ Need ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -in $admins.Value,$system.Value) 'CODE_OWNER'
+ foreach($a in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+  if($a.IdentityReference.Value -notin $admins.Value,$system.Value){Need (!([int]$a.FileSystemRights -band 0x0d0116)) 'CODE_WRITE'}
+ }
+}
+function Check($line){
+ if($allowLog){Record $line}
+ Note $line
+}
+function PublicCode {
+ foreach($parent in $program,$release){
+  $acl=Get-Acl $parent
+  foreach($principal in $user,$allowed.Linux,$allowed.Windows){
+   $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($principal,'Traverse, ReadAttributes','None','None','Allow'))
+  }
+  Set-Acl -LiteralPath $parent -AclObject $acl
+  Locked $parent
+ }
+ $acl=Get-Acl $app
+ foreach($identity in $user,$allowed.Linux,$allowed.Windows){
+  $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($identity,'ReadAndExecute','ContainerInherit, ObjectInherit','None','Allow'))
+ }
+ Set-Acl -LiteralPath $app -AclObject $acl
+ Locked $app
+}
+function Handoff {
+ $original='@@VH_HEX_5@@'
+ Need ((Digest $disk) -ceq $original -and !(Test-Path "$root\handoff.begin") -and !(Test-Path "$root\approved.json")) 'HANDOFF_CONFLICT'
+ $seal='@@VH_HEX_6@@'
+ Need ((Json "$originalRoot\er3-02\READY.json").seal -ceq $seal) 'SEAL'
+ Protection
+ Budget
+ $v=InventoryD
+ Need ($v.State -eq 'Off' -and $lease.CanRead) 'BEFORE_START'
+ SaveText "$root\handoff.begin" $original
+ $start=Start-VM -VM $v -AsJob -Confirm:$false
+ Need (($start|Wait-Job -Timeout 40).State -eq 'Completed') 'HANDOFF_START'
+ $null=$start|Receive-Job -ErrorAction Stop
+ Remove-Job -Job $start
+ Need ((InventoryD).State -eq 'Running') 'HANDOFF_POWER'
+ Check "CONSOLE vm=$vmId awaiting=@@VH_SERVICE_ACCOUNT_7@@"
+ $gui=New-Object -ComObject WScript.Shell
+ $msg="仅限 @@VH_HOSTNAME_8@@，10 分钟内按 02-A 交接清单核对空工作区和围栏 SHA-256 $seal ，原件无覆盖改名为 er2.json.m1。核验原件摘要和原位置已空、退出登录后点是，随后优雅关机。任何不符点否，不发送口令。"
+ Need ($gui.Popup($msg,600,'@@VH_HOSTNAME_9@@ | 02-A',0x40124) -eq 6) 'NO_ATTESTATION'
+ Need ((InventoryD).State -eq 'Running' -and $lease.CanRead) 'SESSION'
+ foreach($r in $roles){Need ((FixedRegistration $r).State -eq 'Stopped') 'NOT_STOPPED'}
+ SaveText "$root\handoff.owner" ($user.Value+' '+$seal+' '+(NowMs))
+ $os=@(Get-CimInstance -Namespace root/virtualization/v2 -ClassName Msvm_ComputerSystem -Filter "Name='$vmId'")
+ Need ($os.Count -eq 1 -and $os[0].ElementName -ceq $name) 'OS'
+ $shutdown=@(Get-CimAssociatedInstance -InputObject $os[0] -ResultClassName Msvm_ShutdownComponent)
+ Need ($shutdown.Count -eq 1 -and $shutdown[0].SystemName -ieq "$vmId") 'SHUTDOWN_SERVICE'
+ $res=Invoke-CimMethod -InputObject $shutdown[0] -MethodName InitiateShutdown -Arguments @{Force=$false;Reason='VirtualHypo development handoff'} -OperationTimeoutSec 20
+ Need ($res.ReturnValue -eq 0) 'SHUTDOWN_REQUEST'
+ WaitOff 180
+ Need ((InventoryD).State -eq 'Off') 'POWER_UNKNOWN'
+ SaveText "$root\handoff.sha256" (Digest $disk)
+ $issued=NowMs
+ $dev=[ordered]@{scope='linux-dev';id=[guid]::NewGuid().ToString();installation=$installation;owner=$user.Value
+  dbId=$jobDb;storeId=$guestDb;vmId="$vmId";nodeId=$prior.nodeId;deploymentId=$prior.deploymentId
+  configGeneration=2;revision=1;issued=$issued;expires=$issued+2592000000L;profile='linux-python-offline'
+  production=$false;idleSeconds=90;historyDigest=(Digest "$root\baseline.json").ToLowerInvariant()}
+ SaveText "$root\approved.json" ($dev|ConvertTo-Json -Compress)
+ Check "HANDOFF_OFF digest=$(Digest $disk) expires=$($dev.expires)"
+}
+function Stage {
+ foreach($p in $root,$program,'@@VH_HOST_ROOT_10@@\VirtualHypoV3-E1\linux\config\dev.json','@@VH_HOST_ROOT_11@@\VirtualHypoV3-E1\linux\config\dev-history.json'){
+  Need (!(Test-Path -LiteralPath $p)) 'EXISTS'
+ }
+ Private (Split-Path $root)
+ foreach($p in '@@VH_PROGRAM_ROOT_12@@','@@VH_PROGRAM_ROOT_13@@',$repo,"$repo\deploy",$old){Plain $p}
+ $m1="$repo\docs\manifests\er3-close.sha256"
+ Need ((Digest $m1) -ceq '@@VH_HEX_14@@') 'M1'
+ $count=0
+ foreach($line in Get-Content $m1){
+  if($line -cnotmatch '^([A-F0-9]{64})  runtime/(.+)$'){continue}
+  $p="$old\$($Matches[2])";$want=$Matches[1]
+  Plain $p
+  Need ((Digest $p) -ceq $want) 'M1_CHANGED'
+  $count++
+ }
+ Need ($count -eq 3691 -and @(Get-ChildItem $old -Recurse -File -Force).Count -eq $count) 'M1_CLOSURE'
+ Fresh $program
+ Fresh "$program\A1"
+ Fresh "$program\A1\Controller"
+ Fresh "$program\A1\Adapter"
+ Fresh "$program\A1\Admin"
+ Fresh $root
+ Fresh "$root\attempts"
+ SaveBytes "$root\active.sha256" $bytes
+ foreach($row in ($utf.GetString($bytes) -split '\r?\n')){
+  if(!$row -or $row.StartsWith('#')){continue}
+  Need ($row -cmatch '^([A-F0-9]{64})  (Controller|Adapter|Admin)/([a-zA-Z0-9_.@+/-]+)$') 'ROW'
+  $sha=$Matches[1];$kind=$Matches[2];$leaf=$Matches[3]
+  Need (!$leaf.Contains('..') -and !$leaf.StartsWith('/')) 'FILE'
+  $from=if($kind -eq 'Controller'){
+   if($leaf -ceq 'src/node-entry.mjs'){"$repo\src\dev-entry.mjs"}
+   elseif($leaf.StartsWith('node_modules/') -or $leaf.StartsWith('build/')){"$old\$leaf"}
+   else{"$repo\$leaf"}
+  }elseif($leaf.EndsWith('.cs')){"$repo\native\$leaf"}else{"$repo\deploy\$leaf"}
+  $p="$program\A1\$kind\$leaf"
+  $null=[IO.Directory]::CreateDirectory((Split-Path $p))
+  CopyPinned $from $p $sha
+ }
+}
+function Registration {
+ foreach($r in $roles){
+  $n=NameOf $r
+  $cmd='"'+$app+'\build\VhController-R1.exe" scm a2 '+$r.ToLowerInvariant()
+  $null=& $sc create $n type= own start= disabled binPath= $cmd obj= "NT SERVICE\$n"
+  Need (!$LASTEXITCODE) 'CREATE'
+  $script:registered+=$r
+  $s=FixedRegistration $r
+  $allowed[$r]=[Security.Principal.NTAccount]::new($s.StartName).Translate([Security.Principal.SecurityIdentifier])
+  Need ($s.State -eq 'Stopped' -and $allowed[$r].Value -like 'S-1-5-80-*') 'IDENTITY'
+  [VirtualHypo.Dev.Recovery]::Configure($n,$true)
+  ServicePermission $r -Install
+  VerifyClientFiles $r
+ }
+ Need ($allowed.Linux.Value -ceq $linuxSid -and !$allowed.Windows.Equals($allowed.Linux)) 'SERVICE_SID'
+ PublicCode
+ $action=New-ScheduledTaskAction -Execute $pwshPath -WorkingDirectory $tools -Argument ('-NoProfile -NonInteractive -File "' + $tools + '\dev-adapter.ps1"')
+ $settings=New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -RestartCount 2 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+ $principal=New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
+ $settings.Enabled=$false
+ $null=Register-ScheduledTask -TaskPath '\' -TaskName $taskName -Action $action -Principal $principal -Settings $settings
+ $script:createdTask=$true
+ TaskPermission -Install
+ $job=Get-ScheduledTask -TaskPath '\' -TaskName $taskName
+ Need ($job.State -eq 'Disabled' -and $job.Actions.Count -eq 1 -and $job.Actions[0].Execute -ieq $pwshPath -and
+  $job.Actions[0].Arguments -ceq $action.Arguments -and $job.Principal.UserId -in 'SYSTEM','S-1-5-18','NT AUTHORITY\SYSTEM') 'SCHEDULER'
+}
+function VerifyClientFiles($role){
+ $dir="$data\$($role.ToLowerInvariant())"
+ $path="$dir\config\client.sid"
+ foreach($p in @($data,$dir,"$dir\config",$path,"$dir\logs","$dir\logs\host.log")){
+  Plain $p
+  $acl=Get-Acl -LiteralPath $p
+  foreach($a in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+   if($a.IdentityReference.Value -notin $admins.Value,$system.Value -and ([int]$a.FileSystemRights -band 0x0d0116)){
+    Need ($p.StartsWith("$dir\logs\") -or $p -eq "$dir\logs") 'OLD_CONFIG_WRITE'
+    Need ($a.IdentityReference.Equals($allowed[$role])) 'OLD_LOG_WRITE'
+   }
+  }
+ }
+ Need ((Digest $path) -ceq $clientHash -and [IO.File]::ReadAllText($path) -ceq $user.Value) 'CLIENT'
+}
+function CheckOriginal {
+ foreach($p in $originalRoot,"$originalRoot\channel.key",$owners,$owner,$dest,"$originalRoot\er3-03","$originalRoot\er3-03\after.json"){
+  Private $p
+ }
+ foreach($p in "$linux\config\armed.json","$linux\config\er3.json","$linux\config\er3-release.json","$root\revoked",
+   "$root\pending.json","$root\power.pending",$historyFile,$grantFile){Need (!(Test-Path $p)) 'CONFLICT'}
+ foreach($p in @($homeE,$linux,"$linux\config","$linux\state","$linux\logs","$linux\state\jobs.sqlite","$linux\state\authority.sqlite",
+  "$linux\config\grant.json","$linux\config\service.json","$linux\config\ipc.key")){
+  Plain $p
+  $acl=Get-Acl -LiteralPath $p
+  foreach($ace in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+   if($ace.IdentityReference.Value -in $admins.Value,$system.Value){continue}
+   if($p -ne $homeE){Need ($ace.IdentityReference.Value -ceq $linuxSid) 'CROSS_ROLE'}
+   if(!$p.StartsWith("$linux\state") -and $p -ne "$linux\logs"){Need (!([int]$ace.FileSystemRights -band 0x0d0116)) 'WRITE_ACCESS'}
+  }
+ }
+ Need ((Digest "$linux\config\grant.json") -ceq '@@VH_HEX_15@@' -and
+  (Digest "$linux\config\service.json") -ceq (Digest "$originalRoot\er2-02\check\service.json") -and
+  (Digest "$linux\state\jobs.sqlite") -ceq '@@VH_HEX_16@@' -and
+  (Digest "$linux\state\authority.sqlite") -ceq '@@VH_HEX_17@@' -and
+  @(Get-ChildItem "$linux\state" -Force).Count -eq 2) 'M1_STATE'
+ Need ((InventoryD).State -eq 'Off') 'NOT_OFF'
+ CheckDiskAcl (Get-Acl $disk)
+ OwnVm
+}
+try{
+ Need (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole($admins) -and
+   $PSScriptRoot -ieq "$repo\deploy" -and !$env:NODE_OPTIONS -and !$env:NODE_PATH -and !$env:VH3_TEST_TRANSPORT -and
+   (Digest $PSCommandPath) -ceq $Launcher -and (Digest $inventory) -ceq $Expected) 'CALLER'
+ $pipe=[IO.Pipes.NamedPipeClientStream]::new('.',"VirtualHypo.Dev.Install.$RunId",'Out','None','Identification')
+ $pipe.Connect(5000)
+ $report=[IO.StreamWriter]::new($pipe,$utf)
+ $report.AutoFlush=$true
+ $bytes=[IO.File]::ReadAllBytes($inventory)
+ Need ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -ceq $Expected) 'INVENTORY'
+ if($Action -eq 'Stage'){
+  Need (!(Get-Service -Name 'VirtualHypoV3-A2-Linux','VirtualHypoV3-A2-Windows' -ErrorAction SilentlyContinue) -and
+   !(Get-ScheduledTask -TaskPath '\'|Where-Object TaskName -eq '@@VH_HOSTNAME_18@@-Adapter')) 'SERVICE_CONFLICT'
+  Need ((Digest '@@VH_HOST_ROOT_19@@\VirtualHypoV3-A2-R1\linux\config\client.sid') -ceq '@@VH_HEX_20@@' -and
+   [IO.File]::ReadAllText('@@VH_HOST_ROOT_21@@\VirtualHypoV3-A2-R1\linux\config\client.sid') -ceq $user.Value) 'OWNER'
+  Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static class A1Health { [DllImport("wscapi.dll",ExactSpelling=true)] public static extern int WscGetSecurityProviderHealth(uint providers, out int health); }'
+  $health=-1
+  Need ([A1Health]::WscGetSecurityProviderHealth(4,[ref]$health) -eq 0 -and $health -eq 0 -and (Get-MpComputerStatus).SmartAppControlState -eq 'On' -and
+   @(Get-NetFirewallProfile -PolicyStore ActiveStore|Where-Object Enabled -eq 'True').Count -eq 3) 'PROTECTION'
+  Stage
+ }
+ Private $root
+ Private "$program\A1\Adapter"
+ $common="$program\A1\Adapter\dev-common.ps1"
+ Need ((Digest "$root\active.sha256") -ceq $Expected -and
+   $utf.GetString($bytes).Contains((Digest $common)+'  Adapter/dev-common.ps1')) 'COMMON'
+ . $common
+ $allowLog=$true
+ Check "BEGIN action=$Action manifest=$Expected"
+ Need ((Hash $utf.GetBytes($user.Value)) -ceq $clientHash -and
+  (Digest $pwshPath) -ceq '@@VH_HEX_22@@' -and
+  (Get-AuthenticodeSignature $pwshPath).Status -eq 'Valid') 'TRUST'
+ Protection
+ VerifyFiles
+ . "$release\Admin\dev-rights.ps1"
+ if($Action -ne 'Stage'){
+  foreach($role in $roles){ServicePermission $role}
+  TaskPermission
+ }
+ if($Action -notin 'Stage','Handoff','Activate'){
+  if($Action -eq 'Observe'){
+   $observer="$repo\test\dev-observe.ps1"
+   $lock=[IO.File]::Open($observer,'Open','Read','Read')
+   try{
+    Need ($utf.GetString($bytes).Contains((Digest $observer)+'  tool/test/dev-observe.ps1')) 'OBSERVER'
+    & $observer
+   }finally{$lock.Dispose()}
+  }else{& "$release\Admin\dev-manage.ps1" -Operation $Action}
+  exit 0
+ }
+ CheckOriginal
+ $allowed=@{}
+ Add-Type -Path "$release\Admin\DevRecovery.cs"
+ if($Action -eq 'Stage'){
+  Need ((Digest $disk) -ceq '@@VH_HEX_23@@') 'DISK_DRIFT'
+  $out=& "$app\build\node.exe" --disable-warning=ExperimentalWarning "$release\Admin\dev-init.mjs"
+  Need (!$LASTEXITCODE -and $out -ceq 'M1_VERIFIED') 'DB'
+  Record 'BASELINE epoch=11 high=125 jobs=9 closed=True'
+  Registration
+  VerifyFiles
+  Budget
+  Check 'STAGED services=disabled adapter=disabled triggers=0 grant=absent'
+ }else{
+  foreach($r in $roles){
+   $s=FixedRegistration $r
+   Need ($s.State -eq 'Stopped' -and $s.StartMode -eq 'Disabled') 'SERVICE_CHANGED'
+   $allowed[$r]=[Security.Principal.NTAccount]::new($s.StartName).Translate([Security.Principal.SecurityIdentifier])
+   [VirtualHypo.Dev.Recovery]::Configure($s.Name,$false)
+   VerifyClientFiles $r
+  }
+  Need ($allowed.Linux.Value -ceq $linuxSid -and !$allowed.Windows.Equals($allowed.Linux)) 'IDENTITY'
+  $sched=Get-ScheduledTask -TaskPath '\' -TaskName $taskName
+  Need ($sched.State -eq 'Disabled' -and $sched.Actions.Count -eq 1 -and $sched.Actions[0].Execute -ieq $pwshPath -and
+   $sched.Actions[0].Arguments -ceq ('-NoProfile -NonInteractive -File "'+$tools+'\dev-adapter.ps1"') -and
+   $sched.Principal.UserId -in 'SYSTEM','S-1-5-18','NT AUTHORITY\SYSTEM') 'SCHEDULER'
+  if($Action -eq 'Handoff'){Handoff;exit 0}
+  Need ((Digest $disk) -ceq [IO.File]::ReadAllText("$root\handoff.sha256")) 'HANDOFF'
+  $policy=Json "$root\approved.json"
+  Need ($policy.idleSeconds -eq 90 -and $policy.revision -eq 1 -and $policy.owner -ceq $user.Value -and
+    $policy.production -eq $false -and $policy.scope -ceq 'linux-dev' -and (NowMs) -lt $policy.expires) 'POLICY'
+  $activating=$true
+  CopyPinned "$root\baseline.json" $historyFile $policy.historyDigest.ToUpperInvariant()
+  CopyPinned "$root\approved.json" $grantFile (Digest "$root\approved.json")
+  Locked $historyFile
+  Locked $grantFile
+  SaveText "$root\policy.sha256" (Digest $grantFile)
+  $pin=Json "$originalRoot\er3-03\writer-11.json"
+  Need ($pin.controllerEpoch -eq 11 -and $pin.controllerInstanceId -ceq '@@VH_GUID_24@@') 'PRIOR'
+  SaveText "$root\writer-11.json" (@{pin=$pin;identity='M1-retired'}|ConvertTo-Json -Compress)
+  $lease.Dispose()
+  $null=Enable-ScheduledTask -TaskPath '\' -TaskName $taskName
+  TaskPermission
+  Need ((Get-ScheduledTask -TaskPath '\' -TaskName $taskName).State -eq 'Ready') 'TASK_NOT_IDLE'
+  foreach($r in 'Windows','Linux'){Mode $r demand}
+  Check 'ARMED_ON_DEMAND services=manual adapter=ready triggers=0 production=false'
+ }
+}catch{
+ $why=if($_.Exception.Message -cmatch '^[A-Z_]{2,60}$'){$_.Exception.Message}else{$_.Exception.GetType().Name}
+ $err="STOP action=$Action line=$($_.InvocationInfo.ScriptLineNumber) code=$why hr=$($_.Exception.HResult)"
+ Note $err
+ if($allowLog){
+  Record $err
+  if($activating -and (Test-Path $grantFile) -and !(Test-Path "$root\revoked")){
+   SaveText "$root\revoked" $err
+   [IO.File]::Move($grantFile,"$root\revoked.json",$false)
+  }
+  if($activating){
+   $null=Disable-ScheduledTask -TaskName $taskName -TaskPath '\'
+   foreach($r in $roles){
+    $s=FixedRegistration $r
+    $null=& $sc config $s.Name start= disabled
+    if($s.State -eq 'Running'){$null=& $sc stop $s.Name}
+   }
+  }
+  if($createdTask){Unregister-ScheduledTask -TaskName $taskName -TaskPath '\' -Confirm:$false}
+  foreach($r in $registered){$s=FixedRegistration $r;if($s.State -eq 'Stopped'){$null=& $sc delete $s.Name}}
+ }
+ exit 2
+}finally{if($lease){$lease.Dispose()};if($report){$report.Dispose()};if($pipe){$pipe.Dispose()}}

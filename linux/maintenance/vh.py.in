@@ -1,0 +1,94 @@
+"""Attended offline Reliability1 switch. Read-only ISO, fixed paths and digests."""
+import hashlib, os, sys, stat, sqlite3, subprocess, json, time
+from pathlib import Path
+APP=Path('/usr/local/lib/vh3d')
+DEST=APP/'project_store.py'
+MEDIA=Path('/mnt')
+BACK=Path('/etc/vh3d/before-@@VH_HISTORY_9001@@-@@VH_HISTORY_9002@@')
+OLD='@@VH_HEX_1@@'
+NEW='@@VH_HEX_2@@'
+PINS={APP/'d_supervisor.py':'@@VH_HEX_3@@',
+ APP/'d_model.py':'@@VH_HEX_4@@',
+ Path('/etc/systemd/system/vh3-supervisor.service'):'@@VH_HEX_5@@',
+ Path('/etc/systemd/system/vh3-supervisor.service.d/dr-session.conf'):'@@VH_HEX_6@@'}
+def need(ok,msg):
+    if not ok: raise RuntimeError(msg)
+def run(*cmd):
+    return subprocess.check_output(cmd,timeout=35,text=True,env={'PATH':'/usr/sbin:/usr/bin:/sbin:/bin','LC_ALL':'C'}).strip()
+def syncdir(d):
+    fd=os.open(d,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:os.fsync(fd)
+    finally:os.close(fd)
+def save(p,b,mode=0o600):
+    with p.open('xb') as f:
+        os.fchmod(f.fileno(),mode)
+        f.write(b);f.flush();os.fsync(f.fileno())
+    syncdir(p.parent)
+def sha(b):return hashlib.sha256(b).hexdigest()
+def plain(p):
+    st=p.lstat()
+    need(p.resolve()==p and stat.S_ISREG(st.st_mode) and st.st_uid==0 and st.st_nlink==1 and not st.st_mode&0o022,p.name)
+    return p.read_bytes()
+def attribute(p):
+    st=p.stat()
+    return dict(uid=st.st_uid,gid=st.st_gid,mode=stat.S_IMODE(st.st_mode),attrs={n:os.getxattr(p,n).hex() for n in os.listxattr(p)})
+def check_idle():
+    need(os.listdir('/sys/class/net')==['lo'],'NETWORK')
+    work=Path('/var/lib/vh3work')
+    need(work.is_mount() and not any(work.iterdir()) and 'populated 0' in Path('/sys/fs/cgroup/vh3tasks.slice/cgroup.events').read_text().splitlines(),'BUSY')
+    need(subprocess.run(['/usr/bin/pgrep','-u','38102'],stdout=subprocess.DEVNULL,timeout=5).returncode==1,'TASK_UID')
+    session=Path('/var/lib/vh3receipts/session')
+    need(session.is_mount(),'SESSION')
+    for file,tables in [('receipts.db',['audit']),('projects-v2.sqlite',['chunks','uploads','artifacts'])]:
+        p=session/file
+        need(p.resolve()==p and p.is_file(),'SESSION_DB')
+        db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True,timeout=2)
+        try:
+            db.execute('PRAGMA query_only=ON')
+            for table in tables:
+                sql='SELECT count(*) FROM '+table+(" WHERE kind='intent'" if table=='audit' else '')
+                need(db.execute(sql).fetchone()==(0,),'NOT_CLEAN_'+table)
+        finally:db.close()
+    return sha(plain(Path('/var/lib/vh3receipts/session.head')))
+def healthy():
+    time.sleep(2)
+    need(run('/usr/bin/systemctl','is-active','vh3-supervisor','vh3-agent','vh3-maint').split()==['active']*3,'SERVICES')
+def main():
+    need(os.geteuid()==0 and os.environ.get('SUDO_USER')=='@@VH_SERVICE_ACCOUNT_7@@' and sys.stdin.isatty() and len(sys.argv)==1,'OWNER')
+    need(Path(__file__).resolve()==MEDIA/'vh.py' and MEDIA.is_mount() and os.statvfs(MEDIA).f_flag&os.ST_RDONLY,'MEDIA')
+    os.umask(0o077)
+    need(run('/usr/bin/findmnt','-T',str(DEST),'-no','TARGET,SOURCE,FSTYPE').split()==['/','/dev/sda2','ext4'],'ROOT')
+    need(APP.resolve()==APP and APP.stat().st_uid==0 and not APP.stat().st_mode&0o022,'APP')
+    need(json.loads(plain(Path('/etc/vh3d/binding.json')))['vmId']=='@@VH_GUID_8@@','VM')
+    need(plain(Path('/etc/vh3d/store.id')).decode().strip()=='@@VH_GUID_9@@','STORE')
+    for path,pin in PINS.items():need(sha(plain(path))==pin,path.name)
+    old=plain(DEST);new=(MEDIA/'store.py').read_bytes()
+    need(sha(old)==OLD and sha(new)==NEW,'MODULE')
+    compile(new,str(DEST),'exec')
+    acl=attribute(DEST)
+    need(acl['mode']==0o640 and acl['uid']==acl['gid']==0,'MODULE_ATTRIBUTES')
+    healthy()
+    before=check_idle()
+    need(not os.path.lexists(BACK),'BACKUP_EXISTS')
+    BACK.mkdir(mode=0o700);syncdir(BACK.parent)
+    save(BACK/'project_store.py',old)
+    save(BACK/'attributes.json',json.dumps(acl,sort_keys=True).encode())
+    need(sha(plain(BACK/'project_store.py'))==OLD,'BACKUP')
+    temp=APP/'.project_store.@@VH_HISTORY_9003@@'
+    save(temp,new,acl['mode'])
+    for k,v in acl['attrs'].items():os.setxattr(temp,k,bytes.fromhex(v))
+    need(attribute(temp)==acl and sha(plain(temp))==NEW,'STAGE')
+    print('BACKUP_OK',OLD,flush=True)
+    run('/usr/bin/systemctl','stop','vh3-agent','vh3-supervisor')
+    need(not os.path.lexists('/run/vh3d/supervisor.sock') and check_idle()==before,'NOT_IDLE')
+    need(sha(plain(DEST))==OLD and attribute(DEST)==acl,'PREIMAGE')
+    os.replace(temp,DEST);syncdir(APP)
+    need(sha(plain(DEST))==NEW and attribute(DEST)==acl,'INSTALLED')
+    run('/usr/bin/systemctl','start','vh3-supervisor','vh3-agent')
+    healthy()
+    need(check_idle()==before,'STATE_CHANGED')
+    print('GUEST_OK',NEW,'mode=0640','boot='+Path('/proc/sys/kernel/random/boot_id').read_text().strip(),flush=True)
+try:main()
+except Exception as e:
+    print('STOP',type(e).__name__,str(e)[:140],flush=True)
+    sys.exit(1)

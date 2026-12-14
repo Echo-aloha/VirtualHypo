@@ -1,0 +1,31 @@
+[Unit]
+Description=VirtualHypo authenticated maintenance status
+ConditionVirtualization=microsoft
+StartLimitIntervalSec=60
+StartLimitBurst=4
+
+[Service]
+Type=exec
+DynamicUser=yes
+User=vh3maint
+LoadCredential=maintenance:/etc/vh3-maint/channel.key
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/vh3-maint/er2_status.py
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+InaccessiblePaths=/etc/vh3d /var/lib/vh3receipts /var/lib/vh3work -/run/vh3d
+RestrictAddressFamilies=AF_VSOCK AF_UNIX AF_NETLINK AF_INET AF_INET6
+IPAddressDeny=any
+TasksMax=4
+MemoryMax=64M
+
+[Install]
+WantedBy=multi-user.target

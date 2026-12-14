@@ -1,0 +1,69 @@
+#requires -Version 5.1
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$MediaRoot)
+$ErrorActionPreference = 'Stop'
+$vmId = [guid]'@@VH_GUID_1@@'
+$vm = Get-VM -Id $vmId
+if ($vm.Name -cne '@@VH_HOSTNAME_2@@' -or $vm.State -ne 'Running' -or
+    @(Get-VMNetworkAdapter -VM $vm).Count -ne 0) { throw 'Expected the approved isolated Guest.' }
+$log = Join-Path $MediaRoot 'windows-resume.log'
+function Write-Status([string]$Message) {
+    Add-Content -LiteralPath $log -Value ('{0:o} {1}' -f [DateTimeOffset]::Now, $Message)
+}
+$credential = $null
+$session = $null
+try {
+    Write-Status 'Waiting for one owner credential to resume tools and Agent.'
+    $credential = Get-Credential -UserName '@@VH_HOSTNAME_3@@\@@VH_SERVICE_ACCOUNT_4@@' -Message 'Enter the Guest-local password once to verify tool installation and resume the Windows Agent.'
+    if (-not $credential -or $credential.UserName -ine '@@VH_HOSTNAME_5@@\@@VH_SERVICE_ACCOUNT_6@@') { throw 'Expected the Guest-local @@VH_SERVICE_ACCOUNT_7@@ credential.' }
+    $session = New-PSSession -VMId $vmId -Credential $credential
+    Remove-Variable credential
+    $snapshot = Invoke-Command -Session $session -ScriptBlock {
+        $agent = Get-CimInstance Win32_Service -Filter "Name='vh3agent'" -OperationTimeoutSec 15
+        $installer = @(Get-CimInstance Win32_Process -OperationTimeoutSec 15 |
+            Where-Object { $_.ExecutablePath -and $_.Name -match '^(?:setup|vs_buildtools|vs_installer)\.exe$' -and
+                $_.ExecutablePath -match '\\(?:Visual Studio\\Installer|toolchain-stage\\cpp)\\' })
+        [pscustomobject]@{
+            AgentRegistered = [bool]$agent
+            AgentState = $agent.State
+            BuildToolsInstallerRunning = $installer.Count -gt 0
+            PythonPresent = Test-Path -LiteralPath '@@VH_HOST_ROOT_8@@\VirtualHypoV3-Windows\Tools\Python314\python.exe'
+            NodePresent = Test-Path -LiteralPath '@@VH_HOST_ROOT_9@@\VirtualHypoV3-Windows\Tools\node-v24.23.0-win-x64\node.exe'
+            DotnetPresent = Test-Path -LiteralPath '@@VH_HOST_ROOT_10@@\VirtualHypoV3-Windows\Tools\dotnet\dotnet.exe'
+        }
+    }
+    $snapshot | Select-Object AgentRegistered,AgentState,BuildToolsInstallerRunning,PythonPresent,NodePresent,DotnetPresent |
+        ConvertTo-Json | Set-Content -LiteralPath (Join-Path $MediaRoot 'guest-resume-observation.json') -Encoding UTF8
+    if (-not $snapshot.BuildToolsInstallerRunning -and -not (Test-Path -LiteralPath (Join-Path $MediaRoot 'guest-toolchain.json'))) {
+        try {
+            & (Join-Path $PSScriptRoot 'windows-tools.ps1') -MediaRoot $MediaRoot -IncludeCpp -ReuseStagedMedia -GuestSession $session
+            Write-Status 'Tool installation produced its verification receipt.'
+        } catch {
+            Write-Status ("Tool installation pending: " + $_.Exception.Message)
+        }
+    } elseif ($snapshot.BuildToolsInstallerRunning) {
+        Write-Status 'An existing Guest Build Tools installer is still active.'
+    }
+    & (Join-Path $PSScriptRoot 'windows-channel.ps1') -MediaRoot $MediaRoot -GuestSession $session
+    Write-Status 'Agent and Windows-only host deployment initialization finished.'
+    if ($snapshot.BuildToolsInstallerRunning -and -not (Test-Path -LiteralPath (Join-Path $MediaRoot 'guest-toolchain.json'))) {
+        $deadline = [DateTimeOffset]::Now.AddMinutes(12)
+        do {
+            $installerRunning = Invoke-Command -Session $session -ScriptBlock {
+                [bool](Get-CimInstance Win32_Process -OperationTimeoutSec 15 |
+                    Where-Object { $_.ExecutablePath -and $_.Name -match '^(?:setup|vs_buildtools|vs_installer)\.exe$' -and
+                        $_.ExecutablePath -match '\\(?:Visual Studio\\Installer|toolchain-stage\\cpp)\\' })
+            }
+            if ($installerRunning) { Start-Sleep -Seconds 15 }
+        } until (-not $installerRunning -or [DateTimeOffset]::Now -ge $deadline)
+        if ($installerRunning) { throw 'The existing Guest C++ installation has not finished.' }
+        & (Join-Path $PSScriptRoot 'windows-tools.ps1') -MediaRoot $MediaRoot -IncludeCpp -ReuseStagedMedia -GuestSession $session
+        Write-Status 'Existing tool installation verified.'
+    }
+} catch {
+    Write-Status $_.Exception.Message
+    throw
+} finally {
+    if ($session) { Remove-PSSession -Session $session -ErrorAction SilentlyContinue }
+    Remove-Variable credential -ErrorAction SilentlyContinue
+}

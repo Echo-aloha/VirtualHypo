@@ -1,0 +1,30 @@
+[Unit]
+Description=VirtualHypo C1 offline read-only VSOCK probe
+After=local-fs.target
+ConditionVirtualization=microsoft
+
+[Service]
+Type=simple
+DynamicUser=yes
+LoadCredential=channel:/etc/virtualhypo-c1/channel.key
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/virtualhypo-c1/c1_probe.py
+Restart=no
+RestartForceExitStatus=75
+RestartSec=30s
+StateDirectory=vh-c1-probe
+StateDirectoryMode=0700
+TimeoutStopSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_VSOCK AF_NETLINK AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+CapabilityBoundingSet=
+MemoryMax=96M
+TasksMax=4
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,144 @@
+#requires -Version 7.5
+#requires -RunAsAdministrator
+param([Parameter(Mandatory)][guid]$NewVmId,[Parameter(Mandatory)][ValidatePattern('^[A-F0-9]{8}-[A-F0-9]{16}$')][string]$InitialFileId)
+$ErrorActionPreference='Stop'
+$work='@@VH_ARCHIVE_1@@'
+$freshRoot='@@VH_HOST_ROOT_2@@\@@VH_NAMESPACE_3@@'
+$freshAssets='@@VH_LOCATION_4@@\@@VH_NAMESPACE_5@@'
+$freshId=$NewVmId
+$freshOperation=(Get-Content -LiteralPath "$freshRoot\admin\fresh-enrollment.json" -Raw|ConvertFrom-Json).operationId
+$installed="$freshAssets\disks\ubuntu-base.vhdx"
+$vault="$freshAssets\recovery\dr-02"
+$baseDisk="$vault\clean.vhdx"
+$runDisk="$freshAssets\disks\linux-c1.vhdx"
+$sealDir="$freshRoot\admin\dr-02"
+$baseFile=$InitialFileId
+$identity=[Security.Principal.WindowsIdentity]::GetCurrent()
+if($identity.User.Value -cne '@@VH_SID_6@@'){throw 'OPERATOR'}
+$common='@@VH_HOST_ROOT_7@@\VirtualHypoV3-Dev\A1\Adapter\dev-common.ps1'
+if((Get-FileHash -LiteralPath $common).Hash -cne '@@VH_HEX_8@@'){throw 'COMMON'}
+. $common
+
+function EnsurePrivateDir($p){
+ if(!(Test-Path -LiteralPath $p)){Private (Split-Path -Parent $p);$null=[IO.Directory]::CreateDirectory($p)}
+ Private $p
+}
+function Persist($p,[string]$value){
+ if(!(Test-Path -LiteralPath $p)){SaveText $p $value}
+ Private $p
+ Need ([IO.File]::ReadAllText($p) -ceq $value) 'FRESH_DISK_TRANSACTION_CONFLICT'
+}
+function Layout {
+ $vm=Get-VM -Id $freshId
+ $firm=Get-VMFirmware -VM $vm
+ Need ($vm.Name -ceq '@@VH_HOSTNAME_9@@' -and $vm.Generation -eq 2 -and $vm.State -eq 'Off' -and
+   $vm.ProcessorCount -eq 2 -and $vm.MemoryStartup -eq 4GB -and !$vm.DynamicMemoryEnabled -and
+   $firm.SecureBoot -eq 'On' -and $firm.SecureBootTemplate -ieq 'MicrosoftUEFICertificateAuthority' -and
+   !@(Get-VMNetworkAdapter -VM $vm).Count -and !@(Get-VMSnapshot -VM $vm).Count -and !@(Get-VMDvdDrive -VM $vm).Count) 'FRESH_DISK_TARGET'
+ return $vm
+}
+function ParentAcl($vmPrincipal){
+ $acl=[Security.AccessControl.FileSecurity]::new()
+ $acl.SetOwner($admins)
+ $acl.SetAccessRuleProtection($true,$false)
+ foreach($principal in $admins,$system){
+   $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($principal,'FullControl','Allow'))
+ }
+ $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($vmPrincipal,'Read','Allow'))
+ Set-Acl -LiteralPath $baseDisk -AclObject $acl
+ $check=Get-Acl -LiteralPath $baseDisk
+ $expected=@("$admins|2032127","$system|2032127","$vmPrincipal|1179785")
+ $rules=@($check.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])|ForEach-Object {
+   Need (!$_.IsInherited -and $_.AccessControlType -eq 'Allow') 'FRESH_PARENT_ACL'
+   "$($_.IdentityReference)|$([int]$_.FileSystemRights)"
+ })
+ Need ($check.AreAccessRulesProtected -and $check.GetOwner([Security.Principal.SecurityIdentifier]).Equals($admins) -and
+   $rules.Count -eq 3 -and !(Compare-Object $expected $rules -CaseSensitive)) 'FRESH_PARENT_ACL'
+}
+function NewBoundChild($vm,$vmPrincipal) {
+ $null=New-VHD -Path $runDisk -ParentPath $baseDisk -Differencing
+ $acl=Get-Acl -LiteralPath $runDisk
+ $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($vmPrincipal,'Modify','Allow'))
+ Set-Acl -LiteralPath $runDisk -AclObject $acl
+}
+try{
+ $vm=Layout
+ $guestFile="$freshRoot\admin\fresh-guest-initialized.json"
+ Private $guestFile
+ $guest=Json $guestFile
+ $phase=Json "$work\WORKSTATION-GUEST-STATUS.json"
+ Need ($phase.status -ceq 'FRESH_GUEST_PROVISIONED_CLOSED' -and $guest.vmId -ceq "$freshId" -and
+   $guest.operationId -ceq $freshOperation -and $guest.high -eq @@VH_HISTORIC_10@@ -and $guest.dispatchable -eq $false -and
+   $guest.machineDigest -cmatch '^[a-f0-9]{64}$' -and $phase.details.machineDigest -ceq $guest.machineDigest -and
+   (Test-Path -LiteralPath "$freshRoot\linux\config\dev.pause" -PathType Leaf) -and
+   (Get-VM -Id ([guid]'@@VH_GUID_11@@')).State -eq 'Off') 'FRESH_DISK_PREREQUISITES'
+ $binding=@(Get-VMHardDiskDrive -VM $vm)
+ foreach($ref in $binding){
+  Need ($binding.Count -eq 1 -and $ref.ControllerType -eq 'SCSI' -and
+   $ref.ControllerNumber -eq 0 -and $ref.ControllerLocation -eq 0 -and
+   $ref.Path -iin $installed,$runDisk) 'FRESH_DISK_FOREIGN_BINDING'
+ }
+ foreach($p in $freshAssets,"$freshAssets\disks"){Plain $p}
+ EnsurePrivateDir "$freshAssets\recovery"
+ EnsurePrivateDir $vault
+ EnsurePrivateDir $sealDir
+ $intent=(@{operationId=$freshOperation;fileId=$baseFile;vmId="$freshId";installed=$installed;parent=$baseDisk;child=$runDisk;
+   guestReceipt=(Digest $guestFile);dispatchable=$false}|ConvertTo-Json -Compress)
+ # A deterministic sorted serialization lets a stopped operation be observed and resumed.
+ $intentObject=$intent|ConvertFrom-Json -AsHashtable
+ $stableIntent=[ordered]@{}
+ foreach($key in ($intentObject.Keys|Sort-Object)){$stableIntent[$key]=$intentObject[$key]}
+ Persist "$sealDir\fresh-disk-intent.json" ($stableIntent|ConvertTo-Json -Compress)
+ if(Test-Path -LiteralPath $installed){
+  Need (!(Test-Path -LiteralPath $baseDisk) -and !(Test-Path -LiteralPath $runDisk) -and
+   [DrFile]::Id($installed) -ceq $baseFile) 'FRESH_BASE_ORIGIN'
+  if($binding.Count){
+   Need ($binding[0].Path -ieq $installed) 'FRESH_BASE_BINDING'
+   Remove-VMHardDiskDrive -VMHardDiskDrive $binding[0] -Confirm:$false
+  }
+  [IO.File]::Move($installed,$baseDisk)
+ }
+ $parent=Get-VHD -Path $baseDisk
+ Need ($parent.Path -ieq $baseDisk -and [DrFile]::Id($baseDisk) -ceq $baseFile -and !$parent.ParentPath -and
+   $parent.VhdType -eq 'Dynamic' -and $parent.VhdFormat -eq 'VHDX' -and $parent.Size -eq 32GB) 'FRESH_PARENT_IDENTITY'
+ $principal=[Security.Principal.NTAccount]::new("NT VIRTUAL MACHINE\$freshId").Translate([Security.Principal.SecurityIdentifier])
+ ParentAcl $principal
+ $item=Get-Item -LiteralPath $baseDisk
+ if(!$item.IsReadOnly){$item.IsReadOnly=$true}
+ $signature=Digest $baseDisk
+ Persist "$sealDir\sealed.sha256" $signature
+ Persist "$sealDir\sealed.identity" "$baseFile|$($parent.DiskIdentifier)"
+ if(!(Test-Path -LiteralPath $runDisk)){NewBoundChild $vm $principal}
+ $child=Get-VHD -Path $runDisk
+ $childId=[DrFile]::Id($runDisk)
+ Need ($childId -cne $baseFile -and $child.Path -ieq $runDisk -and $child.VhdType -eq 'Differencing' -and
+   $child.VhdFormat -eq 'VHDX' -and $child.Size -eq $parent.Size -and $child.ParentPath -ieq $baseDisk -and
+   !(Get-Item -LiteralPath $runDisk).IsReadOnly -and (Get-Item -LiteralPath $baseDisk).IsReadOnly) 'FRESH_CHILD_CHAIN'
+ $vm=Layout
+ if(!@(Get-VMHardDiskDrive -VM $vm).Count){
+  $null=Add-VMHardDiskDrive -VM $vm -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 0 -Path $runDisk
+ }
+ $bound=@(Get-VMHardDiskDrive -VM $vm)
+ Need ($bound.Count -eq 1 -and $bound[0].Path -ieq $runDisk -and $bound[0].ControllerType -eq 'SCSI' -and
+   $bound[0].ControllerNumber -eq 0 -and $bound[0].ControllerLocation -eq 0) 'FRESH_CHILD_BINDING'
+ Set-VMFirmware -VM $vm -FirstBootDevice $bound[0]
+ $cfg=Json "$freshRoot\linux\config\dev.json"
+ Need ($cfg.vmId -ceq "$freshId" -and $cfg.storeId -ceq $guest.storeId) 'FRESH_DISK_PERMIT'
+ $pair=[ordered]@{vmId="$freshId";installation=$cfg.installation;deployment=$cfg.deploymentId;storeId=$cfg.storeId;dbId=$cfg.dbId;
+   policy=(Digest "$freshRoot\linux\config\dev.json");path=$runDisk;childId="$($child.DiskIdentifier)";childFile=$childId;
+   parent=$baseDisk;parentId="$($parent.DiskIdentifier)";parentFile=$baseFile;sha256=$signature}
+ $pairFile="$sealDir\running.json"
+ Persist $pairFile ($pair|ConvertTo-Json -Compress)
+ $result=[ordered]@{status='FRESH_DISKS_BOUND_CLOSED';operationId=$freshOperation;vmId="$freshId";vmPower='Off';slot='SCSI 0:0';
+   parentFile=$baseFile;childFile=$childId;parentSha256=$signature;pairSha256=(Digest $pairFile);
+   parentReadOnly=$true;dispatchable=$false}
+ if(!(Test-Path -LiteralPath "$work\WORKSTATION-DISK-STATUS.json")){
+   SaveText "$work\WORKSTATION-DISK-STATUS.json" ($result|ConvertTo-Json -Depth 5)
+ }
+ Write-Host 'New parent sealed and one-layer differencing disk bound. The VM stays Off.'
+}catch{
+ $e=$_.Exception.GetBaseException()
+ $code=if($e.Message -cmatch '^[A-Z_0-9]{3,80}$'){$e.Message}else{$e.GetType().Name}
+ SaveText "$work\WORKSTATION-DISK-BLOCK-$PID.json" (@{status='BLOCKED';error=$code;line=$_.InvocationInfo.ScriptLineNumber}|ConvertTo-Json)
+ throw "WORKSTATION_DISK_$code"
+}

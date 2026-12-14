@@ -1,0 +1,5 @@
+# Shadow only in this call scope. FixedRegistration still checks every field.
+ function ServiceInfo($r) {
+  Need ($r -ceq 'Linux') 'REGISTRATION'
+  [LinuxPipePeer]::ReadService((NameOf $r))
+ }

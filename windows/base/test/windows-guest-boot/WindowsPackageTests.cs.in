@@ -1,0 +1,500 @@
+using System.Diagnostics;
+using System.Buffers.Binary;
+using System.IO.Pipes;
+using System.Net;
+using System.Net.Sockets;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+using VirtualHypo.Windows;
+using Ticket = VirtualHypo.Windows.WindowsPackageStream.Ticket;
+using Link = VirtualHypo.Windows.WindowsPackageStream.Link;
+
+internal static class WindowsPackageTests
+{
+    private sealed class Hop : IDisposable
+    {
+        internal readonly NamedPipeServerStream Server;
+        internal readonly NamedPipeClientStream Client;
+        internal readonly byte[] Key = RandomNumberGenerator.GetBytes(32);
+
+        internal Hop()
+        {
+            string name = "VH3-AB23-test-" + Guid.NewGuid().ToString("N");
+            Server = new(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            Client = new(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+        }
+
+        internal async Task<(Link Client, Link Server)> Open(Ticket ticket, CancellationToken stop)
+        {
+            var waiting = Server.WaitForConnectionAsync(stop);
+            await Client.ConnectAsync(stop);
+            await waiting;
+            var incoming = WindowsPackageStream.Accept(Server, offered =>
+                offered == ticket ? Key.ToArray() : throw new UnauthorizedAccessException("TEST_BINDING"),
+                _ => { }, null, stop);
+            var outgoing = WindowsPackageStream.Connect(Client, ticket, Key, stop);
+            await Task.WhenAll(incoming, outgoing);
+            return (await outgoing, await incoming);
+        }
+
+        public void Dispose()
+        {
+            Server.Dispose();
+            Client.Dispose();
+            CryptographicOperations.ZeroMemory(Key);
+        }
+    }
+
+    internal static async Task Run()
+    {
+        using var overall = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        ComponentDacl();
+        await Fails<UnauthorizedAccessException>(()=>Task.Run(WindowsComponentSecurity.HarnessData,overall.Token));
+        await SeparateProcessRights(overall.Token);
+        await BoundedConnect(overall.Token);
+        CheckHyperVAddressRoles();
+        CheckContainer();
+        using var identity = WindowsIdentity.GetCurrent();
+        var caller = identity.User ?? throw new InvalidOperationException("TEST_USER");
+        var invalidSid = new SecurityIdentifier(WellKnownSidType.NullSid, null);
+        string pipeName = "VirtualHypoV3.Package.Test." + Guid.NewGuid().ToString("N");
+        using (var server = WindowsPackageEndpoint.Listen(pipeName, invalidSid))
+        {
+            try
+            {
+                using var duplicate = WindowsPackageEndpoint.Listen(pipeName, invalidSid);
+                throw new Exception("duplicate first instance");
+            }
+            catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode is 5 or 231)
+            {
+                Check(!server.SafePipeHandle.IsInvalid && !server.SafePipeHandle.IsClosed,
+                    "duplicate must leave the original pipe available");
+            }
+            try
+            {
+                using var rejected = await WindowsPackageEndpoint.ConnectPipe(pipeName, caller, overall.Token);
+                throw new InvalidOperationException("unexpected pipe access");
+            }
+            catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == 5) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        foreach (var pair in new[] { (4 * 1024, "input"), (1024 * 1024, "result"),
+            (WindowsPackageStream.InputLimit, "input"), (WindowsPackageStream.ResultLimit, "result") })
+        {
+            var payload = RandomNumberGenerator.GetBytes(pair.Item1);
+            await FourHops(payload, Offer(payload, pair.Item2), overall.Token);
+        }
+
+        byte[] small = RandomNumberGenerator.GetBytes(8192);
+        var ticket = Offer(small, "input");
+        var gate = new WindowsPackageStream.Validation(ticket.TaskId,ticket.BindingDigest);
+        var validation = ticket with { RequestId=gate.RunId,Acceptance=gate };
+        await FourHops(small,validation,overall.Token);
+        await Fails<InvalidDataException>(()=>Task.Run(()=>
+            WindowsPackageStream.Check(validation with { RequestId=Guid.NewGuid() }),overall.Token));
+        await Fails<InvalidDataException>(()=>Task.Run(()=>
+            WindowsPackageStream.Check(validation with { BindingDigest=new string('9',64) }),overall.Token));
+        await Fails<InvalidDataException>(() =>
+            Task.Run(() => WindowsPackageStream.Check(ticket with { Expires = WindowsPackageStream.Now() }), overall.Token));
+        await Fails<InvalidDataException>(() =>
+            Task.Run(() => WindowsPackageStream.Check(ticket with { Size = WindowsPackageStream.InputLimit + 1 }), overall.Token));
+
+        await RejectHandshake(ticket, "old generation", overall.Token);
+        await RejectHandshake(ticket, "direction", overall.Token);
+        await RejectHandshake(ticket, "wrong key", overall.Token);
+        await RejectHandshake(ticket, "already consumed", overall.Token);
+        await RejectRelay(ticket,overall.Token);
+        await RejectDigestAtReceiver(overall.Token);
+        await DisconnectDuringReceive(overall.Token);
+        await IdleReceiveCleansPartial(overall.Token);
+
+        using (var hop = new Hop())
+        {
+            var (client, server) = await hop.Open(ticket, overall.Token);
+            using (client)
+            using (server)
+            using (var output = new MemoryStream())
+            using (var modified = new MemoryStream(RandomNumberGenerator.GetBytes(small.Length)))
+            {
+                bool sealedFile = false;
+                var receive = server.Receive(output, _ => { sealedFile = true; return Task.CompletedTask; }, overall.Token);
+                await Fails<InvalidDataException>(() => client.Send(modified, overall.Token));
+                hop.Client.Dispose();
+                await Fails<IOException>(() => receive);
+                Check(!sealedFile, "a missing FIN must never seal");
+            }
+        }
+        await CancelBlocked(small, ticket, overall.Token);
+        Console.WriteLine("WINDOWS_PACKAGE_STREAM_TEST_PASS");
+    }
+
+    private static void CheckHyperVAddressRoles()
+    {
+        var vm=Guid.NewGuid();
+        var source=Guid.NewGuid();
+        var service=WindowsPackageEndpoint.DataService;
+        var parent=WindowsPackageEndpoint.Parent;
+        WindowsPackageEndpoint.VerifyHostPeer((vm,service),vm);
+        WindowsPackageEndpoint.VerifyGuestPeer(parent);
+
+        void Reject(string code,Action check)
+        {
+            try { check(); }
+            catch(UnauthorizedAccessException error) when(error.Message==code) {return;}
+            throw new InvalidOperationException("Unexpected Hyper-V address acceptance");
+        }
+
+        Reject("PACKAGE_SOCKET_PARTITION",()=>WindowsPackageEndpoint.VerifyHostPeer((parent,service),vm));
+        Reject("PACKAGE_SOCKET_SERVICE",()=>WindowsPackageEndpoint.VerifyHostPeer((vm,source),vm));
+        Reject("PACKAGE_SOCKET_PARTITION",()=>WindowsPackageEndpoint.VerifyGuestPeer(vm));
+        Console.WriteLine("PACKAGE_HYPERV_ADDRESS_ROLES_TEST_PASS");
+    }
+
+    private static async Task BoundedConnect(CancellationToken stop)
+    {
+        using var listener=new Socket(AddressFamily.InterNetwork,SocketType.Stream,ProtocolType.Tcp);
+        listener.Bind(new IPEndPoint(IPAddress.Loopback,0));
+        listener.Listen(1);
+        using var client=new Socket(AddressFamily.InterNetwork,SocketType.Stream,ProtocolType.Tcp);
+        var incoming=listener.AcceptAsync(stop);
+        await WindowsPackageEndpoint.ConnectNonblocking(client,listener.LocalEndPoint!,stop);
+        using var peer=await incoming;
+        Check(client.Connected&&client.Blocking&&peer.Connected,"checked connection must support the stream wrapper");
+        using var cancelled=new Socket(AddressFamily.InterNetwork,SocketType.Stream,ProtocolType.Tcp);
+        await Fails<OperationCanceledException>(()=>WindowsPackageEndpoint.ConnectNonblocking(cancelled,listener.LocalEndPoint!,
+            new CancellationToken(true)));
+        Check(!cancelled.Connected,"a cancelled connect cannot succeed");
+        Console.WriteLine("PACKAGE_NONBLOCKING_CONNECT_TEST_PASS");
+    }
+
+    private static void ComponentDacl()
+    {
+        var agent=new SecurityIdentifier("@@VH_SID_1@@");
+        var descriptor=new RawSecurityDescriptor("O:SYG:SYD:P(A;;GA;;;SY)(A;;RC;;;BA)");
+        var original=descriptor.GetSddlForm(AccessControlSections.Owner|AccessControlSections.Group);
+        Check(WindowsComponentSecurity.AppendGrants(descriptor,[agent],0x00101000),"component process grant");
+        Check(descriptor.GetSddlForm(AccessControlSections.Owner|AccessControlSections.Group)==original&&
+            descriptor.ControlFlags.HasFlag(ControlFlags.DiscretionaryAclProtected),"component ACL owner and inheritance");
+        var acl=descriptor.DiscretionaryAcl!;
+        Check(acl.Count==3&&(acl[2] is CommonAce grant)&&grant.AceFlags==AceFlags.None&&grant.SecurityIdentifier==agent&&
+            grant.AccessMask==0x00101000,"component process exact mask");
+        Check(!WindowsComponentSecurity.AppendGrants(descriptor,[agent],0x00101000),"component grant idempotency");
+        var token=new RawSecurityDescriptor("O:SYG:SYD:P(A;;0x00020008;;;SY)");
+        Check(WindowsComponentSecurity.AppendGrants(token,[agent],8)&&token.DiscretionaryAcl![1] is CommonAce {AccessMask:8},
+            "component token exact query");
+        try
+        {
+            WindowsComponentSecurity.AppendGrants(new RawSecurityDescriptor("O:SYG:SYD:P(A;;GA;;;SY)"),
+                [new SecurityIdentifier(WellKnownSidType.WorldSid,null)],8);
+            throw new InvalidOperationException("wide token ACE accepted");
+        }
+        catch(UnauthorizedAccessException) { }
+        try
+        {
+            WindowsComponentSecurity.AppendGrants(new RawSecurityDescriptor("O:SYG:SYD:P(A;;GA;;;SY)"),[agent],0xa);
+            throw new InvalidOperationException("TOKEN_DUPLICATE was allowed");
+        }
+        catch(UnauthorizedAccessException) { }
+    }
+
+    private static void CheckContainer()
+    {
+        byte[] payload=Encoding.ASCII.GetBytes("fixture");
+        string hash=Convert.ToHexStringLower(SHA256.HashData(payload));
+        byte[] header=Encoding.UTF8.GetBytes($"[{{\"path\":\"run.cmd\",\"sha256\":\"{hash}\",\"size\":{payload.Length}}}]");
+        byte[] pack=new byte[4+header.Length+payload.Length];
+        BinaryPrimitives.WriteInt32BigEndian(pack,header.Length);
+        header.CopyTo(pack,4);
+        payload.CopyTo(pack,4+header.Length);
+        var descriptor=new WindowsProject.Descriptor(pack.Length,1,Convert.ToHexStringLower(SHA256.HashData(pack)));
+        using var stream=new MemoryStream(pack,false);
+        WindowsProject.CheckContainer(stream,descriptor,"run.cmd");
+        pack[^1]^=0xff;
+        try
+        {
+            WindowsProject.CheckContainer(stream,descriptor,"run.cmd");
+            throw new InvalidOperationException("modified container accepted");
+        }
+        catch(InvalidDataException) { }
+    }
+
+    private static async Task RejectRelay(Ticket ticket,CancellationToken stop)
+    {
+        using var h0=new Hop();
+        using var h1=new Hop();
+        var (c0,s0)=await h0.Open(ticket,stop);
+        var (c1,s1)=await h1.Open(ticket with {PackageId=Guid.NewGuid(),TransferId=Guid.NewGuid()},stop);
+        using(c0)using(s0)using(c1)using(s1)
+            await Fails<InvalidDataException>(()=>s0.RelayTo(c1,stop));
+    }
+
+    private static async Task DisconnectDuringReceive(CancellationToken stop)
+    {
+        const int sent=2*WindowsPackageStream.Chunk;
+        var ticket=Offer(new byte[sent+1],"input");
+        using var hop=new Hop();
+        var (client,server)=await hop.Open(ticket,stop);
+        using(client)
+        using(server)
+        using(var prefix=new MemoryStream(new byte[sent],false))
+        {
+            var dir=Directory.CreateTempSubdirectory("vh3-package-disconnect-");
+            string path=Path.Combine(dir.FullName,"test.sealed");
+            try
+            {
+                bool sealedFile=false;
+                var receive=WindowsPackageHost.ReceiveFile(server,path,()=>{},stop,()=>sealedFile=true);
+                await Fails<EndOfStreamException>(()=>client.Send(prefix,stop));
+                hop.Client.Dispose();
+                await Fails<IOException>(()=>receive);
+                Check(client.Sent==sent && server.Received>0 && !sealedFile,"disconnect must interrupt the data phase");
+                Check(!File.Exists(path) && !File.Exists(path+".partial"),"disconnect left a package file");
+                Console.WriteLine($"PACKAGE_PARTIAL_DISCONNECT sent={client.Sent} received={server.Received}");
+            }
+            finally {dir.Delete();}
+        }
+    }
+
+    private static async Task IdleReceiveCleansPartial(CancellationToken stop)
+    {
+        var ticket=Offer(new byte[WindowsPackageStream.Chunk+1],"input");
+        using var hop=new Hop();
+        var (client,server)=await hop.Open(ticket,stop);
+        using(client)
+        using(server)
+        {
+            var dir=Directory.CreateTempSubdirectory("vh3-package-idle-");
+            string path=Path.Combine(dir.FullName,"test.sealed");
+            try
+            {
+                var timer=Stopwatch.StartNew();
+                bool sealedFile=false;
+                var receive=WindowsPackageHost.ReceiveFile(server,path,()=>{},stop,()=>sealedFile=true);
+                // Send a complete authenticated frame, then leave the pipe open without FIN.
+                using var firstFrame=new MemoryStream(new byte[WindowsPackageStream.Chunk],false);
+                await Fails<EndOfStreamException>(()=>client.Send(firstFrame,stop));
+                Check(client.Sent==WindowsPackageStream.Chunk && File.Exists(path+".partial"),
+                    "partial receive actually started");
+                await Fails<OperationCanceledException>(()=>receive);
+                Check(!stop.IsCancellationRequested && timer.Elapsed>=TimeSpan.FromSeconds(4),
+                    "receiver cancelled by its own idle timeout");
+                Check(server.Received==WindowsPackageStream.Chunk && !sealedFile,"partial input must not seal");
+                Check(!File.Exists(path) && !File.Exists(path+".partial"),"idle receive leaves no package file");
+                using(var probe=new FileStream(path+".partial",FileMode.CreateNew,FileAccess.Write,FileShare.None)){}
+                File.Delete(path+".partial");
+                Console.WriteLine("PACKAGE_IDLE_TIMEOUT_CLEAN");
+            }
+            finally {dir.Delete();}
+        }
+    }
+
+    private static async Task RejectDigestAtReceiver(CancellationToken stop)
+    {
+        var body=new byte[1048576];
+        Array.Fill(body,(byte)0x56);
+        string hash=Convert.ToHexStringLower(SHA256.HashData(body));
+        byte[] header=Encoding.UTF8.GetBytes(
+            "[{\"path\":\"acceptance.bin\",\"sha256\":\""+hash+"\",\"size\":1048576}]");
+        byte[] payload=new byte[4+header.Length+body.Length];
+        BinaryPrimitives.WriteInt32BigEndian(payload,header.Length);
+        header.CopyTo(payload,4);
+        body.CopyTo(payload,4+header.Length);
+
+        var ordinary=Offer(payload,"input");
+        var gate=new WindowsPackageStream.Validation(ordinary.TaskId,ordinary.BindingDigest);
+        var ticket=ordinary with {RequestId=gate.RunId,Acceptance=gate};
+        payload[^1]^=1;
+        using var hop=new Hop();
+        var (client,server)=await hop.Open(ticket,stop);
+        using var output=new MemoryStream();
+        using var source=new MemoryStream(payload);
+        using var ordinaryLink=new Link(Stream.Null,ordinary,hop.Key.ToArray());
+        await Fails<InvalidDataException>(()=>ordinaryLink.SendAcceptanceDigestFixture(source,stop));
+
+        using(client)
+        using(server)
+        {
+            bool sealedFile=false;
+            var sending=client.SendAcceptanceDigestFixture(source,stop);
+            try
+            {
+                await server.Receive(output,_=>{sealedFile=true;return Task.CompletedTask;},stop);
+                throw new InvalidOperationException("receiver accepted the wrong digest");
+            }
+            catch(InvalidDataException error) when(error.Message=="PACKAGE_DIGEST") { }
+            finally {hop.Server.Dispose();}
+            await Fails<IOException>(()=>sending);
+            Check(!sealedFile && server.Received==payload.Length,"receiver checked digest before seal and ACK");
+        }
+        Console.WriteLine("PACKAGE_RECEIVER_DIGEST_REJECTED");
+    }
+
+    [DllImport("kernel32.dll",SetLastError=true)]
+    private static extern SafeProcessHandle OpenProcess(uint access,bool inherit,uint pid);
+
+    [DllImport("kernel32.dll",SetLastError=true)]
+    private static extern bool GetProcessTimes(SafeProcessHandle handle,out long created,out long exited,
+        out long kernel,out long user);
+
+    [DllImport("kernel32.dll",SetLastError=true)]
+    private static extern uint WaitForSingleObject(SafeProcessHandle handle,uint milliseconds);
+
+    private static async Task SeparateProcessRights(CancellationToken stop)
+    {
+        string host = Environment.ProcessPath ?? throw new InvalidOperationException("TEST_HOST");
+        var settings = new ProcessStartInfo(host)
+        {
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        if (Path.GetFileNameWithoutExtension(host).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            settings.ArgumentList.Add(Assembly.GetEntryAssembly()!.Location);
+        settings.ArgumentList.Add("--package-process-test");
+        foreach (var name in settings.Environment.Keys.Where(s =>
+            s.Equals("VH3_WINDOWS_DOMAIN_TOKEN", StringComparison.OrdinalIgnoreCase)).ToArray())
+            settings.Environment.Remove(name);
+        using var process = Process.Start(settings) ?? throw new InvalidOperationException("TEST_PROCESS");
+        try
+        {
+            Check(await process.StandardOutput.ReadLineAsync(stop) == "ready", "child startup");
+            using var query = OpenProcess(WindowsPackageEndpoint.QueryLimited, false, (uint)process.Id);
+            using var waiting = OpenProcess(WindowsPackageEndpoint.Synchronize, false, (uint)process.Id);
+            Check(!query.IsInvalid && GetProcessTimes(query, out var created, out _, out _, out _) && created > 0,
+                "query-only handle reads creation time");
+            Check(!waiting.IsInvalid && WaitForSingleObject(waiting, 0) == 258, "wait-only handle sees running");
+            process.StandardInput.Close();
+            await process.WaitForExitAsync(stop);
+            uint nativeWait = WaitForSingleObject(waiting, 3000);
+            Check(nativeWait == 0, $"wait-only handle sees exit (wait={nativeWait})");
+            Check(process.ExitCode == 0, $"child exited cleanly (exit={process.ExitCode:x8})");
+            Console.WriteLine("PACKAGE_PROCESS_RIGHTS same-user query-limited=PASS synchronize=PASS");
+        }
+        finally
+        {
+            process.StandardInput.Close();
+            using var exit = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await process.WaitForExitAsync(exit.Token);
+        }
+    }
+
+    private static async Task RejectHandshake(Ticket ticket, string reason, CancellationToken stop)
+    {
+        using var hop = new Hop();
+        var waiting = hop.Server.WaitForConnectionAsync(stop);
+        await hop.Client.ConnectAsync(stop);
+        await waiting;
+        var offered = reason switch
+        {
+            "old generation" => ticket with { Generation = ticket.Generation - 1 },
+            "direction" => ticket with { Direction = "result" },
+            _ => ticket
+        };
+        byte[] key = reason == "wrong key" ? RandomNumberGenerator.GetBytes(32) : hop.Key;
+        var incoming = WindowsPackageStream.Accept(hop.Server, value => value == ticket
+            ? hop.Key.ToArray() : throw new UnauthorizedAccessException("TEST_BINDING"),
+            _ =>
+            {
+                if (reason == "already consumed") throw new UnauthorizedAccessException("TEST_REPLAY");
+                throw new Exception("test connection was accepted");
+            }, null, stop);
+        var outgoing = WindowsPackageStream.Connect(hop.Client, offered, key, stop);
+        if (reason == "wrong key")
+        {
+            await Fails<InvalidDataException>(() => outgoing);
+            hop.Client.Dispose();
+            await Fails<IOException>(() => incoming);
+        }
+        else
+        {
+            await Fails<UnauthorizedAccessException>(() => incoming);
+            hop.Server.Dispose();
+            await Fails<IOException>(() => outgoing);
+        }
+    }
+
+    private static async Task FourHops(byte[] payload, Ticket ticket, CancellationToken stop)
+    {
+        using var h0 = new Hop();
+        using var h1 = new Hop();
+        using var h2 = new Hop();
+        using var h3 = new Hop();
+        var stopwatch = Stopwatch.StartNew();
+        var (c0, s0) = await h0.Open(ticket, stop);
+        var (c1, s1) = await h1.Open(ticket with { TransferId = Guid.NewGuid() }, stop);
+        var (c2, s2) = await h2.Open(ticket with { TransferId = Guid.NewGuid() }, stop);
+        var (c3, s3) = await h3.Open(ticket with { TransferId = Guid.NewGuid() }, stop);
+        using var source = new MemoryStream(payload);
+        using var output = new MemoryStream();
+        var sealing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (c0) using (s0) using (c1) using (s1) using (c2) using (s2) using (c3) using (s3)
+        {
+            bool input = ticket.Direction == "input";
+            var terminal = (input ? s3 : c0).Receive(output, token =>
+            {
+                ready.SetResult();
+                return sealing.Task.WaitAsync(token);
+            }, stop);
+            var relay0 = input ? s0.RelayTo(c1, stop) : c1.RelayTo(s0, stop);
+            var relay1 = input ? s1.RelayTo(c2, stop) : c2.RelayTo(s1, stop);
+            var relay2 = input ? s2.RelayTo(c3, stop) : c3.RelayTo(s2, stop);
+            var sender = (input ? c0 : s3).Send(source, stop);
+            await ready.Task.WaitAsync(stop);
+            Check(!sender.IsCompleted, "sender succeeded before terminal seal");
+            sealing.SetResult();
+            await Task.WhenAll(sender, relay0, relay1, relay2, terminal);
+            Check(output.ToArray().SequenceEqual(payload), "four-hop payload");
+            await Fails<InvalidDataException>(() => (input ? c0 : s3).Send(source, stop));
+        }
+        Console.WriteLine($"PACKAGE_LOCAL_FOUR_HOP {ticket.Direction} {payload.Length} {stopwatch.Elapsed.TotalMilliseconds:F3}ms");
+    }
+
+    private static async Task CancelBlocked(byte[] payload, Ticket ticket, CancellationToken stop)
+    {
+        using var hop = new Hop();
+        var (client, server) = await hop.Open(ticket, stop);
+        using (client)
+        using (server)
+        using (var cancel = CancellationTokenSource.CreateLinkedTokenSource(stop))
+        using (var output = new MemoryStream())
+        using (var source = new MemoryStream(payload))
+        {
+            var atSeal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var receiving = server.Receive(output, async token =>
+            {
+                atSeal.SetResult();
+                await Task.Delay(Timeout.Infinite, token);
+            }, cancel.Token);
+            var sending = client.Send(source, cancel.Token);
+            await atSeal.Task.WaitAsync(stop);
+            var elapsed = Stopwatch.StartNew();
+            await cancel.CancelAsync();
+            await Fails<OperationCanceledException>(() => receiving);
+            await Fails<OperationCanceledException>(() => sending);
+            Console.WriteLine($"PACKAGE_LOCAL_CANCEL {elapsed.Elapsed.TotalMilliseconds:F3}ms");
+        }
+    }
+
+    private static Ticket Offer(byte[] payload, string direction) => new(Guid.NewGuid(), Guid.NewGuid(),
+        Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 38, Guid.NewGuid(),
+        Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), direction, payload.Length,
+        Convert.ToHexStringLower(SHA256.HashData(payload)), new string('b',64), WindowsPackageStream.Now()+40000);
+
+    private static void Check(bool result, string message)
+    {
+        if (!result) throw new InvalidOperationException(message);
+    }
+
+    private static async Task Fails<T>(Func<Task> operation) where T : Exception
+    {
+        try { await operation(); }
+        catch (T) { return; }
+        throw new Exception("Expected " + typeof(T).Name);
+    }
+}

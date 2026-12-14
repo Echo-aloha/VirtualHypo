@@ -1,0 +1,155 @@
+#requires -Version 7.0
+#requires -RunAsAdministrator
+[CmdletBinding(DefaultParameterSetName='Verify')]
+param([Parameter(Mandatory,ParameterSetName='Verify')][switch]$VerifyOnly,
+      [Parameter(Mandatory,ParameterSetName='Prepare')][switch]$Prepare,
+      [Parameter(Mandatory,ParameterSetName='Arm')][switch]$ArmAcceptance,
+      [Parameter(Mandatory,ParameterSetName='RecoverUnused')][switch]$RecoverUnusedRetirement,
+      [Parameter(Mandatory,ParameterSetName='RecoverUnused')][ValidatePattern('^[0-9a-f]{32}$')][string]$PriorInvocation,
+      [Parameter(Mandatory,ParameterSetName='RecoverUnused')][ValidatePattern('^release-before-[a-z0-9-]{1,120}$')][string]$PriorArchive)
+
+$ErrorActionPreference='Stop'
+$app='@@VH_HOST_ROOT_1@@\VirtualHypoV3-Windows03\Controller'
+$root='@@VH_HOST_ROOT_2@@\VirtualHypoV3-Windows03\windows'
+$security=Join-Path $root 'security'
+$runtime=Join-Path $security 'automatic'
+$manifestPath=Join-Path $app 'deploy\windows-release.json'
+$release=Get-Content -LiteralPath $manifestPath -Raw|ConvertFrom-Json
+$releaseSha=(Get-FileHash -LiteralPath $manifestPath).Hash
+$guid='@@VH_GUID_3@@'
+$vmId=[guid]'@@VH_GUID_4@@'
+$label='VirtualHypo V3 Windows task package v1'
+$registry='HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\GuestCommunicationServices\'+$guid
+$spool=Join-Path $root 'package-streams'
+$controller=([Security.Principal.NTAccount]::new('NT SERVICE','VirtualHypoV3-A2-Windows')).Translate([Security.Principal.SecurityIdentifier]).Value
+$expectedAcl="O:BAD:P(A;OICI;0x1f01ff;;;SY)(A;OICI;0x1f01ff;;;BA)(A;OICI;0x1301bf;;;$controller)"
+function Need([bool]$result,[string]$code){if(-not $result){throw $code}}
+function Plain($path){
+    for($entry=Get-Item -LiteralPath $path -Force;$entry;){
+        Need (-not ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'PACKAGE_MAINTENANCE_PATH'
+        $entry=if($entry -is [IO.DirectoryInfo]){$entry.Parent}else{$entry.Directory}
+    }
+}
+function Describe-Acl([string]$sddl){
+    $obj=[Security.AccessControl.RawSecurityDescriptor]::new($sddl)
+    Need (($obj.ControlFlags -band [Security.AccessControl.ControlFlags]::DiscretionaryAclProtected) -and
+        $null -ne $obj.DiscretionaryAcl) 'PACKAGE_MAINTENANCE_ACL'
+    $aces=@($obj.DiscretionaryAcl|ForEach-Object {
+        Need ($_ -is [Security.AccessControl.CommonAce] -and -not $_.IsCallback) 'PACKAGE_MAINTENANCE_ACL'
+        '{0}|{1}|{2}|{3}' -f $_.SecurityIdentifier.Value,$_.AccessMask,[int]$_.AceType,[int]$_.AceFlags
+    }|Sort-Object)
+    $obj.Owner.Value+'|'+($aces -join ';')
+}
+
+Need ($PSScriptRoot -ieq (Join-Path $app 'deploy') -and $release.Source -ceq 'WINDOWS_DEV' -and
+    $release.WindowsFileStream -eq 1 -and $release.PackageDataServiceId -ceq $guid -and
+    $release.PersistentRuntime -eq $true -and $release.Dispatchable -eq $false -and
+    $release.DeploymentAuthorized -eq $true -and [guid]$release.VmId -eq $vmId) 'PACKAGE_DEPLOYMENT_GATE'
+foreach($path in $manifestPath,$security,$PSCommandPath){Plain $path}
+$publicPin=Join-Path $app 'package-harness.sid'
+$r1Pin='@@VH_HOST_ROOT_5@@\VirtualHypoV3-A2-R1\windows\config\client.sid'
+$privatePin=Join-Path $root 'config\client.sid'
+foreach($path in $publicPin,$r1Pin,$privatePin){Plain $path}
+$sidEntry=@($release.Files|Where-Object RelativePath -CEQ 'package-harness.sid')
+$sid=(Get-Content -LiteralPath $publicPin -Raw).Trim()
+Need ($sidEntry.Count -eq 1 -and (Get-FileHash -LiteralPath $publicPin).Hash -ceq $sidEntry[0].Sha256 -and
+    $sid -cmatch '^S-1-5-21-(?:[0-9]+-){3}[0-9]+$' -and
+    (Get-Content -LiteralPath $r1Pin -Raw).Trim() -ceq $sid -and
+    (Get-Content -LiteralPath $privatePin -Raw).Trim() -ceq $sid) 'PACKAGE_HARNESS_SID_BINDING'
+$entry=@($release.Files|Where-Object RelativePath -CEQ 'deploy\windows-package-maintenance.ps1')
+Need ($entry.Count -eq 1 -and (Get-FileHash -LiteralPath $PSCommandPath).Hash -ceq $entry[0].Sha256) 'PACKAGE_MAINTENANCE_RELEASE'
+$gateFile=Join-Path $security 'package-admission.json'
+Plain $gateFile
+$gateAcl=Get-Acl -LiteralPath $gateFile
+Need ((Describe-Acl $gateAcl.Sddl) -ceq (Describe-Acl 'O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)')) 'PACKAGE_ADMISSION_ACL'
+$gate=Get-Content -LiteralPath $gateFile -Raw|ConvertFrom-Json
+$dll=@($release.Files|Where-Object RelativePath -CEQ 'adapter\VirtualHypo.Windows.dll')
+Need ($dll.Count -eq 1 -and $gate.ReleaseSha256 -ceq $releaseSha -and $gate.DllSha256 -ceq $dll[0].Sha256 -and
+    $gate.PinnedServiceProbeSha256 -cmatch '^[A-F0-9]{64}$' -and $gate.CrossServiceIdentity -ceq 'PASS' -and
+    $gate.ActualCodeLoad -ceq 'PASS') 'PACKAGE_NATIVE_TRUST_GATE'
+
+
+if($RecoverUnusedRetirement){
+    . (Join-Path $PSScriptRoot 'windows-runtime-state.ps1')
+    $lock=Enter-WindowsRuntimeLock $runtime
+    try{
+        $saved=Read-WindowsRuntimeState $runtime
+        $policy=Read-WindowsRuntimePolicy $runtime
+        $budget=Get-WindowsRuntimeBudget $policy
+        $disk=Get-WindowsRuntimeDiskPath $budget.Root $saved
+        $parent='@@VH_LOCATION_6@@\@@VH_HOSTNAME_7@@\recovery\windows-base.vhdx'
+        $archive=Join-Path $security $PriorArchive
+        Plain $archive
+        Assert-WindowsPrivateDirectory $archive
+        Need ((Get-Acl -LiteralPath $archive).GetOwner([Security.Principal.SecurityIdentifier]).Value -cin 'S-1-5-18','S-1-5-32-544') 'PACKAGE_RETIREMENT_ARCHIVE'
+        $scheduled=New-Object -ComObject Schedule.Service
+        $scheduled.Connect()
+        $task=$scheduled.GetFolder('\').GetTask('@@VH_HOSTNAME_8@@-Session')
+        $power=Read-WindowsPowerObservation $vmId
+        $attachments=@(Get-VMHardDiskDrive -VM $power.Vm)
+        $image=Get-VHD -Path $disk
+        Need (-not $task.Enabled -and $task.GetInstances(0).Count -eq 0 -and
+            -not @(Get-Service -Name 'VirtualHypoV3-A2-Windows','VirtualHypoV3-Windows03-Adapter'|Where-Object Status -NE Stopped).Count -and
+            -not (Test-Path -LiteralPath (Join-Path $security 'business.json')) -and
+            $saved.Phase -ceq 'ACTIVE' -and $saved.ReleaseSha256 -ceq $releaseSha -and $saved.BudgetPin -ceq $budget.Pin -and
+            (Get-WindowsPowerVerdict $power $true).Off -and $attachments.Count -eq 1 -and $attachments[0].Path -ieq $disk -and
+            $attachments[0].ControllerType -eq 'SCSI' -and $attachments[0].ControllerNumber -eq 0 -and $attachments[0].ControllerLocation -eq 0 -and
+            (Get-WindowsRuntimeFileId $disk) -ceq $saved.FileId -and $image.DiskIdentifier -eq [guid]$saved.VhdId -and
+            $image.VhdType -eq 'Differencing' -and $image.ParentPath -ieq $parent -and -not $image.Attached -and $null -eq $image.DiskNumber -and
+            (Wait-WindowsRuntimePower $runtime $saved $saved.SessionId 'VERIFY_OFF' $disk $parent $lock) -ceq 'GRACEFUL') 'PACKAGE_RETIREMENT_OFF_PROOF'
+        Assert-WindowsRuntimeAcl $disk 'Child' (Get-WindowsRuntimeVmSid $vmId)
+        $null=Read-WindowsRuntimeParentSeal $runtime $saved $parent $lock $disk $budget
+        $module=Join-Path $app 'deploy\windows-job-state.mjs'
+        $row=@($release.Files|Where-Object RelativePath -CEQ 'deploy\windows-job-state.mjs')
+        Need ($row.Count -eq 1 -and (Get-FileHash -LiteralPath $module).Hash -ceq $row[0].Sha256) 'PACKAGE_MAINTENANCE_RELEASE'
+        $decision=& (Join-Path $app 'build\node.exe') --disable-warning=ExperimentalWarning $module maintenance-recover-retirement $PriorInvocation $PriorArchive
+        Need ($LASTEXITCODE -eq 0 -and $decision) 'PACKAGE_RETIREMENT_RECOVERY'
+        return ($decision|ConvertFrom-Json)
+    }finally{$lock.Dispose()}
+}
+
+if($Prepare -or $ArmAcceptance){
+    $module=Join-Path $PSScriptRoot 'windows-runtime-state.ps1'
+    $entry=@($release.Files|Where-Object RelativePath -CEQ 'deploy\windows-runtime-state.ps1')
+    Need ($entry.Count -eq 1 -and (Get-FileHash -LiteralPath $module).Hash -ceq $entry[0].Sha256) 'PACKAGE_LIFECYCLE_RELEASE'
+    . $module
+    $lock=Enter-WindowsRuntimeLock $runtime
+    try{
+        $vm=Get-VM -Id $vmId
+        Need ($vm.Name -ceq '@@VH_HOSTNAME_9@@' -and $vm.State -eq 'Off' -and
+            -not @(Get-Service -Name 'VirtualHypoV3-A2-Windows','VirtualHypoV3-Windows03-Adapter'|Where-Object Status -NE Stopped).Count -and
+            (Get-ScheduledTask -TaskName '@@VH_HOSTNAME_10@@-Session' -TaskPath '\').State -eq 'Disabled' -and
+            -not (Test-Path -LiteralPath (Join-Path $runtime 'active.json')) -and
+            -not (Test-Path -LiteralPath (Join-Path $security 'business.json'))) 'PACKAGE_MAINTENANCE_WINDOW'
+        Plain $root
+        if($Prepare -and -not (Test-Path -LiteralPath $spool)){
+            $acl=[Security.AccessControl.DirectorySecurity]::new()
+            $acl.SetSecurityDescriptorSddlForm($expectedAcl)
+            [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($spool),$acl)
+        }
+        if($Prepare -and -not (Test-Path -LiteralPath $registry)){
+            $null=New-Item -Path $registry
+            $null=New-ItemProperty -LiteralPath $registry -Name ElementName -Value $label -PropertyType String
+        }
+        if($ArmAcceptance){
+            Plain $spool
+            Need ((Describe-Acl (Get-Acl -LiteralPath $spool).Sddl) -ceq (Describe-Acl $expectedAcl) -and
+                (Get-ItemPropertyValue -LiteralPath $registry -Name ElementName) -ceq $label) 'PACKAGE_DATA_PLANE_CONFIG'
+            $window=Join-Path $runtime 'package-acceptance-window.json'
+            $claimed=Join-Path $runtime 'package-acceptance-claimed.json'
+            $saved=Read-WindowsRuntimeState $runtime
+            $power=Read-WindowsPowerObservation $vmId
+            Need ($saved.Phase -ceq 'REUSABLE' -and $saved.ReleaseSha256 -ceq $releaseSha -and
+                (Get-WindowsPowerVerdict $power $true).Off -and -not (Test-Path -LiteralPath $window) -and
+                -not (Test-Path -LiteralPath $claimed)) 'PACKAGE_ACCEPTANCE_MAINTENANCE'
+            $acceptance=[ordered]@{RunId=[guid]::NewGuid().ToString('D');ReleaseDigest=$releaseSha.ToLowerInvariant();
+                VmId=$vmId.ToString('D');EnvironmentId=$saved.EnvironmentId;FileId=$saved.FileId;VhdId=$saved.VhdId;
+                Expires=[DateTimeOffset]::UtcNow.AddMinutes(12).ToUnixTimeMilliseconds()}
+            Write-WindowsRuntimeJson $window $acceptance
+        }
+    }finally{$lock.Dispose()}
+}
+Plain $spool
+Need ((Describe-Acl (Get-Acl -LiteralPath $spool).Sddl) -ceq (Describe-Acl $expectedAcl) -and
+    (Get-ItemPropertyValue -LiteralPath $registry -Name ElementName) -ceq $label) 'PACKAGE_DATA_PLANE_CONFIG'
+[pscustomobject]@{DataServiceId=$guid;ReleaseSha256=$releaseSha;Spool=$spool;Acceptance=$acceptance;Dispatchable=$false}

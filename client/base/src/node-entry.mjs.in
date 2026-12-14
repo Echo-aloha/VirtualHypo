@@ -1,0 +1,66 @@
+import { openSync, closeSync } from 'node:fs';
+import path from 'node:path';
+import readline from 'node:readline';
+import { checkRole } from './service-config.mjs';
+import { openService } from './service-storage.mjs';
+import { openController } from './service-core.mjs';
+import { frameLimit } from './local-protocol.mjs';
+
+const [mode, scope, role, ...extra] = process.argv.slice(2);
+checkRole(role);
+if (extra.length) throw new Error('INVALID_ARGUMENTS');
+if (mode === 'init-test') {
+  const {initFixture} = await import('./fixture-store.mjs');
+  initFixture(scope, role);
+} else if (mode === 'worker') {
+  let service;
+  if (scope === 'a2' && role === 'windows' &&
+      import.meta.dirname.toLowerCase() === '@@VH_HOST_ROOT_1@@\\virtualhypov3-windows03\\controller\\src') {
+    const {openWindowsService} = await import('./windows-service.mjs');
+    service = openWindowsService();
+  } else if (scope === 'a2') {
+    try {
+      const root='@@VH_HOST_ROOT_2@@\\VirtualHypoV3-A2-R1';
+      if(import.meta.dirname==='@@VH_HOST_ROOT_3@@\\VirtualHypoV3-E1\\Controller\\src'){
+        const {openE1}=await import('./e-service.mjs');
+        service=openE1(role);
+      }else service = openService(root,role);
+      // A2-R1 acceptance only. Request a write handle, never truncate or write bytes.
+      const peer=role==='linux'?'windows':'linux';
+      for (const file of [import.meta.filename, process.execPath,
+        path.join(root,role,'config','client.sid'),
+        ...(service.scope==='e1'?[]:[path.join(root,role,'config','service.json'),path.join(root,peer,'state','jobs.sqlite')]),
+        ...(service.scope==='e1' && role==='linux'?['@@VH_HOST_ROOT_4@@\\VirtualHypoV3-E1\\linux\\config\\service.json']:[])]) {
+        try { closeSync(openSync(file,'r+')); }
+        catch (error) {
+          if (['EACCES','EPERM'].includes(error.code)) continue;
+          throw error;
+        }
+        throw Object.assign(new Error('unexpected write access'),{code:'ACL_MISMATCH'});
+      }
+      process.stderr.write('STORE ACCESS_CHECKS_PASSED\n');
+    } catch (error) {
+      const code = /^[A-Z_]+$/.test(error.code) ? error.code : 'STORE_UNAVAILABLE';
+      process.stderr.write('STORE '+code+'\n');
+      process.exitCode = 78;
+      throw new Error('SERVICE_STORE_REFUSED');
+    }
+  }
+  const core=openController(scope,role,null,service);
+  const lines = readline.createInterface({input:process.stdin, crlfDelay:Infinity});
+  process.stdout.write('READY\n',()=>{
+    if(service?.begin){
+      process.stderr.write('STORE CONTROL_READY_SENT\n');
+      service.begin();
+    }
+  });
+  try {
+    // Only the native host writes here, after checking the connection token.
+    for await (const line of lines) {
+      const [sid,encoded,...rest] = line.split(' ');
+      if (rest.length || !encoded || line.length > 2*frameLimit) throw new Error('INVALID_HOST_FRAME');
+      const response=core.handle(Buffer.from(encoded,'base64'),sid);
+      process.stdout.write(JSON.stringify(response)+'\n');
+    }
+  } finally { await core.close(); }
+} else { throw new Error('UNKNOWN_SERVICE_MODE'); }

@@ -1,0 +1,295 @@
+"""D1 offline installer for the single attested Linux copy."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import sys
+import time
+import uuid
+
+SEED = Path("/mnt/d1")
+ROOT = Path("/mnt") / ("target-d1-" + uuid.uuid4().hex)
+sys.path.insert(0, str(SEED / "guest"))
+import c1_probe as probe
+
+STATE = {"step": "startup"}
+KEY = (SEED / "channel.key").read_bytes()
+PIN = probe.decode((SEED / "binding.json").read_bytes())
+probe.validate_binding(PIN)
+
+
+def need(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def run(*args):
+    return subprocess.run(args, capture_output=True, check=True, text=True, timeout=30).stdout
+
+
+def report(server, phase, seconds):
+    # Only authenticated hello can read the fixed bootstrap result. It carries no commands.
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        try:
+            server.settimeout(probe.remaining(end))
+            conn, peer = server.accept()
+            with conn:
+                stop = min(end, time.monotonic() + 6)
+                need(peer[0] == socket.VMADDR_CID_HOST, "CID")
+                length = int.from_bytes(probe.read_exact(conn, 4, stop), "big")
+                q = probe.unpack(KEY, probe.read_exact(conn, length, stop))
+                now = time.time_ns() // 1_000_000
+                need(q.keys() == probe.FIELDS and q["op"] == "hello" and q["payload"] == {}
+                     and q["major"] == 3 and q["minor"] == 0 and q["binding"] == PIN
+                     and probe.valid_uuid(q["requestId"]) and now < q["deadlineUtc"] <= now+10000,
+                     "REQUEST")
+                reply = {**q, "payload": {"phase": phase, **STATE}}
+                conn.settimeout(probe.remaining(stop))
+                conn.sendall(probe.pack(KEY, reply, "guest"))
+                return
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            continue
+    raise TimeoutError("BOOTSTRAP_TIMEOUT")
+
+
+def disks():
+    return json.loads(run("lsblk", "--bytes", "--json", "-o",
+                          "NAME,TYPE,SIZE,FSTYPE,MOUNTPOINT,PATH"))["blockdevices"]
+
+
+def attach():
+    STATE["step"] = "wait-copy"
+    for _ in range(90):
+        ds = [d for d in disks() if d["type"] == "disk"]
+        need(len(ds) in (1, 2), "DISK_COUNT")
+        if len(ds) == 2:
+            target, = [d for d in ds if int(d["size"]) == 32*1024**3]
+            need(target["path"] == "/dev/sdb" and not target["mountpoint"], "DISK")
+            run("udevadm", "settle", "--timeout=10")
+            parts = [p for p in disks() if p["name"] == target["name"]][0].get("children", [])
+            if parts:
+                need(all(not p["mountpoint"] for p in parts), "MOUNTED")
+                expected = {1: 33284931072, 14: 4194304, 15: 111149056, 16: 957350400}
+                layout = {p["path"]: int(p["size"]) for p in parts if p["type"] == "part"}
+                if len(parts) < 4:
+                    time.sleep(1)
+                    continue
+                need(len(parts) == 4 and layout == {f"/dev/sdb{k}": n for k, n in expected.items()},
+                     "PARTITION_LAYOUT")
+                ext = {p["path"] for p in parts if p["fstype"] == "ext4"}
+                need(ext == {"/dev/sdb1", "/dev/sdb16"}, "PARTITION_FS")
+                STATE["rootPartition"] = 1
+                return "/dev/sdb1"
+        time.sleep(1)
+    raise TimeoutError("NO_TARGET")
+
+
+def safe(name):
+    p = ROOT / name
+    need(not Path(name).is_absolute() and ".." not in Path(name).parts and
+         p.parent.resolve().is_relative_to(ROOT) and p.parent == p.parent.resolve(), "PATH")
+    return p
+
+
+def regular(name):
+    p = safe(name)
+    need(not p.is_symlink() and p.is_file() and p.stat().st_nlink == 1, "FILE")
+    return p
+
+
+def create(name, content, mode=0o644):
+    p = safe(name)
+    with p.open("xb") as out:
+        os.fchmod(out.fileno(), mode)
+        out.write(content)
+        out.flush()
+        os.fsync(out.fileno())
+
+
+from d_model import initialize, uid, sha, AGENT, TASK
+
+VM = "@@VH_GUID_1@@"
+MACHINE = "@@VH_HEX_2@@"
+APP = "usr/local/lib/vh3d"
+CFG = "etc/vh3d"
+DB = "var/lib/vh3receipts"
+WORK = "var/lib/vh3work"
+UNITS = "etc/systemd/system/"
+WANTS = UNITS+"multi-user.target.wants/"
+FILES = ("c1_probe.py","d_model.py","d_agent.py","d_supervisor.py","d_runner.py","d_gate.py","d_checks.py")
+SERVICES = ("vh3-agent.service","vh3-supervisor.service","vh3-preflight.service","vh3tasks.slice",
+            "var-lib-vh3work.mount")
+
+def check():
+    STATE["step"] = "preflight"
+    need(sha(regular("etc/machine-id").read_bytes().strip()) == MACHINE, "MACHINE")
+    old = probe.decode(regular("etc/virtualhypo-c1/binding.json").read_bytes())
+    need(old["vmId"] == PIN["vmId"] == VM and old["serviceId"] == PIN["serviceId"] and
+         old["nodeId"] == PIN["nodeId"] and old["deploymentId"] == PIN["deploymentId"] and
+         old["controllerEpoch"] == old["configGeneration"] == 1 and
+         PIN["controllerEpoch"] == PIN["configGeneration"] == 2, "PIN")
+    need(os.readlink(safe(UNITS+"virtualhypo-agent.service")) == "/dev/null" and
+         not os.path.lexists(safe("etc/virtualhypo")) and not os.path.lexists(safe("var/lib/virtualhypo/state"))
+         and not any(safe("var/lib/virtualhypo/work").iterdir()), "OLD_STATE")
+    need(os.readlink(safe(WANTS+"vh-c1-probe.service")) == "../vh-c1-probe.service" and
+         sha(regular(UNITS+"vh-c1-probe.service").read_bytes()) ==
+         "@@VH_HEX_3@@" and
+         sha(regular("usr/local/lib/virtualhypo-c1/c1_probe.py").read_bytes()) ==
+         "@@VH_HEX_4@@","PROBE")
+    for name in (APP,CFG,DB,WORK,"run/vh3d",WANTS+"vh3-agent.service",
+                 *(UNITS+svc for svc in SERVICES)):
+        need(not os.path.lexists(safe(name)), "DESTINATION_EXISTS")
+    resume = (SEED/"resume-d1").is_file()
+    if resume:
+        need((SEED/"resume-d1").read_text() == "@@VH_HEX_5@@", "RESUME_PIN")
+    found = 0
+    for name in ("etc/passwd","etc/group"):
+        for line in regular(name).read_text().splitlines():
+            fields = line.split(":")
+            if resume and name == "etc/group" and fields == ["vh3task","x","38102",""]:
+                found += 1
+                continue
+            if name == "etc/passwd":
+                need(fields[3] not in (str(TASK),str(AGENT)), "PRIMARY_GROUP_IN_USE")
+            if name == "etc/group":
+                need(not set(fields[3].split(",")).intersection({"vh3task","vh3agent"}), "GROUP_MEMBER")
+            need(fields[0] not in ("vh3task","vh3agent") and fields[2] not in (str(AGENT),str(TASK)),
+                 "ACCOUNT_TAKEN")
+    need(found == int(resume), "PARTIAL_GROUP")
+    STATE["resumeGroup"] = found
+    for name in ("usr/bin/python3","usr/bin/systemctl","usr/bin/systemd-run","usr/sbin/useradd","usr/sbin/groupadd"):
+        p = safe(name)
+        need(os.path.lexists(p),"MISSING_TOOL")
+    need(os.statvfs(ROOT).f_bavail*os.statvfs(ROOT).f_frsize > 512*1024**2,"SPACE")
+    STATE.update(oldMasked=True,workEmpty=True,noAccountConflict=True,c1Enabled=True,machineDigest=MACHINE)
+
+def install():
+    STATE["step"] = "accounts"
+    for user,num in (("vh3task",TASK),("vh3agent",AGENT)):
+        if not (num == TASK and STATE["resumeGroup"] == 1):
+            STATE["step"] = "groupadd-"+user
+            run("chroot",str(ROOT),"/usr/sbin/groupadd","--gid",str(num),user)
+        STATE["step"] = "useradd-"+user
+        run("chroot",str(ROOT),"/usr/sbin/useradd","--system","--no-log-init","-M","-N",
+            "-u",str(num),"-g",user,"-d","/nonexistent","-s","/usr/sbin/nologin",user)
+        matches = [s.split(":") for s in regular("etc/passwd").read_text().splitlines()
+                   if s.split(":")[0] == user]
+        need(len(matches)==1 and matches[0][2:4]==[str(num),str(num)] and
+             matches[0][-2:]==["/nonexistent","/usr/sbin/nologin"],"ACCOUNT_POSTCHECK")
+    STATE["step"] = "install"
+    for d,mode in ((APP,0o755),(CFG,0o755),(DB,0o700),(WORK,0o711)):
+        safe(d).mkdir()
+        safe(d).chmod(mode)
+    for name in FILES:
+        create(APP+"/"+name,(SEED/"guest"/name).read_bytes(),0o444 if name=="d_gate.py" else 0o640)
+        if name in ("c1_probe.py","d_agent.py","d_model.py"):
+            os.chown(safe(APP+"/"+name),0,AGENT)
+    for name in SERVICES:
+        create(UNITS+name,(SEED/"guest"/name).read_bytes())
+    create(CFG+"/binding.json",(SEED/"binding.json").read_bytes(),0o640)
+    os.chown(safe(CFG+"/binding.json"),0,AGENT)
+    create(CFG+"/channel.key",KEY,0o600)
+    create(CFG+"/acceptance.json",(SEED/"acceptance.json").read_bytes(),0o600)
+    store = uid()
+    create(CFG+"/store.id",store.encode(),0o600)
+    initialize(safe(DB),PIN,store)
+    STATE["step"] = "switch"
+    safe(WANTS+"vh-c1-probe.service").rename(safe(CFG+"/prior-probe.link"))
+    safe(WANTS+"vh3-agent.service").symlink_to("../vh3-agent.service")
+    need(not os.path.lexists(safe(WANTS+"vh-c1-probe.service")) and
+         os.readlink(safe(UNITS+"virtualhypo-agent.service")) == "/dev/null","SWITCH")
+    os.sync()
+    STATE.update(storeId=store,runner=TASK,agent=AGENT,probeDisabled=True,step="installed")
+
+def repair_preflight(write):
+    STATE["step"] = "attest-deployment"
+    need((SEED/"repair-preflight").read_text() == "@@VH_HEX_6@@","WINDOW")
+    need(sha(regular("etc/machine-id").read_bytes().strip()) == MACHINE and PIN["vmId"] == VM and
+         regular(CFG+"/binding.json").read_bytes() == (SEED/"binding.json").read_bytes() and
+         regular(CFG+"/acceptance.json").read_bytes() == (SEED/"acceptance.json").read_bytes(),"PIN")
+    store = "@@VH_GUID_7@@"
+    need(regular(CFG+"/store.id").read_text() == store and
+         sha(regular(DB+"/head").read_bytes()) == "@@VH_HEX_8@@" and
+         sha(regular(DB+"/receipts.db").read_bytes()) == "@@VH_HEX_9@@" and
+         {p.name for p in safe(DB).iterdir()} == {"receipts.db","head"},"RECEIPTS")
+    need(os.readlink(safe(UNITS+"virtualhypo-agent.service")) == "/dev/null" and
+         not os.path.lexists(safe(WANTS+"vh-c1-probe.service")) and
+         os.readlink(safe(WANTS+"vh3-agent.service")) == "../vh3-agent.service" and
+         not any(safe("var/lib/virtualhypo/work").iterdir()) and not any(safe(WORK).iterdir()),"STATE")
+    for name,num in (("vh3task",TASK),("vh3agent",AGENT)):
+        users = [line.split(":") for line in regular("etc/passwd").read_text().splitlines()]
+        match, = [u for u in users if name == u[0] or str(num) in u[2:4]]
+        need(match[0] == name and match[2:4] == [str(num)]*2 and
+             match[-2:] == ["/nonexistent","/usr/sbin/nologin"],"ACCOUNT")
+        for line in regular("etc/group").read_text().splitlines():
+            need(name not in line.split(":")[3].split(","),"SUPPLEMENTARY")
+    for name in (*FILES,*SERVICES):
+        path = regular((APP+"/" if name in FILES else UNITS)+name)
+        wanted = (SEED/"guest"/name).read_bytes()
+        if name == "d_checks.py":
+            need(sha(path.read_bytes()) == "@@VH_HEX_10@@","OLD_CHECK")
+        else:
+            need(path.read_bytes() == wanted,"DEPLOYMENT_CHANGED")
+    old = regular(APP+"/d_checks.py")
+    saved = safe(APP+"/d_checks.py.before-preflight")
+    tmp = APP+"/d_checks.py.new"
+    need(not os.path.lexists(saved) and not os.path.lexists(safe(tmp)) and old.stat().st_uid == 0 and
+         old.stat().st_gid == 0 and old.stat().st_mode & 0o777 == 0o640,"CHECK_FILE")
+    if not write:
+        return
+    STATE["step"] = "update-preflight"
+    new = (SEED/"guest/d_checks.py").read_bytes()
+    create(APP+"/d_checks.py.before-preflight",old.read_bytes(),0o600)
+    create(tmp,new,0o640)
+    need(regular(tmp).read_bytes() == new and saved.read_bytes() == old.read_bytes(),"COPY")
+    safe(tmp).replace(old)
+    os.sync()
+    need(regular(APP+"/d_checks.py").read_bytes() == new,"POSTCHECK")
+    STATE.update(storeId=store,runner=TASK,agent=AGENT,probeDisabled=True,step="preflight-updated",
+                 oldMasked=True,workEmpty=True,noAccountConflict=True,machineDigest=MACHINE,
+                 checkHash=sha(new),highWater=0)
+
+def main():
+    os.umask(0o077)
+    with socket.socket(socket.AF_VSOCK,socket.SOCK_STREAM,0) as srv:
+        srv.bind((socket.VMADDR_CID_ANY,probe.PORT))
+        srv.listen(2)
+        try:
+            need(PIN["vmId"] == VM and len(KEY)==32 and probe.network()["offline"],"OFFLINE")
+            ds = [d for d in disks() if d["type"]=="disk"]
+            need(len(ds)==1 and int(ds[0]["size"])==3758096384,"HELPER")
+            for name in FILES:
+                compile((SEED/"guest"/name).read_bytes(),name,"exec")
+            run("/usr/bin/python3","-I","-B",str(SEED/"test"/"d_contract.py"))
+            STATE["probeContract"] = True
+            report(srv,"D_HELPER",180)
+            part = attach()
+            ROOT.mkdir(mode=0o700)
+            for mode in ("ro,noload","rw"):
+                run("mount","-t","ext4","-o",mode+",nodev,nosuid"+(",noexec" if mode.startswith("ro") else ""),part,str(ROOT))
+                try:
+                    if (SEED/"repair-preflight").is_file():
+                        repair_preflight(mode=="rw")
+                    else:
+                        check()
+                        if mode=="rw":
+                            install()
+                finally:
+                    run("umount",str(ROOT))
+            ROOT.rmdir()
+            report(srv,"D_INSTALLED",100)
+        except Exception as exc:
+            import traceback
+            STATE["error"] = str(exc) if re.fullmatch("[A-Z_]{2,40}",str(exc)) else type(exc).__name__
+            STATE["line"] = traceback.extract_tb(exc.__traceback__)[-1].lineno
+            if isinstance(exc,subprocess.CalledProcessError):
+                STATE.update(program=Path(exc.cmd[0]).name,exit=exc.returncode)
+            report(srv,"FAILED",90)
+            raise
+
+if __name__ == "__main__":
+    main()

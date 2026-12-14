@@ -1,0 +1,79 @@
+#requires -Version 7.0
+$ErrorActionPreference='Stop'
+$path=Join-Path $PSScriptRoot '../deploy/windows-g1.ps1'
+$t=$e=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile($path,[ref]$t,[ref]$e)
+if($e){throw 'G1 parse'}
+foreach($name in 'Wait-WindowsBootObservation','Start-WindowsBootProbe','Stop-WindowsBootProbe','Read-WindowsBootChannelTiming'){
+    $def=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$true)
+    . ([scriptblock]::Create($def.Extent.Text))
+}
+$envId=[guid]::NewGuid()
+$challenge=[guid]::NewGuid().ToString()
+$agent=[guid]::NewGuid().ToString()
+$boot=[guid]::NewGuid().ToString()
+function Need($v,$message){if(!$v){throw $message}}
+function Scenario([int]$Heart,[int]$Accept,[string]$Failure,[string]$Expected) {
+    $sim=@{Now=0;Active=0;Launches=0;Stops=0;Confirmed=0;SawAt=0;Accepted=0}
+    $pinned=[ordered]@{
+        Now={ $sim.Now }
+        Pause={param($wait) $sim.Now+=$wait}
+        Heartbeat={
+            if($Failure -ceq 'VM' -and $sim.Now -ge 3000){throw 'WINDOWS_BOOT_VM_CHANGED'}
+            if($sim.Now -ge $Heart){$sim.SawAt=$sim.Now;$true}else{$false}
+        }
+        StartProbe={
+            Need ($sim.Active -eq 0 -and $sim.Now -ge $Heart) 'Probe launched before heartbeat or overlapped'
+            $sim.Active++;$sim.Launches++
+            @{Started=$sim.Now}
+        }
+        ReadProbe={
+            param($probe)
+            if($sim.Now-$probe.Started -ge 1200){
+                if($sim.Now -lt $Accept){return @{ExitCode=1;Category='TimeoutException'}}
+                $sim.Accepted++
+                $answer=@{agentInstanceId=$agent;guest=@{BootId=$boot;EnvironmentId="$envId";Challenge=$challenge}}
+                if($Failure -ceq 'Agent' -and $sim.Accepted -gt 1){$answer.agentInstanceId=[guid]::NewGuid().ToString()}
+                if($Failure -ceq 'Boot' -and $sim.Accepted -gt 1){$answer.guest.BootId=[guid]::NewGuid().ToString()}
+                if($Failure -ceq 'Challenge'){$answer.guest.Challenge=[guid]::NewGuid().ToString()}
+                if($Failure -ceq 'Environment'){$answer.guest.EnvironmentId=[guid]::NewGuid().ToString()}
+                @{ExitCode=0;Evidence=$answer}
+            }
+        }
+        StopProbe={param($probe) $sim.Active--;$sim.Stops++}
+        ConfirmVm={
+            if($Failure -ceq 'Worker'){throw 'WINDOWS_BOOT_VM_CHANGED'}
+            $sim.Confirmed++
+        }
+    }
+    $timing=[ordered]@{}
+    $caught=$null
+    try{$value=Wait-WindowsBootObservation $pinned $challenge $envId $timing}catch{$caught=$_.Exception.Message}
+    Need ([string]$caught -ceq $Expected) "Unexpected verdict $caught, expected $Expected"
+    Need ($sim.Active -eq 0 -and $sim.Stops -eq $sim.Launches) 'Unclosed probe'
+    if($Expected){Need ($sim.Confirmed -eq 0) 'Failure admitted'}
+    else{
+        Need ($sim.Confirmed -eq 1 -and $value.agentInstanceId -ceq $agent -and $sim.SawAt -ge $Heart) 'Missing dual gate'
+        Need ($timing.probeAttempts[0].StartMs -ge $timing.heartbeatObservedAtMs) 'Serial heartbeat gate'
+        if($Accept -ge 120000){Need ($timing.authenticationObservedAtMs -gt 120000) 'Post-heartbeat window'}
+    }
+}
+Scenario 0 5000 '' ''
+Scenario 6000 0 '' ''
+Scenario 15000 130000 '' ''
+Scenario 999999 0 '' 'WINDOWS_BOOT_HEARTBEAT_TIMEOUT'
+Scenario 3000 999999 '' 'WINDOWS_BOOT_AUTHENTICATION_TIMEOUT'
+Scenario 999999 8000 'VM' 'WINDOWS_BOOT_VM_CHANGED'
+Scenario 3000 0 'Worker' 'WINDOWS_BOOT_VM_CHANGED'
+Scenario 3000 0 'Environment' 'WINDOWS_BOOT_IDENTITY'
+Scenario 3000 0 'Challenge' 'WINDOWS_BOOT_IDENTITY'
+
+$trace=Read-WindowsBootChannelTiming @('VH3_PROBE_TIMING {"lastStage":"header","elapsedMs":9520,"spans":[{"stage":"connect","ms":2},{"stage":"header","ms":5}]}','TimeoutException')
+Need ($trace.LastStage -ceq 'header' -and $trace.Spans.Count -eq 2) 'Diagnostic parsing'
+Need ($null -eq (Read-WindowsBootChannelTiming @('VH3_PROBE_TIMING {"lastStage":"header","elapsedMs":15,"spans":[{"stage":"unknown-token","ms":5}]}'))) 'Unclassified stage survived'
+# Real owned child process; cancellation must terminate it before returning.
+$probe=Start-WindowsBootProbe '@@VH_HOST_ROOT_1@@\PowerShell\7\pwsh.exe' @('-NoLogo','-NoProfile','-Command','Start-Sleep -Seconds 30')
+$id=$probe.Process.Id
+Stop-WindowsBootProbe $probe
+Need (-not (Get-Process -Id $id -ErrorAction SilentlyContinue)) 'Probe child survived cleanup'
+'WINDOWS_BOOT_OBSERVATION_PASS'

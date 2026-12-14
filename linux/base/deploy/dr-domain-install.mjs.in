@@ -1,0 +1,19 @@
+import assert from 'node:assert/strict';
+import {createHash,createPublicKey,verify} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+const canonical=x=>JSON.stringify(order(x));
+function order(x){
+  if(Array.isArray(x))return x.map(order);
+  if(x&&typeof x==='object')return Object.fromEntries(Object.keys(x).sort().map(k=>[k,order(x[k])]));
+  return x;
+}
+const sha=b=>createHash('sha256').update(b).digest('hex');
+const [planPath,ticketPath,approval,index,actor,vm]=process.argv.slice(2);
+const p=JSON.parse(readFileSync(planPath)),e=JSON.parse(readFileSync(ticketPath)),at=Date.now(),b=e.body;
+const der=Buffer.from(e.publicKey,'base64');
+const pk=createPublicKey({key:der,format:'der',type:'spki'});
+assert.ok(sha(canonical(p))===approval&&p.vmId===vm&&p.operatorSid===actor&&sha(der)===p.keyPin&&pk.asymmetricKeyType==='ed25519'&&
+  verify(null,Buffer.from(canonical(b)),pk,Buffer.from(e.signature,'base64'))&&b.action==='Install'&&b.operationId===p.operationId&&
+  b.planDigest===approval&&b.index===index&&b.release===p.release&&Number.isSafeInteger(b.sequence)&&b.sequence>0&&
+  Number.isSafeInteger(b.issued)&&Number.isSafeInteger(b.expires)&&b.issued<=at&&at<b.expires&&b.expires-b.issued<=3600000,'DOMAIN_INSTALL_TICKET');
+console.log(JSON.stringify({sequence:b.sequence,expires:b.expires,ticket:sha(canonical(b))}));

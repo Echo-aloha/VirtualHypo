@@ -1,0 +1,34 @@
+[Unit]
+Description=VirtualHypo authenticated offline Linux Agent
+Requires=vh3-supervisor.service
+After=vh3-supervisor.service
+Conflicts=vh-c1-probe.service
+ConditionVirtualization=microsoft
+StartLimitIntervalSec=60
+StartLimitBurst=4
+
+[Service]
+User=vh3agent
+Group=vh3agent
+UMask=0077
+Type=exec
+LoadCredential=channel:/etc/vh3d/channel.key
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/vh3d/d_agent.py
+Restart=on-failure
+RestartSec=2s
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+InaccessiblePaths=/var/lib/vh3receipts /var/lib/vh3work
+RestrictAddressFamilies=AF_VSOCK AF_UNIX AF_NETLINK AF_INET AF_INET6
+IPAddressDeny=any
+MemoryMax=96M
+TasksMax=6
+
+[Install]
+WantedBy=multi-user.target

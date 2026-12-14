@@ -1,0 +1,128 @@
+// The only user-side effect is SCM StartService for the requested, installed role.
+// Status is read through R1 before a submit is sent. Never replay a business call.
+import {execFile,spawn} from 'node:child_process';
+import {promisify} from 'node:util';
+import {setTimeout as sleep} from 'node:timers/promises';
+import {performance} from 'node:perf_hooks';
+import {checkRole} from './service-config.mjs';
+import {failure} from './local-protocol.mjs';
+
+const run=promisify(execFile);
+const sc='@@VH_SYSTEM_ROOT_1@@\\System32\\sc.exe';
+const options={windowsHide:true,timeout:4500,maxBuffer:16384,encoding:'utf8'};
+function service(role){
+  checkRole(role);
+  return role==='linux'?'VirtualHypoV3-A2-Linux':'VirtualHypoV3-A2-Windows';
+}
+export function parseQuery(output){
+  // TYPE, STATE, WIN32_EXIT_CODE. The labels are localized. sc uses decimal state and error.
+  const rows=output.split(/\r?\n/).map(s=>s.match(/^[^:\r\n]+:\s*(\d+)(?:\s|$)/)?.[1]).filter(Boolean);
+  if(rows.length<3 || rows[0]!=='10' || !/^[1-7]$/.test(rows[1]))throw failure('SCM_STATUS_INVALID');
+  return {state:Number(rows[1]),exit:Number(rows[2])};
+}
+async function query(role){
+  const name=service(role);
+  try{return parseQuery((await run(sc,['query',name],options)).stdout);}
+  catch(e){throw failure(e.code===1060?'NOT_INSTALLED':e.code===5?'ACCESS_DENIED':'SCM_STATUS_UNAVAILABLE');}
+}
+async function start(role){
+  const name=service(role);
+  try{await run(sc,['start',name],{...options,timeout:32000});}
+  catch(e){
+    if(e.code===1056)return; // a concurrent caller won the start
+    throw failure(e.code===1058?'ADMIN_DISABLED':e.code===5?'START_DENIED':'START_FAILED');
+  }
+}
+export async function wake(role,op,readStatus,io={}){
+  checkRole(role);
+  const now=io.now??(()=>performance.now()),pause=io.pause??sleep;
+  const end=now()+(io.limit??(role==='linux'&&op==='submit'?210000:120000));
+  let requested=false,failed=false,last='SCM_WAIT',draining=false;
+  while(now()<end){
+    const v=await (io.query??query)(role);
+    if(v.state===1){
+      // The Windows lifecycle task owns startup. Linux compatibility status is read-only.
+      if(role==='windows' && op==='nodeStatus')throw failure('SCM_NOT_RUNNING');
+      // A crash is owned by SCM. A polling Harness must not defeat its backoff or stop limit.
+      if(v.exit!==0 && v.exit!==1077){failed=true;last='SCM_RECOVERY';}
+      else if(!failed && !requested){
+        requested=true;
+        await (io.start??start)(role);
+        last='START_PENDING';
+      }else if(!failed)throw failure('START_STOPPED');
+    }else if(v.state===4){
+      let s;
+      try{s=await readStatus();}
+      catch(e){
+        if(!['SCM_NOT_RUNNING','SERVICE_UNAVAILABLE','PIPE_BUSY','PIPE_NOT_FOUND','NO_SERVER'].includes(e.code))throw e;
+        last='STATUS_RACE';
+      }
+      if(s){
+        const statusOnlyWindows=role==='windows' && op==='nodeStatus' && s.scope==='windows-dev' &&
+          s.acceptsDevelopmentJobs===false && s.taskAuthorization==='NONE';
+        if((s.scope!=='linux-dev'&&!statusOnlyWindows)||s.platform!==role||s.identity!=='OS_PIPE'||s.dispatchable!==false)
+          throw failure('SERVICE_SCOPE');
+        draining=s.idleExiting===true || s.currentBlock==='IDLE_SHUTDOWN';
+        if(!draining && (op!=='submit' || s.acceptsDevelopmentJobs===true))return s;
+        // Never open a project upload on a locally initialized but blocked controller.
+        if(!draining && (s.state==='BLOCKED'||s.controllerPhase==='CONTROL_READY')){
+          const reason=/^[A-Z][A-Z0-9_]{1,55}$/.test(s.currentBlock)?s.currentBlock:'ADMISSION_CLOSED';
+          throw Object.assign(failure(reason),{diagnostic:{stage:'BEFORE_SUBMIT',delivery:'NONE',platform:role}});
+        }
+        last=draining?'IDLE_EXIT':'RECONCILING';
+      }
+    }else if(![2,3].includes(v.state))throw failure('SERVICE_DISABLED');
+    await pause(Math.min(400,Math.max(0,end-now())));
+  }
+  throw Object.assign(failure('WAKE_DEADLINE'),{diagnostic:{stage:last,delivery:'NONE',platform:role}});
+}
+
+// Called only by the protected worker. No caller-controlled task name or argument.
+export async function prepareAdapter(inspect,audit,stopping,io={}){
+  const now=io.now??(()=>performance.now()),pause=io.pause??sleep;
+  // Allow the full cold disk check before the listener exists. RPC deadlines stay unchanged.
+  const observeOnly=io.observeOnly===true;
+  const end=now()+(observeOnly?45000:180000);
+  let attempts=0,after=0;
+  while(!stopping() && now()<end){
+    try{
+      const state=await inspect();
+      audit({event:observeOnly?'ADAPTER_LATE_BOUND':'ADAPTER_BOUND',attempts,power:state});
+      return state;
+    }catch(e){
+      const code=e.code??e.message;
+      const absent=['ENOENT','ADAPTER_UNAVAILABLE'].includes(code);
+      if(!absent && !['EBUSY','SCM_NOT_RUNNING','ADAPTER_CLOSED','EPIPE','ECONNRESET'].includes(code))throw e;
+      if(!observeOnly && absent && attempts<2 && now()>=after && !stopping()){
+        attempts++;
+        try{await (io.launch??launchAdapter)();after=Infinity;audit({event:'ADAPTER_REQUESTED',attempts});}
+        catch(err){
+          if(err.code!=='ADAPTER_START_REFUSED')throw err;
+          audit({event:'ADAPTER_START_REFUSED',attempts});
+        }
+        if(after!==Infinity)after=now()+15000;
+      }
+      await pause(1000);
+    }
+  }
+  if(!stopping())throw failure('ADAPTER_WAKE_DEADLINE');
+}
+async function launchAdapter(){
+  try{
+    await run('@@VH_SYSTEM_ROOT_2@@\\System32\\schtasks.exe',['/Run','/TN','\\@@VH_HOSTNAME_3@@-Adapter'],
+      {...options,timeout:10000});
+  }catch{throw failure('ADAPTER_START_REFUSED');}
+}
+export function stopSelf(role,onFailure){
+  // Do not await sc in the worker shutdown handler. SCM waits for R1, which closes our stdin.
+  const p=spawn(sc,['stop',service(role)],{windowsHide:true,stdio:'ignore'});
+  let reported=false;
+  const reject=()=>{if(!reported){reported=true;onFailure();}};
+  p.once('error',reject);
+  p.once('exit',code=>{if(code!==0)reject();});
+  p.unref();
+}
+export function idleCandidate({slot,queued,node},transport,quiet,interval){
+  return interval>0 && quiet>=interval && !slot && !queued.length &&
+    node.eligibility==='CLOSED' && transport.stage==='OFF' && !transport.guestBoot && !transport.blocked;
+}

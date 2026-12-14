@@ -1,0 +1,2487 @@
+{
+  "schema": 1,
+  "role": "windows",
+  "source": "VirtualHypo-3.0.1-windows",
+  "files": [
+    {
+      "path": "base/cli.mjs",
+      "stored": "base/cli.mjs",
+      "kind": "stable-source",
+      "digest": "3AABD51BB65909BFA412FCDBACE69FCBDFD6A7615F1E174C8B09154831D0778D",
+      "tokens": []
+    },
+    {
+      "path": "base/deploy/initialize.mjs",
+      "stored": "base/deploy/initialize.mjs.in",
+      "kind": "stable-source",
+      "digest": "DDCE569EB40B6B4E39F129ED3554386DCB6235EED270735A31E7515ACA294E57",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@"
+      ]
+    },
+    {
+      "path": "base/deploy/windows-archive-incident.ps1",
+      "stored": "base/deploy/windows-archive-incident.ps1.in",
+      "kind": "stable-source",
+      "digest": "01E071ED8F6616EBDB898859190BC9752C9B4D5F5F6E4475E4E433CE3B710EE8",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_GUID_3@@"
+      ]
+    },
+    {
+      "path": "base/deploy/windows-business-session.ps1",
+      "stored": "base/deploy/windows-business-session.ps1.in",
+      "kind": "stable-source",
+      "digest": "BECC5C13C3F16C3F8B0A92B5CCD5FE10AF1F5C2C56368431274C50CBD1C3EC56",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_HOST_ROOT_3@@",
+        "@@VH_HOST_ROOT_4@@",
+        "@@VH_HOST_ROOT_5@@",
+        "@@VH_HEX_6@@",
+        "@@VH_HOSTNAME_7@@",
+        "@@VH_SERVICE_ACCOUNT_8@@",
+        "@@VH_DRIVE_9@@",
+        "@@VH_DRIVE_10@@",
+        "@@VH_DRIVE_11@@",
+        "@@VH_DRIVE_12@@",
+        "@@VH_WORKDIR_13@@",
+        "@@VH_WORKDIR_14@@",
+        "@@VH_WORKDIR_15@@",
+        "@@VH_WORKDIR_16@@",
+        "@@VH_WORKDIR_17@@",
+        "@@VH_WORKDIR_18@@",
+        "@@VH_WORKDIR_19@@",
+        "@@VH_WORKDIR_20@@",
+        "@@VH_HOST_ROOT_21@@"
+      ]
+    },
+    {
+      "path": "base/deploy/windows-channel.ps1",
+      "stored": "base/deploy/windows-channel.ps1.in",
+      "kind": "stable-source",
+      "digest": "694B38335AAAEECFF8994DFEE0F6F31ABFB5E679D780D1862CE501050A67DF45",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_HOSTNAME_2@@",
+        "@@VH_LOCATION_3@@",
+        "@@VH_HOSTNAME_4@@",
+        "@@VH_HOST_ROOT_5@@",
+        "@@VH_HOST_ROOT_6@@",
+        "@@VH_HOSTNAME_7@@",
+        "@@VH_SERVICE_ACCOUNT_8@@",
+        "@@VH_SERVICE_ACCOUNT_9@@",
+        "@@VH_HOSTNAME_10@@",
+        "@@VH_SERVICE_ACCOUNT_11@@",
+        "@@VH_SERVICE_ACCOUNT_12@@",
+        "@@VH_HOST_ROOT_13@@",
+        "@@VH_HOST_ROOT_14@@",
+        "@@VH_HOST_ROOT_15@@",
+        "@@VH_HOSTNAME_16@@",
+        "@@VH_HOST_ROOT_17@@"
+      ]
+    },
+    {
+      "path": "base/deploy/windows-g1.ps1",
+      "stored": "base/deploy/windows-g1.ps1.in",
+      "kind": "stable-source",
+      "digest": "5A43857F90F250660353CFCC61615E9CAC499339CAAD3A1A3CF792D78644839C",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_LOCATION_2@@",
+        "@@VH_HOSTNAME_3@@",
+        "@@VH_HEX_4@@",
+        "@@VH_HEX_5@@",
+        "@@VH_HEX_6@@",
+        "@@VH_HOST_ROOT_7@@",
+        "@@VH_HOSTNAME_8@@",
+        "@@VH_HOSTNAME_9@@",
+        "@@VH_CAPABILITY_9001@@",
+        "@@VH_HEX_10@@",
+        "@@VH_DRIVE_11@@",
+        "@@VH_GUID_12@@",
+        "@@VH_HOST_DRIVE_9002@@",
+        "@@VH_HOST_ROOT_13@@",
+        "@@VH_HOST_ROOT_14@@",
+        "@@VH_HOST_ROOT_15@@",
+        "@@VH_HOST_ROOT_16@@",
+        "@@VH_SERVICE_ACCOUNT_17@@",
+        "@@VH_HOSTNAME_18@@",
+        "@@VH_SERVICE_ACCOUNT_19@@",
+        "@@VH_HOSTNAME_20@@",
+        "@@VH_SERVICE_ACCOUNT_21@@",
+        "@@VH_HOSTNAME_22@@",
+        "@@VH_SERVICE_ACCOUNT_23@@"
+      ]
+    },
+    {
+      "path": "base/deploy/windows-g3.ps1",
+      "stored": "base/deploy/windows-g3.ps1.in",
+      "kind": "stable-source",
+      "digest": "2D2A804DC09A859B177E7D33C18AD4DB918B1578E66CA91670300AF65CAE07C8",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_HOST_ROOT_3@@",
+        "@@VH_LOCATION_4@@",
+        "@@VH_HOSTNAME_5@@",
+        "@@VH_HEX_6@@",
+        "@@VH_HOSTNAME_7@@",
+        "@@VH_CAPABILITY_9001@@"
+      ]
+    },
+    {
+      "path": "base/deploy/windows-harness.ps1",
+      "stored": "base/deploy/windows-harness.ps1.in",
+      "kind": "stable-source",
+      "digest": "E3BF22C4086FCF3071FF44F15126C2648AEF22B7FC7295E603126E6967F18799",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_GUID_2@@"
+      ]
+    },
+    {
+      "path": "base/deploy/windows-install-automatic.ps1",
+      "stored": "base/deploy/windows-install-automatic.ps1.in",
+      "kind": "stable-source",
+      "digest": "2E3D72256C57DD32E52F8B9508935484ECA43E91A929DAEAAFC111B8AF7873D0",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_GUID_3@@",
+        "@@VH_HOSTNAME_4@@",
+        "@@VH_HEX_5@@",
+        "@@VH_HOSTNAME_6@@",
+        "@@VH_HOST_ROOT_7@@",
+        "@@VH_HOST_ROOT_8@@"
+      ]
+    },
+    {
+      "path": "base/deploy/windows-job-state.mjs",
+      "stored": "base/deploy/windows-job-state.mjs.in",
+      "kind": "stable-source",
+      "digest": "A7FC4C3B456789A0D199A01E7F8FF0622687BAA3741171DC8DCCAE90A44EE7F2",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_HEX_3@@"
+      ]
+    },
+    {
+      "path": "base/deploy/windows-migrate-runtime-storage.ps1",
+      "stored": "base/deploy/windows-migrate-runtime-storage.ps1.in",
+      "kind": "stable-source",
+      "digest": "D4E2CBF26EA41CFD0662D95A1248358A1D5D8DDF0E7B3EACF7E7F9B289DC7E8C",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_HEX_3@@",
+        "@@VH_HEX_4@@",
+        "@@VH_HEX_5@@",
+        "@@VH_GUID_6@@",
+        "@@VH_LOCATION_7@@",
+        "@@VH_HOSTNAME_8@@",
+        "@@VH_HOSTNAME_9@@",
+        "@@VH_HOSTNAME_10@@",
+        "@@VH_HOST_ROOT_11@@",
+        "@@VH_HOST_ROOT_12@@"
+      ]
+    },
+    {
+      "path": "base/deploy/windows-open-session.ps1",
+      "stored": "base/deploy/windows-open-session.ps1.in",
+      "kind": "stable-source",
+      "digest": "F970157B2034902C08063CCA1A1B57CD9BA559E971AEF6228DD868D717A1A0A2",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_GUID_3@@",
+        "@@VH_HEX_4@@",
+        "@@VH_HOSTNAME_5@@",
+        "@@VH_HOSTNAME_6@@",
+        "@@VH_SERVICE_ACCOUNT_7@@",
+        "@@VH_HOSTNAME_8@@",
+        "@@VH_SERVICE_ACCOUNT_9@@"
+      ]
+    },
+    {
+      "path": "base/deploy/windows-package-maintenance.ps1",
+      "stored": "base/deploy/windows-package-maintenance.ps1.in",
+      "kind": "stable-source",
+      "digest": "D2EB1A6E4D2CCBB98E225B462D10ACFE0E98B318F45C71D9F40CD13A2A56DFA2",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_GUID_3@@",
+        "@@VH_GUID_4@@",
+        "@@VH_HOST_ROOT_5@@",
+        "@@VH_LOCATION_6@@",
+        "@@VH_HOSTNAME_7@@",
+        "@@VH_HOSTNAME_8@@",
+        "@@VH_HOSTNAME_9@@",
+        "@@VH_HOSTNAME_10@@"
+      ]
+    },
+    {
+      "path": "base/deploy/windows-preserve-incident.ps1",
+      "stored": "base/deploy/windows-preserve-incident.ps1.in",
+      "kind": "stable-source",
+      "digest": "9D740895C11B94B546DE80A16B81190B498E58CFA7AC102BA70D1231870FF56D",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_LOCATION_3@@",
+        "@@VH_HOSTNAME_4@@",
+        "@@VH_HEX_5@@",
+        "@@VH_HOSTNAME_6@@"
+      ]
+    },
+    {
+      "path": "base/deploy/windows-preserving-maintenance.ps1",
+      "stored": "base/deploy/windows-preserving-maintenance.ps1.in",
+      "kind": "stable-source",
+      "digest": "176B7B3B674D04D308677188A26D1E0BE665DB1FBAEB8556D9347E683A725AF6",
+      "tokens": [
+        "@@VH_LOCATION_1@@",
+        "@@VH_HOSTNAME_2@@",
+        "@@VH_DRIVE_3@@"
+      ]
+    },
+    {
+      "path": "base/deploy/windows-resume.ps1",
+      "stored": "base/deploy/windows-resume.ps1.in",
+      "kind": "stable-source",
+      "digest": "1D4FE5E097EFCA42A5A8CF3DA7418B103F825E7BF1DBB88F399EF6CE6B252E88",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_HOSTNAME_2@@",
+        "@@VH_HOSTNAME_3@@",
+        "@@VH_SERVICE_ACCOUNT_4@@",
+        "@@VH_HOSTNAME_5@@",
+        "@@VH_SERVICE_ACCOUNT_6@@",
+        "@@VH_SERVICE_ACCOUNT_7@@",
+        "@@VH_HOST_ROOT_8@@",
+        "@@VH_HOST_ROOT_9@@",
+        "@@VH_HOST_ROOT_10@@"
+      ]
+    },
+    {
+      "path": "base/deploy/windows-run-automatic.ps1",
+      "stored": "base/deploy/windows-run-automatic.ps1.in",
+      "kind": "stable-source",
+      "digest": "9D445954C66BE2D457C34BF7A04C26A662A750888F4560129B1D38E11BA02ABA",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_GUID_3@@",
+        "@@VH_LOCATION_4@@",
+        "@@VH_HOSTNAME_5@@",
+        "@@VH_HOSTNAME_6@@",
+        "@@VH_LOCATION_7@@",
+        "@@VH_HOSTNAME_8@@",
+        "@@VH_DRIVE_9@@",
+        "@@VH_HOSTNAME_10@@",
+        "@@VH_HOSTNAME_11@@",
+        "@@VH_DRIVE_12@@",
+        "@@VH_HOSTNAME_13@@"
+      ]
+    },
+    {
+      "path": "base/deploy/windows-runtime-reset.ps1",
+      "stored": "base/deploy/windows-runtime-reset.ps1.in",
+      "kind": "stable-source",
+      "digest": "1B9F0165916029A56A08D4FDF065358EFD4451653849799FD0ECD62E5C0B8339",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_LOCATION_3@@",
+        "@@VH_HOSTNAME_4@@",
+        "@@VH_GUID_5@@",
+        "@@VH_HEX_6@@",
+        "@@VH_HOSTNAME_7@@",
+        "@@VH_HEX_8@@",
+        "@@VH_HEX_9@@",
+        "@@VH_HEX_10@@",
+        "@@VH_HEX_11@@",
+        "@@VH_PARTITION_12@@",
+        "@@VH_GUID_13@@",
+        "@@VH_HOSTNAME_14@@",
+        "@@VH_HOSTNAME_15@@"
+      ]
+    },
+    {
+      "path": "base/deploy/windows-runtime-state.ps1",
+      "stored": "base/deploy/windows-runtime-state.ps1.in",
+      "kind": "stable-source",
+      "digest": "B3FE44E5EECC42BCD6FE6DE2E8914DBF9807407FB6D3751C8859B1311D0DF80C",
+      "tokens": [
+        "@@VH_HOST_DRIVE_9001@@",
+        "@@VH_GUID_1@@",
+        "@@VH_HOSTNAME_2@@",
+        "@@VH_GUID_3@@",
+        "@@VH_GUID_4@@",
+        "@@VH_CAPABILITY_9002@@",
+        "@@VH_GUID_5@@"
+      ]
+    },
+    {
+      "path": "base/deploy/windows-runtime-volume.ps1",
+      "stored": "base/deploy/windows-runtime-volume.ps1.in",
+      "kind": "stable-source",
+      "digest": "A4C2FC41A3E4B7F942B299CDF22EDEAC07DFCFA76596C7808DBD06B1C3001412",
+      "tokens": [
+        "@@VH_LOCATION_1@@",
+        "@@VH_HOSTNAME_2@@",
+        "@@VH_LOCATION_3@@",
+        "@@VH_HOSTNAME_4@@",
+        "@@VH_HOST_DRIVE_9001@@",
+        "@@VH_LOCATION_5@@",
+        "@@VH_HOSTNAME_6@@",
+        "@@VH_DRIVE_7@@",
+        "@@VH_HOST_DRIVE_9002@@",
+        "@@VH_DRIVE_8@@",
+        "@@VH_DRIVE_9@@"
+      ]
+    },
+    {
+      "path": "base/deploy/windows-security-state.ps1",
+      "stored": "base/deploy/windows-security-state.ps1.in",
+      "kind": "stable-source",
+      "digest": "D526879000CC1FEB89561AF4CAE91F5F1E38D83A937870CFA60EFAA8E8FE9C1E",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_HOST_ROOT_3@@",
+        "@@VH_HEX_4@@",
+        "@@VH_LOCATION_5@@",
+        "@@VH_HOSTNAME_6@@",
+        "@@VH_HEX_7@@",
+        "@@VH_HEX_8@@",
+        "@@VH_HEX_9@@",
+        "@@VH_HOSTNAME_10@@"
+      ]
+    },
+    {
+      "path": "base/deploy/windows-stage-cold-boot.ps1",
+      "stored": "base/deploy/windows-stage-cold-boot.ps1.in",
+      "kind": "stable-source",
+      "digest": "50781A348AD6DF83AB6A0D6AE662EED9489C2473BFCB0E5638BA321719FC9DCA",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_GUID_3@@",
+        "@@VH_LOCATION_4@@",
+        "@@VH_HOSTNAME_5@@",
+        "@@VH_HOSTNAME_6@@",
+        "@@VH_HOST_ROOT_7@@",
+        "@@VH_HOST_ROOT_8@@",
+        "@@VH_HOST_ROOT_9@@",
+        "@@VH_HOST_ROOT_10@@"
+      ]
+    },
+    {
+      "path": "base/deploy/windows-supervisor-probe.ps1",
+      "stored": "base/deploy/windows-supervisor-probe.ps1.in",
+      "kind": "stable-source",
+      "digest": "EDDC83F9CC272E6904B0551AA8D89BFC12353EBD4B6BEA6000798EEFCC0A61CA",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_LOCATION_3@@",
+        "@@VH_HOSTNAME_4@@",
+        "@@VH_LOCATION_5@@",
+        "@@VH_HOSTNAME_6@@",
+        "@@VH_GUID_7@@",
+        "@@VH_HOSTNAME_8@@",
+        "@@VH_HOST_ROOT_9@@",
+        "@@VH_HEX_10@@",
+        "@@VH_HOSTNAME_11@@",
+        "@@VH_SERVICE_ACCOUNT_12@@",
+        "@@VH_HOSTNAME_13@@",
+        "@@VH_SERVICE_ACCOUNT_14@@",
+        "@@VH_SERVICE_ACCOUNT_15@@",
+        "@@VH_DRIVE_16@@",
+        "@@VH_HOSTNAME_17@@",
+        "@@VH_DRIVE_18@@",
+        "@@VH_DRIVE_19@@",
+        "@@VH_HOST_ROOT_20@@",
+        "@@VH_HOST_ROOT_21@@",
+        "@@VH_PROGRAM_ROOT_22@@",
+        "@@VH_WORKDIR_23@@",
+        "@@VH_DRIVE_24@@",
+        "@@VH_DRIVE_25@@",
+        "@@VH_DRIVE_26@@",
+        "@@VH_WORKDIR_27@@",
+        "@@VH_WORKDIR_28@@",
+        "@@VH_WORKDIR_29@@",
+        "@@VH_DRIVE_30@@"
+      ]
+    },
+    {
+      "path": "base/deploy/windows-tools.ps1",
+      "stored": "base/deploy/windows-tools.ps1.in",
+      "kind": "stable-source",
+      "digest": "CD75D6553BFB16EB29686EF2E619B32CEE584E864490510B19D735857084E3CF",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_HOSTNAME_2@@",
+        "@@VH_HOSTNAME_3@@",
+        "@@VH_HEX_4@@",
+        "@@VH_HEX_5@@",
+        "@@VH_HOST_ROOT_6@@",
+        "@@VH_HOSTNAME_7@@",
+        "@@VH_SERVICE_ACCOUNT_8@@",
+        "@@VH_SERVICE_ACCOUNT_9@@",
+        "@@VH_HOSTNAME_10@@",
+        "@@VH_SERVICE_ACCOUNT_11@@",
+        "@@VH_SERVICE_ACCOUNT_12@@",
+        "@@VH_HOSTNAME_13@@",
+        "@@VH_HOST_ROOT_14@@",
+        "@@VH_PROGRAM_ROOT_15@@"
+      ]
+    },
+    {
+      "path": "base/guest/windows/AppContainerIdentity.cs",
+      "stored": "base/guest/windows/AppContainerIdentity.cs",
+      "kind": "stable-source",
+      "digest": "C2651A06BFA589BD6E484933F0375DF6BEC2A5FB7FEC4414EF13DBF048278303",
+      "tokens": []
+    },
+    {
+      "path": "base/guest/windows/BoundedProcess.cs",
+      "stored": "base/guest/windows/BoundedProcess.cs",
+      "kind": "stable-source",
+      "digest": "5113A2C5F4B99669F011E1CF9A2E83A7E0FBF390D120CAF11CC7EB7833FA08D1",
+      "tokens": []
+    },
+    {
+      "path": "base/guest/windows/ObjectDirectory.cs",
+      "stored": "base/guest/windows/ObjectDirectory.cs",
+      "kind": "stable-source",
+      "digest": "19DB0D4BB89D9377BC99430164E612D84AD180193A3DB155CC7D7F58FFF47E62",
+      "tokens": []
+    },
+    {
+      "path": "base/guest/windows/Program.cs",
+      "stored": "base/guest/windows/Program.cs.in",
+      "kind": "stable-source",
+      "digest": "93C3FDCFB894BF0543FC3920658FEC6C0D8BB61C988ACFB80989CC3E20A141ED",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@"
+      ]
+    },
+    {
+      "path": "base/guest/windows/TaskAccount.cs",
+      "stored": "base/guest/windows/TaskAccount.cs",
+      "kind": "stable-source",
+      "digest": "4C7C68A1126F94D5B09B8E1578D84F51CDB24C80CD5FD05443FA634454C546E2",
+      "tokens": []
+    },
+    {
+      "path": "base/guest/windows/TaskProbe.cs",
+      "stored": "base/guest/windows/TaskProbe.cs.in",
+      "kind": "stable-source",
+      "digest": "BAA7CA6438C27B9AE1F54C043ABF42A3FBF2B3E51A97BD847EA650DBBA5B0EEA",
+      "tokens": [
+        "@@VH_WORKDIR_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_HOST_ROOT_3@@",
+        "@@VH_HOSTNAME_4@@",
+        "@@VH_SYSTEM_ACCOUNT_5@@",
+        "@@VH_SYSTEM_ACCOUNT_6@@",
+        "@@VH_WORK_DRIVE_9001@@",
+        "@@VH_HOST_ROOT_7@@",
+        "@@VH_HOST_ROOT_8@@",
+        "@@VH_HOST_ROOT_9@@",
+        "@@VH_WORKDIR_10@@",
+        "@@VH_WORKDIR_11@@",
+        "@@VH_WORKDIR_12@@",
+        "@@VH_WORKDIR_13@@",
+        "@@VH_WORKDIR_14@@",
+        "@@VH_WORKDIR_15@@",
+        "@@VH_WORKDIR_16@@",
+        "@@VH_WORKDIR_17@@",
+        "@@VH_WORKDIR_18@@"
+      ]
+    },
+    {
+      "path": "base/guest/windows/TaskProfile.cs",
+      "stored": "base/guest/windows/TaskProfile.cs",
+      "kind": "stable-source",
+      "digest": "C8C3B99027A5CD6FD98BEEB66BFB14803CFC78E7FE5388E50966E345DB6292D9",
+      "tokens": []
+    },
+    {
+      "path": "base/guest/windows/VirtualHypo.Windows.csproj",
+      "stored": "base/guest/windows/VirtualHypo.Windows.csproj",
+      "kind": "stable-source",
+      "digest": "C3BA0F4238FAC9FCF68A5CACF1A219E2F605126BC20629D217C0F6A212D1056B",
+      "tokens": []
+    },
+    {
+      "path": "base/guest/windows/WindowsAgentTasks.cs",
+      "stored": "base/guest/windows/WindowsAgentTasks.cs",
+      "kind": "stable-source",
+      "digest": "FF4BE44B450AC09D8035122A7A92A1A6D51B5825982C8B0DE5385A747A11AAD5",
+      "tokens": []
+    },
+    {
+      "path": "base/guest/windows/WindowsBootTiming.cs",
+      "stored": "base/guest/windows/WindowsBootTiming.cs",
+      "kind": "stable-source",
+      "digest": "A7BDAD518F0636B27472ECEACA88717E8C4B0745BD0618A9EEC2D1824DC2C226",
+      "tokens": []
+    },
+    {
+      "path": "base/guest/windows/WindowsColdBoot.cs",
+      "stored": "base/guest/windows/WindowsColdBoot.cs.in",
+      "kind": "stable-source",
+      "digest": "496734AB04EC99D2DC9625C9943E17FA2B5E2A170B1FC31AD48405000C03C04D",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_HOSTNAME_3@@",
+        "@@VH_PROGRAM_ROOT_4@@",
+        "@@VH_HOST_ROOT_5@@",
+        "@@VH_DRIVE_6@@",
+        "@@VH_DRIVE_7@@",
+        "@@VH_DRIVE_8@@",
+        "@@VH_DRIVE_9@@",
+        "@@VH_WORKDIR_10@@",
+        "@@VH_WORKDIR_11@@",
+        "@@VH_WORKDIR_12@@",
+        "@@VH_WORKDIR_13@@",
+        "@@VH_WORKDIR_14@@",
+        "@@VH_WORKDIR_15@@",
+        "@@VH_WORKDIR_16@@",
+        "@@VH_DRIVE_17@@",
+        "@@VH_DRIVE_18@@",
+        "@@VH_DRIVE_19@@",
+        "@@VH_WORK_DRIVE_9001@@",
+        "@@VH_WORK_DRIVE_9002@@",
+        "@@VH_WORKDIR_20@@",
+        "@@VH_WORKDIR_21@@",
+        "@@VH_WORKDIR_22@@",
+        "@@VH_WORKDIR_23@@",
+        "@@VH_WORKDIR_24@@"
+      ]
+    },
+    {
+      "path": "base/guest/windows/WindowsComponentSecurity.cs",
+      "stored": "base/guest/windows/WindowsComponentSecurity.cs.in",
+      "kind": "stable-source",
+      "digest": "F2FF184EB9E7FAE4444A46A40EB34FCC0237BBC1351DDC9267EF70B864B7ACFF",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_HOST_ROOT_3@@",
+        "@@VH_HOST_ROOT_4@@"
+      ]
+    },
+    {
+      "path": "base/guest/windows/WindowsPackageAcceptance.cs",
+      "stored": "base/guest/windows/WindowsPackageAcceptance.cs",
+      "kind": "stable-source",
+      "digest": "89D935CB07746DB296E0F2920B150CCD85CE7F64C3339FDA416DCFA768B4FCC8",
+      "tokens": []
+    },
+    {
+      "path": "base/guest/windows/WindowsPackageEndpoint.cs",
+      "stored": "base/guest/windows/WindowsPackageEndpoint.cs.in",
+      "kind": "stable-source",
+      "digest": "91A897455A6250CA16BC1369FE3E7F4E2E4C8FAE2A5F2F015EDCEF93B2C9CF05",
+      "tokens": [
+        "@@VH_GUID_1@@"
+      ]
+    },
+    {
+      "path": "base/guest/windows/WindowsPackageHost.cs",
+      "stored": "base/guest/windows/WindowsPackageHost.cs.in",
+      "kind": "stable-source",
+      "digest": "6A6307F5B2801B86CDC1928B1B87635334A9D66BC0A1829D501B7333DE71C17B",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@"
+      ]
+    },
+    {
+      "path": "base/guest/windows/WindowsPackageRoute.cs",
+      "stored": "base/guest/windows/WindowsPackageRoute.cs",
+      "kind": "stable-source",
+      "digest": "FA26359AB3337E2608CD43DD57FAE05381A4978BADE2C2435D7008D2724716DB",
+      "tokens": []
+    },
+    {
+      "path": "base/guest/windows/WindowsPackageStream.cs",
+      "stored": "base/guest/windows/WindowsPackageStream.cs",
+      "kind": "stable-source",
+      "digest": "592538B02D0647D8814AC6B6130AE8637EA222503BA4511E290B233EAD72020B",
+      "tokens": []
+    },
+    {
+      "path": "base/guest/windows/WindowsPackageTrace.cs",
+      "stored": "base/guest/windows/WindowsPackageTrace.cs",
+      "kind": "stable-source",
+      "digest": "477C562CDECA0272139095D60E565D6D112580C3A8407F89ECA11B7D582F7866",
+      "tokens": []
+    },
+    {
+      "path": "base/guest/windows/WindowsProject.cs",
+      "stored": "base/guest/windows/WindowsProject.cs",
+      "kind": "stable-source",
+      "digest": "97AFE14D5B24C3D833BFB87424DF3DB9455C6D0E653D56ADE89FCAC505AC579B",
+      "tokens": []
+    },
+    {
+      "path": "base/guest/windows/WindowsService.cs",
+      "stored": "base/guest/windows/WindowsService.cs",
+      "kind": "stable-source",
+      "digest": "1AFF6B57F3D03FBECA252CD8EC67672841ECEA1ECF8AC15F4623A6D68032334B",
+      "tokens": []
+    },
+    {
+      "path": "base/guest/windows/WindowsSupervisor.cs",
+      "stored": "base/guest/windows/WindowsSupervisor.cs.in",
+      "kind": "stable-source",
+      "digest": "8DCC33A591B1DCB8778C1A920C8EAF8B2752B2366394728C743319A91ADF0653",
+      "tokens": [
+        "@@VH_WORKDIR_1@@",
+        "@@VH_WORKDIR_2@@"
+      ]
+    },
+    {
+      "path": "base/guest/windows/WindowsSupervisorPackages.cs",
+      "stored": "base/guest/windows/WindowsSupervisorPackages.cs.in",
+      "kind": "stable-source",
+      "digest": "E849C29982E6C10AA0E32251F22BF110504019D166F80A49B6188661DE6B8912",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@"
+      ]
+    },
+    {
+      "path": "base/guest/windows/WindowsTaskRunner.cs",
+      "stored": "base/guest/windows/WindowsTaskRunner.cs.in",
+      "kind": "stable-source",
+      "digest": "7A726E5B2DFEC95E54FB037ADADE9CFAFB44D5FE7782570DFAC54207D4D834FE",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@"
+      ]
+    },
+    {
+      "path": "base/guest/windows/WindowsWorkspaceAcl.cs",
+      "stored": "base/guest/windows/WindowsWorkspaceAcl.cs.in",
+      "kind": "stable-source",
+      "digest": "B51D61E11566F582939EE43BEAA1A16F40651AC8696A7823D3BAC1DA42B06890",
+      "tokens": [
+        "@@VH_WORK_DRIVE_9001@@",
+        "@@VH_WORKDIR_1@@",
+        "@@VH_WORKDIR_2@@"
+      ]
+    },
+    {
+      "path": "base/guest/windows/WindowsWorkVolume.cs",
+      "stored": "base/guest/windows/WindowsWorkVolume.cs.in",
+      "kind": "stable-source",
+      "digest": "99481098A684D8F40B0B086D1D4D53F88C90FEAFA8230AF99C6A373097DB7C9F",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_DRIVE_3@@",
+        "@@VH_DRIVE_4@@",
+        "@@VH_DRIVE_5@@"
+      ]
+    },
+    {
+      "path": "base/guest/windows/WorkspaceFiles.cs",
+      "stored": "base/guest/windows/WorkspaceFiles.cs",
+      "kind": "stable-source",
+      "digest": "F1AF1E006FFB51600F092579E782AE04E2A327B0340B932874C123FCF459DE79",
+      "tokens": []
+    },
+    {
+      "path": "base/mcp.mjs",
+      "stored": "base/mcp.mjs",
+      "kind": "stable-source",
+      "digest": "D3885E35EDED3BA13D40C97A0815E227A81F875788B1DF60C8A63C264146C995",
+      "tokens": []
+    },
+    {
+      "path": "base/native/build.ps1",
+      "stored": "base/native/build.ps1",
+      "kind": "stable-source",
+      "digest": "1F4687A3B4FFDB0D84219CCBB36A9B2379F9AF284B671A4DBC8B422D5A650BC9",
+      "tokens": []
+    },
+    {
+      "path": "base/native/C1Channel.cs",
+      "stored": "base/native/C1Channel.cs",
+      "kind": "stable-source",
+      "digest": "FF71116179B2274B8D6224BCDA51F52DDA9BD0B1F83A741D6AA66BE7462C2D43",
+      "tokens": []
+    },
+    {
+      "path": "base/native/ControllerHost.cs",
+      "stored": "base/native/ControllerHost.cs",
+      "kind": "stable-source",
+      "digest": "9B69E41BCDFA3FF08E45D21EFD72EE8B68A7A980C478E6B455FC8563B46B8B8F",
+      "tokens": []
+    },
+    {
+      "path": "base/native/DevRecovery.cs",
+      "stored": "base/native/DevRecovery.cs",
+      "kind": "stable-source",
+      "digest": "17797A6167086111B60115B7906495DDFC8516D492A4AB32EBF18B8868BB5D34",
+      "tokens": []
+    },
+    {
+      "path": "base/native/Er2Status.cs",
+      "stored": "base/native/Er2Status.cs.in",
+      "kind": "stable-source",
+      "digest": "AF9B01901DD2344E1F7CAF07BB50C290FAA16130F7CCDC6CB6D08391F1B00739",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_GUID_2@@",
+        "@@VH_GUID_3@@"
+      ]
+    },
+    {
+      "path": "base/native/Er3Proof.cs",
+      "stored": "base/native/Er3Proof.cs",
+      "kind": "stable-source",
+      "digest": "D8221CE427CD7C69638FB731DF9F5714D11C47E0D32DE46F9B6A356357E5F3A1",
+      "tokens": []
+    },
+    {
+      "path": "base/native/MaintStatus.cs",
+      "stored": "base/native/MaintStatus.cs.in",
+      "kind": "stable-source",
+      "digest": "B0AEDF8961EBDBD4B41F50A11C938D6DA30A17E243B004D5BFD81CACEDDE3646",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_GUID_2@@",
+        "@@VH_GUID_3@@"
+      ]
+    },
+    {
+      "path": "base/native/PipeEndpoint.cs",
+      "stored": "base/native/PipeEndpoint.cs",
+      "kind": "stable-source",
+      "digest": "036C50A5DE83BCED758C7C7239C15D4C9F383849FF3A69ADFBEE2FB4A94F238C",
+      "tokens": []
+    },
+    {
+      "path": "base/package-lock.json",
+      "stored": "base/package-lock.json",
+      "kind": "stable-source",
+      "digest": "69C8EC8FA6791C7D25861FE9864153F35A815085247D6A75CF5EF163A0293A32",
+      "tokens": []
+    },
+    {
+      "path": "base/package.json",
+      "stored": "base/package.json",
+      "kind": "stable-source",
+      "digest": "92CF7A91671B8E1B356E4871A761D38CB887A69D7D1E59B6DC1E8CC0C901DA0F",
+      "tokens": []
+    },
+    {
+      "path": "base/src/access.mjs",
+      "stored": "base/src/access.mjs.in",
+      "kind": "stable-source",
+      "digest": "380A7814F342C6560FF103E76D66082C824599BDC23CF1E1AB27783F2A211809",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@"
+      ]
+    },
+    {
+      "path": "base/src/c1-controller.mjs",
+      "stored": "base/src/c1-controller.mjs.in",
+      "kind": "stable-source",
+      "digest": "D413548E614BB66B94F7184B719E1F18B30EBDC69E606BBCE09FD0F355BF35DC",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_GUID_3@@",
+        "@@VH_GUID_4@@"
+      ]
+    },
+    {
+      "path": "base/src/controller.mjs",
+      "stored": "base/src/controller.mjs",
+      "kind": "stable-source",
+      "digest": "3949745FF1A278A81B28673B1C4B3B04E8215273F500D79B72A51BCAAD6D7911",
+      "tokens": []
+    },
+    {
+      "path": "base/src/d-transport.mjs",
+      "stored": "base/src/d-transport.mjs.in",
+      "kind": "stable-source",
+      "digest": "2091CED26E9083BFC618DD40606B0BE24891C2C96D6A829068A1C20B66781707",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_HEX_2@@"
+      ]
+    },
+    {
+      "path": "base/src/dev-demand.mjs",
+      "stored": "base/src/dev-demand.mjs.in",
+      "kind": "stable-source",
+      "digest": "066534717CB9290C55B463998148B9DEBCDD521F5E616C42CC1BC765586F0DB5",
+      "tokens": [
+        "@@VH_SYSTEM_ROOT_1@@",
+        "@@VH_SYSTEM_ROOT_2@@",
+        "@@VH_HOSTNAME_3@@"
+      ]
+    },
+    {
+      "path": "base/src/dev-entry.mjs",
+      "stored": "base/src/dev-entry.mjs.in",
+      "kind": "stable-source",
+      "digest": "8E039BBBB4055C17A40E2BE073D29204DC486BF1C560F1B5AB801D416A366675",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@"
+      ]
+    },
+    {
+      "path": "base/src/dev-policy.mjs",
+      "stored": "base/src/dev-policy.mjs.in",
+      "kind": "stable-source",
+      "digest": "C39B0FA8BC8A9DA0C9E06846BB5565F40CB7D46FF107FB00F13BF80660DAE799",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_GUID_2@@",
+        "@@VH_HEX_3@@"
+      ]
+    },
+    {
+      "path": "base/src/dev-service.mjs",
+      "stored": "base/src/dev-service.mjs.in",
+      "kind": "stable-source",
+      "digest": "DF0064EB917B8BF8B1B4702D3282515A46F2236E98CE369EDC14952472756CC8",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_HOST_ROOT_3@@",
+        "@@VH_GUID_4@@",
+        "@@VH_HEX_5@@",
+        "@@VH_GUID_6@@",
+        "@@VH_HEX_7@@",
+        "@@VH_HEX_8@@"
+      ]
+    },
+    {
+      "path": "base/src/e-link.mjs",
+      "stored": "base/src/e-link.mjs",
+      "kind": "stable-source",
+      "digest": "88FC51C985967F37DFA593DDDD5E946EF3C755FE621EEEF56677F73856ADAFEB",
+      "tokens": []
+    },
+    {
+      "path": "base/src/e-profile.mjs",
+      "stored": "base/src/e-profile.mjs.in",
+      "kind": "stable-source",
+      "digest": "48C746E12E553FFECA41EE3F0375839462F0173B6F0ECFBA9F0609DF0B55F6AD",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_GUID_2@@",
+        "@@VH_GUID_3@@",
+        "@@VH_GUID_4@@"
+      ]
+    },
+    {
+      "path": "base/src/e-service.mjs",
+      "stored": "base/src/e-service.mjs.in",
+      "kind": "stable-source",
+      "digest": "3E0D79EC59D29CD7CC9EE11B2120C491A5C0EB60531CB1F0210821732E218782",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_HOST_ROOT_3@@",
+        "@@VH_HEX_4@@",
+        "@@VH_GUID_5@@",
+        "@@VH_GUID_6@@",
+        "@@VH_GUID_7@@",
+        "@@VH_HEX_8@@",
+        "@@VH_GUID_9@@",
+        "@@VH_GUID_10@@"
+      ]
+    },
+    {
+      "path": "base/src/e-transport.mjs",
+      "stored": "base/src/e-transport.mjs.in",
+      "kind": "stable-source",
+      "digest": "045E67032E490020ED210BFD028A0722FF974A4F9128D8C1858561D442929C57",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_GUID_2@@",
+        "@@VH_HEX_3@@",
+        "@@VH_HEX_4@@"
+      ]
+    },
+    {
+      "path": "base/src/er-lifecycle.mjs",
+      "stored": "base/src/er-lifecycle.mjs.in",
+      "kind": "stable-source",
+      "digest": "D28EA60870F9D6089983A1DF9387CAB9C4AC992A426990E2967D5430212DBAF5",
+      "tokens": [
+        "@@VH_SYSTEM_ROOT_1@@"
+      ]
+    },
+    {
+      "path": "base/src/fixture-authority.mjs",
+      "stored": "base/src/fixture-authority.mjs",
+      "kind": "stable-source",
+      "digest": "35D9D91B1FCC867E59B0775276951EF42D04C5664D22352D5F8C4EAC521BB313",
+      "tokens": []
+    },
+    {
+      "path": "base/src/fixture-store.mjs",
+      "stored": "base/src/fixture-store.mjs",
+      "kind": "stable-source",
+      "digest": "F251431D3A120D08074539A4D275A106BB56D70ED50758EB749465F8ED742ACB",
+      "tokens": []
+    },
+    {
+      "path": "base/src/guest.mjs",
+      "stored": "base/src/guest.mjs",
+      "kind": "stable-source",
+      "digest": "38F5545C5ECACECF04E3DA1F058ADB55D9240EE46AAA02B80C14D148AA3B512C",
+      "tokens": []
+    },
+    {
+      "path": "base/src/local-protocol.mjs",
+      "stored": "base/src/local-protocol.mjs",
+      "kind": "stable-source",
+      "digest": "F7103443A4669844E9F33F49ECFF04A5AD6F5EA422F18681B4503455355D6BAA",
+      "tokens": []
+    },
+    {
+      "path": "base/src/maint-audit-review.mjs",
+      "stored": "base/src/maint-audit-review.mjs.in",
+      "kind": "stable-source",
+      "digest": "909DEE15D4DAA3320BEE7459B1AD2AFAA2148DB5506779A6767A82FDE0A47991",
+      "tokens": [
+        "@@VH_HEX_1@@"
+      ]
+    },
+    {
+      "path": "base/src/node-entry.mjs",
+      "stored": "base/src/node-entry.mjs.in",
+      "kind": "stable-source",
+      "digest": "B1D1C212873F7FC7C92EA9F97234B5C323EBEA1B29D0CA0D0D0AB7E8C1760D8A",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_HOST_ROOT_3@@",
+        "@@VH_HOST_ROOT_4@@"
+      ]
+    },
+    {
+      "path": "base/src/project-client.mjs",
+      "stored": "base/src/project-client.mjs.in",
+      "kind": "stable-source",
+      "digest": "95F245DF69B75BB98879245895A3F2E6F4E7180FA0C0A4F689245D76E31C95EB",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@"
+      ]
+    },
+    {
+      "path": "base/src/project-model.mjs",
+      "stored": "base/src/project-model.mjs",
+      "kind": "stable-source",
+      "digest": "BDFD69A4BA72FAAB87B100264E53D7134755E8C0AE50D7F8FBE40F8F3668EBC4",
+      "tokens": []
+    },
+    {
+      "path": "base/src/project-store.mjs",
+      "stored": "base/src/project-store.mjs",
+      "kind": "stable-source",
+      "digest": "2CBBFB2489090299BEEB0AA1AF5F863241D924C2B895D4C16F268B0C7CEBB1CF",
+      "tokens": []
+    },
+    {
+      "path": "base/src/recovery-manager.mjs",
+      "stored": "base/src/recovery-manager.mjs",
+      "kind": "stable-source",
+      "digest": "D4761869E70ABBC21C0605508B32CBEB7C39C423C140D85B79EC200A332FB4EB",
+      "tokens": []
+    },
+    {
+      "path": "base/src/request.mjs",
+      "stored": "base/src/request.mjs",
+      "kind": "stable-source",
+      "digest": "3752F8F1CECEF8FF89347689611EF1FDDCE85EFBB940EED193A8AF64DF56AFC2",
+      "tokens": []
+    },
+    {
+      "path": "base/src/scheduler.mjs",
+      "stored": "base/src/scheduler.mjs",
+      "kind": "stable-source",
+      "digest": "4D6BAF75E2FA9F7771009ABBA9A2EB5C6AA2231E2689BDC6303B3F098B21E18D",
+      "tokens": []
+    },
+    {
+      "path": "base/src/service-config.mjs",
+      "stored": "base/src/service-config.mjs.in",
+      "kind": "stable-source",
+      "digest": "3EA6BE7D536E06476FE3BC9E6BD5F28E8145BA73A8874EA9D162F34B5EFC96B3",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@"
+      ]
+    },
+    {
+      "path": "base/src/service-core.mjs",
+      "stored": "base/src/service-core.mjs",
+      "kind": "stable-source",
+      "digest": "8F817F8EA1D2260199D0273581F11A0C7B440A085229716894FC0F066DD145F8",
+      "tokens": []
+    },
+    {
+      "path": "base/src/service-storage.mjs",
+      "stored": "base/src/service-storage.mjs",
+      "kind": "stable-source",
+      "digest": "A4BB6FCA638986A823F693384AC1E98F592D854E19F20BB8DF1D02A7ED70C6EA",
+      "tokens": []
+    },
+    {
+      "path": "base/src/store.mjs",
+      "stored": "base/src/store.mjs",
+      "kind": "stable-source",
+      "digest": "1F32134CF329D2AB403869DC52A9B49EECBD9505BED6EE38102C879D9556CF30",
+      "tokens": []
+    },
+    {
+      "path": "base/src/task-model.mjs",
+      "stored": "base/src/task-model.mjs",
+      "kind": "stable-source",
+      "digest": "ED5F744B397C84305F9D6E274EEB1F9E970FC4FF27AF9FBDAB52F384886BDBDD",
+      "tokens": []
+    },
+    {
+      "path": "base/src/task-schema.mjs",
+      "stored": "base/src/task-schema.mjs",
+      "kind": "stable-source",
+      "digest": "FE98DF2B6E86180D094F70C42C5A48E3B94421C2B6E4F63B10A69E4C44B51B8D",
+      "tokens": []
+    },
+    {
+      "path": "base/src/task-store.mjs",
+      "stored": "base/src/task-store.mjs.in",
+      "kind": "stable-source",
+      "digest": "E7892FA8EBB769C03CF9A8A030F98FBE0CEA0780BDE88C83613A659FD213EEBB",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_GUID_2@@",
+        "@@VH_GUID_3@@",
+        "@@VH_GUID_4@@",
+        "@@VH_HEX_5@@",
+        "@@VH_HEX_6@@",
+        "@@VH_HEX_7@@",
+        "@@VH_GUID_8@@",
+        "@@VH_GUID_9@@",
+        "@@VH_GUID_10@@",
+        "@@VH_GUID_11@@",
+        "@@VH_HEX_12@@",
+        "@@VH_HEX_13@@"
+      ]
+    },
+    {
+      "path": "base/src/transport.mjs",
+      "stored": "base/src/transport.mjs",
+      "kind": "stable-source",
+      "digest": "68C36F44C5DD6AF76728E8C0B27E33702DB4088416917545128E897664319A38",
+      "tokens": []
+    },
+    {
+      "path": "base/src/windows-authority.mjs",
+      "stored": "base/src/windows-authority.mjs.in",
+      "kind": "stable-source",
+      "digest": "A7D1F20A6BF8E3E8F754E4EBA10E65021E4A58232040E8247415FE8A02FF0182",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_GUID_3@@"
+      ]
+    },
+    {
+      "path": "base/src/windows-business.mjs",
+      "stored": "base/src/windows-business.mjs",
+      "kind": "stable-source",
+      "digest": "951BE6F044C0CD3DBE791E2FD52F4CAB68A5149CC96F021B7D798FD1DF16C343",
+      "tokens": []
+    },
+    {
+      "path": "base/src/windows-demand.mjs",
+      "stored": "base/src/windows-demand.mjs.in",
+      "kind": "stable-source",
+      "digest": "788F506A70DCBEDD02102E7CE35076E3BB31F0CADD686B58676DC80CF6F0FA31",
+      "tokens": [
+        "@@VH_HOSTNAME_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_GUID_3@@",
+        "@@VH_SYSTEM_ROOT_4@@"
+      ]
+    },
+    {
+      "path": "base/src/windows-file-stream.mjs",
+      "stored": "base/src/windows-file-stream.mjs",
+      "kind": "stable-source",
+      "digest": "7294B41DFC32334FA3016D06075FF0B39DD1AB33D62AADD96BC15718F3B6D342",
+      "tokens": []
+    },
+    {
+      "path": "base/src/windows-package-acceptance.mjs",
+      "stored": "base/src/windows-package-acceptance.mjs",
+      "kind": "stable-source",
+      "digest": "7F1F6098AA8EF3554D1C41C084A557F8873CCFC7E0A49FC6399CB6EFC77D7907",
+      "tokens": []
+    },
+    {
+      "path": "base/src/windows-service.mjs",
+      "stored": "base/src/windows-service.mjs.in",
+      "kind": "stable-source",
+      "digest": "32781E65804AE13B161F03AF28F79AB97B00A092FDE650A7A8F72A4BA435884D",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_HOST_ROOT_3@@",
+        "@@VH_GUID_4@@"
+      ]
+    },
+    {
+      "path": "base/src/windows-task-link.mjs",
+      "stored": "base/src/windows-task-link.mjs",
+      "kind": "stable-source",
+      "digest": "D8B624928D44369DEA50610B7CE262FD7856F23A2FD2F7CF431EA24151EADBFE",
+      "tokens": []
+    },
+    {
+      "path": "base/test/b1-fixture.mjs",
+      "stored": "base/test/b1-fixture.mjs",
+      "kind": "stable-source",
+      "digest": "E322F44E7AC1C7E3E0C6D7C07227AC5171CD8E4E51EB69F12981DFE6CEBE72EA",
+      "tokens": []
+    },
+    {
+      "path": "base/test/b2-fixture.mjs",
+      "stored": "base/test/b2-fixture.mjs",
+      "kind": "stable-source",
+      "digest": "059154E15C511A2C0549F6FD4874E28756EB5422A1E17CCC7DC36E8E5F8C993F",
+      "tokens": []
+    },
+    {
+      "path": "base/test/fixture-pipe.mjs",
+      "stored": "base/test/fixture-pipe.mjs",
+      "kind": "stable-source",
+      "digest": "7AF46DA9563C2DE8FF96E92FC4D41B8750CD4BD810495C2BE991E06FF738EBD6",
+      "tokens": []
+    },
+    {
+      "path": "base/test/fixture-service.mjs",
+      "stored": "base/test/fixture-service.mjs",
+      "kind": "stable-source",
+      "digest": "06AA44A56983F9928F0D2DEE9D21D3BB486D46AEB887457DAE59031D088D8FB5",
+      "tokens": []
+    },
+    {
+      "path": "base/test/identity-contract.test.mjs",
+      "stored": "base/test/identity-contract.test.mjs",
+      "kind": "stable-source",
+      "digest": "B185A6DC99E04D4CB51761D18A44B5DE88A4E888DC1BDDF2A0EB17DC1F898C6F",
+      "tokens": []
+    },
+    {
+      "path": "base/test/mcp-stdio.test.mjs",
+      "stored": "base/test/mcp-stdio.test.mjs",
+      "kind": "stable-source",
+      "digest": "C72A5632100EDEAB7A010F91138760EFCD2EFCA1878B0946D062B8D301E47A0D",
+      "tokens": []
+    },
+    {
+      "path": "base/test/native-host.mjs",
+      "stored": "base/test/native-host.mjs",
+      "kind": "stable-source",
+      "digest": "CC1FD5A1A79FA73BF57C5F0A3CCA705490C77D70E1DE69FC09791C1426A930C1",
+      "tokens": []
+    },
+    {
+      "path": "base/test/service-storage.test.mjs",
+      "stored": "base/test/service-storage.test.mjs",
+      "kind": "stable-source",
+      "digest": "7BEDC16A620712897EEB6BFCD85467DE590BDD0E14817845BDBEE42B8F6E347F",
+      "tokens": []
+    },
+    {
+      "path": "base/test/service.test.mjs",
+      "stored": "base/test/service.test.mjs",
+      "kind": "stable-source",
+      "digest": "F15D9D5A8322477C692127196D2174EB1CC218C04BD2010E6831EC9FB762655A",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-ab3-state.test.mjs",
+      "stored": "base/test/windows-ab3-state.test.mjs.in",
+      "kind": "stable-source",
+      "digest": "D53D8D9A53A46A46644B50AA3E1E318FC986553DC6B9F04B95B27C25D780964E",
+      "tokens": [
+        "@@VH_GUID_1@@"
+      ]
+    },
+    {
+      "path": "base/test/windows-attribute-batches.test.mjs",
+      "stored": "base/test/windows-attribute-batches.test.mjs",
+      "kind": "stable-source",
+      "digest": "C233629C23F1AC64F3B0B1868658D3FA5C19348BD950D9E70FE7AF431D6FE0F4",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-authority.test.mjs",
+      "stored": "base/test/windows-authority.test.mjs.in",
+      "kind": "stable-source",
+      "digest": "FFA427673DF597CC2B832DD3D478ADEDE78A8C3888B5047F7575930BA4BDD144",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_DRIVE_2@@",
+        "@@VH_HOSTNAME_3@@",
+        "@@VH_PARTITION_4@@",
+        "@@VH_GUID_5@@"
+      ]
+    },
+    {
+      "path": "base/test/windows-boot-observation.ps1",
+      "stored": "base/test/windows-boot-observation.ps1.in",
+      "kind": "stable-source",
+      "digest": "F2C373771884154396790B2B7EC6C2591820255BC55F8802C9BB3532AC3FC2A2",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@"
+      ]
+    },
+    {
+      "path": "base/test/windows-cleanup-clock.test.mjs",
+      "stored": "base/test/windows-cleanup-clock.test.mjs",
+      "kind": "stable-source",
+      "digest": "754EA3C02151307A7F01842569F012593A8A2172A379EE0FA4F9A5F34E9097F2",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-demand.test.mjs",
+      "stored": "base/test/windows-demand.test.mjs",
+      "kind": "stable-source",
+      "digest": "AD237FEC9EDAB54A74C535C81BB00B1D0B6A29354A0622A5F03176982E4199B7",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-diagnostic-only.ps1",
+      "stored": "base/test/windows-diagnostic-only.ps1.in",
+      "kind": "stable-source",
+      "digest": "09F4EF11181901705C88E950CF27A4E17EDFAED77B2DD065C903332C9E5F665F",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-file-stream.test.mjs",
+      "stored": "base/test/windows-file-stream.test.mjs",
+      "kind": "stable-source",
+      "digest": "297B919E06257F10F72B3B849C0D09B2386F556986D602AD70CD9310C79A07A0",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-guest-boot-encoding.ps1",
+      "stored": "base/test/windows-guest-boot-encoding.ps1.in",
+      "kind": "stable-source",
+      "digest": "7EE1F00A327C64EFEA0EDCD85DF52C64B693D70CC37BA5D4B868A744B7D701EC",
+      "tokens": [
+        "@@VH_TIME_1@@",
+        "@@VH_TIME_2@@"
+      ]
+    },
+    {
+      "path": "base/test/windows-guest-boot/Program.cs",
+      "stored": "base/test/windows-guest-boot/Program.cs.in",
+      "kind": "stable-source",
+      "digest": "9B5F06C50789A4F565EE3BF26D2D07A2D8FBA17DA13EBF6A6BB003C7C7FAE1A1",
+      "tokens": [
+        "@@VH_SID_1@@"
+      ]
+    },
+    {
+      "path": "base/test/windows-guest-boot/WindowsGuestBoot.Tests.csproj",
+      "stored": "base/test/windows-guest-boot/WindowsGuestBoot.Tests.csproj",
+      "kind": "stable-source",
+      "digest": "7F2B3199702211DFA7CE490FE97DB1B70B845776431D6216FF86CA10FDF3CF94",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-guest-boot/WindowsPackageTests.cs",
+      "stored": "base/test/windows-guest-boot/WindowsPackageTests.cs.in",
+      "kind": "stable-source",
+      "digest": "6FB8F4C888779E7B4267DB0521369053CE563CF6A18B7C281D4B083DA2020EE0",
+      "tokens": [
+        "@@VH_SID_1@@"
+      ]
+    },
+    {
+      "path": "base/test/windows-guest-work-volume.ps1",
+      "stored": "base/test/windows-guest-work-volume.ps1.in",
+      "kind": "stable-source",
+      "digest": "BEA9533DE556095B43E41D29856A8790AAE77E8BB0417BA3BC1AAFD303EBF4E9",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_GUID_2@@",
+        "@@VH_GUID_3@@",
+        "@@VH_TIME_4@@",
+        "@@VH_WORK_DRIVE_9001@@",
+        "@@VH_GUID_5@@",
+        "@@VH_WORK_DRIVE_9002@@",
+        "@@VH_GUID_6@@",
+        "@@VH_TIME_7@@",
+        "@@VH_GUID_8@@",
+        "@@VH_GUID_9@@",
+        "@@VH_GUID_10@@",
+        "@@VH_GUID_11@@",
+        "@@VH_GUID_12@@",
+        "@@VH_PROGRAM_ROOT_13@@",
+        "@@VH_WORKDIR_14@@",
+        "@@VH_HOSTNAME_15@@",
+        "@@VH_GUID_16@@"
+      ]
+    },
+    {
+      "path": "base/test/windows-mcp-cleanup.test.mjs",
+      "stored": "base/test/windows-mcp-cleanup.test.mjs.in",
+      "kind": "stable-source",
+      "digest": "E22CF385C0EF0B95489E61FE9C17A689D288DD796A64E398281AA1A0B67DE940",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_GUID_2@@"
+      ]
+    },
+    {
+      "path": "base/test/windows-offline-project/check.mjs",
+      "stored": "base/test/windows-offline-project/check.mjs",
+      "kind": "stable-source",
+      "digest": "B5137A32604B6FCB1FAAD4EEFCFC898C9D19500A32892FEB8990FA86DE55703F",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-offline-project/check.py",
+      "stored": "base/test/windows-offline-project/check.py",
+      "kind": "stable-source",
+      "digest": "AC60EC476E89C17021AC2B892A5F47C82BEFD32A4194A9E401F5A922336F82F7",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-offline-project/data/sample.bin",
+      "stored": "base/test/windows-offline-project/data/sample.bin",
+      "kind": "stable-source",
+      "digest": "33E49C305C669C5BF009E71EB1B5F4CC55E816F68D082583578F25EF6A7F4979",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-offline-project/main.cmd",
+      "stored": "base/test/windows-offline-project/main.cmd.in",
+      "kind": "stable-source",
+      "digest": "5ABB7713DC6E653426F6B003A2CD5D4A2C50306184612277FAE62DCAE032090D",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-offline-project/main.ps1",
+      "stored": "base/test/windows-offline-project/main.ps1.in",
+      "kind": "stable-source",
+      "digest": "466602078898462327D3A885C24B0DC38071795E38567D95B9CF41460AFDFB81",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-offline-project/managed/Program.cs",
+      "stored": "base/test/windows-offline-project/managed/Program.cs",
+      "kind": "stable-source",
+      "digest": "CAD977E3340B7ABD267C069A091F73E2C21F96FF3D390F0A4ADB551F4D389E1C",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-offline-project/managed/Sample.csproj",
+      "stored": "base/test/windows-offline-project/managed/Sample.csproj",
+      "kind": "stable-source",
+      "digest": "542D0E124BBED73829E5483FB8DD73C5229DDD9A7B1856F1194D22E4BE76AD2A",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-offline-project/native/identity-probe.c",
+      "stored": "base/test/windows-offline-project/native/identity-probe.c.in",
+      "kind": "stable-source",
+      "digest": "D6CDD4AC78BB092187FB10E21AFB7226B705D9C217EEF1A5DFD3BC21426B4F27",
+      "tokens": [
+        "@@VH_WORKDIR_1@@",
+        "@@VH_WORKDIR_2@@",
+        "@@VH_WORKDIR_3@@",
+        "@@VH_WORKDIR_4@@",
+        "@@VH_WORKDIR_5@@",
+        "@@VH_WORKDIR_6@@",
+        "@@VH_WORKDIR_7@@",
+        "@@VH_HOST_ROOT_8@@",
+        "@@VH_HOST_ROOT_9@@",
+        "@@VH_WORK_DRIVE_9001@@",
+        "@@VH_SYSTEM_ROOT_10@@",
+        "@@VH_HOST_ROOT_11@@"
+      ]
+    },
+    {
+      "path": "base/test/windows-offline-project/native/sum.cpp",
+      "stored": "base/test/windows-offline-project/native/sum.cpp",
+      "kind": "stable-source",
+      "digest": "1C44C0FCA18B656EF536361BE711ACE671051FB388A193209A6F652C993FCF82",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-offline-project/native/sum.h",
+      "stored": "base/test/windows-offline-project/native/sum.h",
+      "kind": "stable-source",
+      "digest": "29D85A0B95183FC1C416CC0597652738FB0220BCA3796A54F7ADC6DC082D241E",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-offline-project/nuget.config",
+      "stored": "base/test/windows-offline-project/nuget.config",
+      "kind": "stable-source",
+      "digest": "48D22838C3BC194978BE3E5B433A6F146FE81D426155D553FFC5863192B7106F",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-offline-project/workflow.cmd",
+      "stored": "base/test/windows-offline-project/workflow.cmd.in",
+      "kind": "stable-source",
+      "digest": "157E84114CEFB6CA4FF0286E0C52E13256C84623D3A1B1403349FC01B6F66E7A",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-offline-project/workflow.json",
+      "stored": "base/test/windows-offline-project/workflow.json",
+      "kind": "stable-source",
+      "digest": "3B287FABB4EAE5EA86EB8CB2A71E9C620CF1521011EEE0C781324036AFDD7E23",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-offline-project/workflow.mjs",
+      "stored": "base/test/windows-offline-project/workflow.mjs",
+      "kind": "stable-source",
+      "digest": "2F3A5B777FB3D1C2ACB34C579E392CA2C68EFF180437DF7DC636F0BA98B84878",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-package-maintenance.ps1",
+      "stored": "base/test/windows-package-maintenance.ps1.in",
+      "kind": "stable-source",
+      "digest": "3D96D6C5CF2A93E2758DFB9D08D999CBFA8E5AE7F6DE19A4D76A17D5DF78C71E",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-power.ps1",
+      "stored": "base/test/windows-power.ps1.in",
+      "kind": "stable-source",
+      "digest": "5DF57F468384D8048803292436F8E6D41175F98FB7C1A7C009DAD43DDD4BFD55",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_GUID_2@@"
+      ]
+    },
+    {
+      "path": "base/test/windows-preserving-maintenance.ps1",
+      "stored": "base/test/windows-preserving-maintenance.ps1.in",
+      "kind": "stable-source",
+      "digest": "6EF73EDE599BDEC0E0A71099D727EA8362BCA0C10837A435ED060B98A9C1064C",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-project-client.test.mjs",
+      "stored": "base/test/windows-project-client.test.mjs",
+      "kind": "stable-source",
+      "digest": "207A83CCA58FBB58B9ADA68B8B371FCC320EE11E3897DCE18F9CDDAF19A6F37D",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-publish.ps1",
+      "stored": "base/test/windows-publish.ps1.in",
+      "kind": "stable-source",
+      "digest": "C98F0234901347B37F78E8E0E18864F9963BCC7CA63F2679F4266F992F3BBBC3",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-reset-evidence.ps1",
+      "stored": "base/test/windows-reset-evidence.ps1.in",
+      "kind": "stable-source",
+      "digest": "77284B4848A8569DD62B5FA2CC7207235353928D8BEE55AF5360A57AF5983447",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-resource-project/limits.py",
+      "stored": "base/test/windows-resource-project/limits.py",
+      "kind": "stable-source",
+      "digest": "74FE82C0BEA876C14E9950D84C4AD302C43821139372E1FFBC7B3AE3634FCCC1",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-runtime-acl.ps1",
+      "stored": "base/test/windows-runtime-acl.ps1.in",
+      "kind": "stable-source",
+      "digest": "94F576DFB509530C7E9B8C9229FE1E17461C91C169851EA1F2E628AC132B466B",
+      "tokens": [
+        "@@VH_SID_1@@",
+        "@@VH_CAPABILITY_9001@@"
+      ]
+    },
+    {
+      "path": "base/test/windows-runtime-state.ps1",
+      "stored": "base/test/windows-runtime-state.ps1.in",
+      "kind": "stable-source",
+      "digest": "04337002459E785AEF5B6532DECCE9310A1AE528732E909D80351D2D02102705",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-runtime-volume.ps1",
+      "stored": "base/test/windows-runtime-volume.ps1.in",
+      "kind": "stable-source",
+      "digest": "AE57790BC4E326BB42097BD2B14E420C3A2BC03B1F2815604760BF4BAA8B0DFE",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-stability-scm.ps1",
+      "stored": "base/test/windows-stability-scm.ps1.in",
+      "kind": "stable-source",
+      "digest": "98D8542A8841CDD7FB3103A43933D1C1085962575403464951EAB897AA1E67B5",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-stability.test.mjs",
+      "stored": "base/test/windows-stability.test.mjs.in",
+      "kind": "stable-source",
+      "digest": "3E7BCD1EDA921E45620DE83C5BFA2C37656E215FC0079C75D147E5382A97214A",
+      "tokens": [
+        "@@VH_GUID_1@@"
+      ]
+    },
+    {
+      "path": "base/test/windows-transfer-diagnostics.test.mjs",
+      "stored": "base/test/windows-transfer-diagnostics.test.mjs",
+      "kind": "stable-source",
+      "digest": "3197243A385DBA965F1ED2442E6B7539CE339250E9126956CBD968A08BD3FAF6",
+      "tokens": []
+    },
+    {
+      "path": "base/tools.json",
+      "stored": "base/tools.json.in",
+      "kind": "stable-source",
+      "digest": "58762D52AF5952FB523034B23BE2BEDF55722E77C87FBC2C44F99EDCDDFDED39",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_GUID_2@@",
+        "@@VH_GUID_3@@"
+      ]
+    },
+    {
+      "path": "image/cli.mjs",
+      "stored": "image/cli.mjs",
+      "kind": "selected-source",
+      "digest": "3AABD51BB65909BFA412FCDBACE69FCBDFD6A7615F1E174C8B09154831D0778D",
+      "tokens": []
+    },
+    {
+      "path": "image/mcp.mjs",
+      "stored": "image/mcp.mjs",
+      "kind": "selected-source",
+      "digest": "D3885E35EDED3BA13D40C97A0815E227A81F875788B1DF60C8A63C264146C995",
+      "tokens": []
+    },
+    {
+      "path": "image/deploy/initialize.mjs",
+      "stored": "image/deploy/initialize.mjs.in",
+      "kind": "selected-source",
+      "digest": "DDCE569EB40B6B4E39F129ED3554386DCB6235EED270735A31E7515ACA294E57",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@"
+      ]
+    },
+    {
+      "path": "image/src/local-protocol.mjs",
+      "stored": "image/src/local-protocol.mjs",
+      "kind": "selected-source",
+      "digest": "F7103443A4669844E9F33F49ECFF04A5AD6F5EA422F18681B4503455355D6BAA",
+      "tokens": []
+    },
+    {
+      "path": "image/src/service-core.mjs",
+      "stored": "image/src/service-core.mjs",
+      "kind": "selected-source",
+      "digest": "8F817F8EA1D2260199D0273581F11A0C7B440A085229716894FC0F066DD145F8",
+      "tokens": []
+    },
+    {
+      "path": "image/src/service-storage.mjs",
+      "stored": "image/src/service-storage.mjs",
+      "kind": "selected-source",
+      "digest": "A4BB6FCA638986A823F693384AC1E98F592D854E19F20BB8DF1D02A7ED70C6EA",
+      "tokens": []
+    },
+    {
+      "path": "image/src/task-model.mjs",
+      "stored": "image/src/task-model.mjs",
+      "kind": "selected-source",
+      "digest": "ED5F744B397C84305F9D6E274EEB1F9E970FC4FF27AF9FBDAB52F384886BDBDD",
+      "tokens": []
+    },
+    {
+      "path": "image/src/task-schema.mjs",
+      "stored": "image/src/task-schema.mjs",
+      "kind": "selected-source",
+      "digest": "FE98DF2B6E86180D094F70C42C5A48E3B94421C2B6E4F63B10A69E4C44B51B8D",
+      "tokens": []
+    },
+    {
+      "path": "image/src/task-store.mjs",
+      "stored": "image/src/task-store.mjs.in",
+      "kind": "selected-source",
+      "digest": "E7892FA8EBB769C03CF9A8A030F98FBE0CEA0780BDE88C83613A659FD213EEBB",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_GUID_2@@",
+        "@@VH_GUID_3@@",
+        "@@VH_GUID_4@@",
+        "@@VH_HEX_5@@",
+        "@@VH_HEX_6@@",
+        "@@VH_HEX_7@@",
+        "@@VH_GUID_8@@",
+        "@@VH_GUID_9@@",
+        "@@VH_GUID_10@@",
+        "@@VH_GUID_11@@",
+        "@@VH_HEX_12@@",
+        "@@VH_HEX_13@@"
+      ]
+    },
+    {
+      "path": "image/src/scheduler.mjs",
+      "stored": "image/src/scheduler.mjs",
+      "kind": "selected-source",
+      "digest": "4D6BAF75E2FA9F7771009ABBA9A2EB5C6AA2231E2689BDC6303B3F098B21E18D",
+      "tokens": []
+    },
+    {
+      "path": "image/src/recovery-manager.mjs",
+      "stored": "image/src/recovery-manager.mjs",
+      "kind": "selected-source",
+      "digest": "D4761869E70ABBC21C0605508B32CBEB7C39C423C140D85B79EC200A332FB4EB",
+      "tokens": []
+    },
+    {
+      "path": "image/src/request.mjs",
+      "stored": "image/src/request.mjs",
+      "kind": "selected-source",
+      "digest": "3752F8F1CECEF8FF89347689611EF1FDDCE85EFBB940EED193A8AF64DF56AFC2",
+      "tokens": []
+    },
+    {
+      "path": "image/src/project-model.mjs",
+      "stored": "image/src/project-model.mjs",
+      "kind": "selected-source",
+      "digest": "BDFD69A4BA72FAAB87B100264E53D7134755E8C0AE50D7F8FBE40F8F3668EBC4",
+      "tokens": []
+    },
+    {
+      "path": "image/src/project-store.mjs",
+      "stored": "image/src/project-store.mjs",
+      "kind": "selected-source",
+      "digest": "2CBBFB2489090299BEEB0AA1AF5F863241D924C2B895D4C16F268B0C7CEBB1CF",
+      "tokens": []
+    },
+    {
+      "path": "image/src/windows-service.mjs",
+      "stored": "image/src/windows-service.mjs.in",
+      "kind": "selected-source",
+      "digest": "32781E65804AE13B161F03AF28F79AB97B00A092FDE650A7A8F72A4BA435884D",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_HOST_ROOT_3@@",
+        "@@VH_GUID_4@@"
+      ]
+    },
+    {
+      "path": "image/src/windows-task-link.mjs",
+      "stored": "image/src/windows-task-link.mjs",
+      "kind": "selected-source",
+      "digest": "D8B624928D44369DEA50610B7CE262FD7856F23A2FD2F7CF431EA24151EADBFE",
+      "tokens": []
+    },
+    {
+      "path": "image/src/node-entry.mjs",
+      "stored": "image/src/node-entry.mjs.in",
+      "kind": "selected-source",
+      "digest": "B1D1C212873F7FC7C92EA9F97234B5C323EBEA1B29D0CA0D0D0AB7E8C1760D8A",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_HOST_ROOT_3@@",
+        "@@VH_HOST_ROOT_4@@"
+      ]
+    },
+    {
+      "path": "image/src/service-config.mjs",
+      "stored": "image/src/service-config.mjs.in",
+      "kind": "selected-source",
+      "digest": "3EA6BE7D536E06476FE3BC9E6BD5F28E8145BA73A8874EA9D162F34B5EFC96B3",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@"
+      ]
+    },
+    {
+      "path": "image/src/project-client.mjs",
+      "stored": "image/src/project-client.mjs.in",
+      "kind": "selected-source",
+      "digest": "95F245DF69B75BB98879245895A3F2E6F4E7180FA0C0A4F689245D76E31C95EB",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@"
+      ]
+    },
+    {
+      "path": "image/src/e-profile.mjs",
+      "stored": "image/src/e-profile.mjs.in",
+      "kind": "selected-source",
+      "digest": "48C746E12E553FFECA41EE3F0375839462F0173B6F0ECFBA9F0609DF0B55F6AD",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_GUID_2@@",
+        "@@VH_GUID_3@@",
+        "@@VH_GUID_4@@"
+      ]
+    },
+    {
+      "path": "image/deploy/windows-security-state.ps1",
+      "stored": "image/deploy/windows-security-state.ps1.in",
+      "kind": "selected-source",
+      "digest": "D526879000CC1FEB89561AF4CAE91F5F1E38D83A937870CFA60EFAA8E8FE9C1E",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_HOST_ROOT_3@@",
+        "@@VH_HEX_4@@",
+        "@@VH_LOCATION_5@@",
+        "@@VH_HOSTNAME_6@@",
+        "@@VH_HEX_7@@",
+        "@@VH_HEX_8@@",
+        "@@VH_HEX_9@@",
+        "@@VH_HOSTNAME_10@@"
+      ]
+    },
+    {
+      "path": "image/deploy/windows-business-session.ps1",
+      "stored": "image/deploy/windows-business-session.ps1.in",
+      "kind": "selected-source",
+      "digest": "BECC5C13C3F16C3F8B0A92B5CCD5FE10AF1F5C2C56368431274C50CBD1C3EC56",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_HOST_ROOT_3@@",
+        "@@VH_HOST_ROOT_4@@",
+        "@@VH_HOST_ROOT_5@@",
+        "@@VH_HEX_6@@",
+        "@@VH_HOSTNAME_7@@",
+        "@@VH_SERVICE_ACCOUNT_8@@",
+        "@@VH_DRIVE_9@@",
+        "@@VH_DRIVE_10@@",
+        "@@VH_DRIVE_11@@",
+        "@@VH_DRIVE_12@@",
+        "@@VH_WORKDIR_13@@",
+        "@@VH_WORKDIR_14@@",
+        "@@VH_WORKDIR_15@@",
+        "@@VH_WORKDIR_16@@",
+        "@@VH_WORKDIR_17@@",
+        "@@VH_WORKDIR_18@@",
+        "@@VH_WORKDIR_19@@",
+        "@@VH_WORKDIR_20@@",
+        "@@VH_HOST_ROOT_21@@"
+      ]
+    },
+    {
+      "path": "image/deploy/windows-g3.ps1",
+      "stored": "image/deploy/windows-g3.ps1.in",
+      "kind": "selected-source",
+      "digest": "2D2A804DC09A859B177E7D33C18AD4DB918B1578E66CA91670300AF65CAE07C8",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_HOST_ROOT_3@@",
+        "@@VH_LOCATION_4@@",
+        "@@VH_HOSTNAME_5@@",
+        "@@VH_HEX_6@@",
+        "@@VH_HOSTNAME_7@@",
+        "@@VH_CAPABILITY_9001@@"
+      ]
+    },
+    {
+      "path": "image/deploy/windows-preserve-incident.ps1",
+      "stored": "image/deploy/windows-preserve-incident.ps1.in",
+      "kind": "selected-source",
+      "digest": "9D740895C11B94B546DE80A16B81190B498E58CFA7AC102BA70D1231870FF56D",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_LOCATION_3@@",
+        "@@VH_HOSTNAME_4@@",
+        "@@VH_HEX_5@@",
+        "@@VH_HOSTNAME_6@@"
+      ]
+    },
+    {
+      "path": "image/deploy/windows-archive-incident.ps1",
+      "stored": "image/deploy/windows-archive-incident.ps1.in",
+      "kind": "selected-source",
+      "digest": "01E071ED8F6616EBDB898859190BC9752C9B4D5F5F6E4475E4E433CE3B710EE8",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_GUID_3@@"
+      ]
+    },
+    {
+      "path": "image/deploy/windows-g1.ps1",
+      "stored": "image/deploy/windows-g1.ps1.in",
+      "kind": "selected-source",
+      "digest": "5A43857F90F250660353CFCC61615E9CAC499339CAAD3A1A3CF792D78644839C",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_LOCATION_2@@",
+        "@@VH_HOSTNAME_3@@",
+        "@@VH_HEX_4@@",
+        "@@VH_HEX_5@@",
+        "@@VH_HEX_6@@",
+        "@@VH_HOST_ROOT_7@@",
+        "@@VH_HOSTNAME_8@@",
+        "@@VH_HOSTNAME_9@@",
+        "@@VH_CAPABILITY_9001@@",
+        "@@VH_HEX_10@@",
+        "@@VH_DRIVE_11@@",
+        "@@VH_GUID_12@@",
+        "@@VH_HOST_DRIVE_9002@@",
+        "@@VH_HOST_ROOT_13@@",
+        "@@VH_HOST_ROOT_14@@",
+        "@@VH_HOST_ROOT_15@@",
+        "@@VH_HOST_ROOT_16@@",
+        "@@VH_SERVICE_ACCOUNT_17@@",
+        "@@VH_HOSTNAME_18@@",
+        "@@VH_SERVICE_ACCOUNT_19@@",
+        "@@VH_HOSTNAME_20@@",
+        "@@VH_SERVICE_ACCOUNT_21@@",
+        "@@VH_HOSTNAME_22@@",
+        "@@VH_SERVICE_ACCOUNT_23@@"
+      ]
+    },
+    {
+      "path": "image/deploy/windows-job-state.mjs",
+      "stored": "image/deploy/windows-job-state.mjs.in",
+      "kind": "selected-source",
+      "digest": "A7FC4C3B456789A0D199A01E7F8FF0622687BAA3741171DC8DCCAE90A44EE7F2",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_HEX_3@@"
+      ]
+    },
+    {
+      "path": "image/deploy/windows-open-session.ps1",
+      "stored": "image/deploy/windows-open-session.ps1.in",
+      "kind": "selected-source",
+      "digest": "F970157B2034902C08063CCA1A1B57CD9BA559E971AEF6228DD868D717A1A0A2",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_GUID_3@@",
+        "@@VH_HEX_4@@",
+        "@@VH_HOSTNAME_5@@",
+        "@@VH_HOSTNAME_6@@",
+        "@@VH_SERVICE_ACCOUNT_7@@",
+        "@@VH_HOSTNAME_8@@",
+        "@@VH_SERVICE_ACCOUNT_9@@"
+      ]
+    },
+    {
+      "path": "image/deploy/windows-run-automatic.ps1",
+      "stored": "image/deploy/windows-run-automatic.ps1.in",
+      "kind": "selected-source",
+      "digest": "9D445954C66BE2D457C34BF7A04C26A662A750888F4560129B1D38E11BA02ABA",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_GUID_3@@",
+        "@@VH_LOCATION_4@@",
+        "@@VH_HOSTNAME_5@@",
+        "@@VH_HOSTNAME_6@@",
+        "@@VH_LOCATION_7@@",
+        "@@VH_HOSTNAME_8@@",
+        "@@VH_DRIVE_9@@",
+        "@@VH_HOSTNAME_10@@",
+        "@@VH_HOSTNAME_11@@",
+        "@@VH_DRIVE_12@@",
+        "@@VH_HOSTNAME_13@@"
+      ]
+    },
+    {
+      "path": "image/deploy/windows-stage-cold-boot.ps1",
+      "stored": "image/deploy/windows-stage-cold-boot.ps1.in",
+      "kind": "selected-source",
+      "digest": "50781A348AD6DF83AB6A0D6AE662EED9489C2473BFCB0E5638BA321719FC9DCA",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_GUID_3@@",
+        "@@VH_LOCATION_4@@",
+        "@@VH_HOSTNAME_5@@",
+        "@@VH_HOSTNAME_6@@",
+        "@@VH_HOST_ROOT_7@@",
+        "@@VH_HOST_ROOT_8@@",
+        "@@VH_HOST_ROOT_9@@",
+        "@@VH_HOST_ROOT_10@@"
+      ]
+    },
+    {
+      "path": "image/src/access.mjs",
+      "stored": "image/src/access.mjs.in",
+      "kind": "selected-source",
+      "digest": "380A7814F342C6560FF103E76D66082C824599BDC23CF1E1AB27783F2A211809",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@"
+      ]
+    },
+    {
+      "path": "image/src/windows-authority.mjs",
+      "stored": "image/src/windows-authority.mjs.in",
+      "kind": "selected-source",
+      "digest": "A7D1F20A6BF8E3E8F754E4EBA10E65021E4A58232040E8247415FE8A02FF0182",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_GUID_3@@"
+      ]
+    },
+    {
+      "path": "image/src/windows-business.mjs",
+      "stored": "image/src/windows-business.mjs",
+      "kind": "selected-source",
+      "digest": "951BE6F044C0CD3DBE791E2FD52F4CAB68A5149CC96F021B7D798FD1DF16C343",
+      "tokens": []
+    },
+    {
+      "path": "image/src/windows-demand.mjs",
+      "stored": "image/src/windows-demand.mjs.in",
+      "kind": "selected-source",
+      "digest": "788F506A70DCBEDD02102E7CE35076E3BB31F0CADD686B58676DC80CF6F0FA31",
+      "tokens": [
+        "@@VH_HOSTNAME_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_GUID_3@@",
+        "@@VH_SYSTEM_ROOT_4@@"
+      ]
+    },
+    {
+      "path": "image/src/dev-policy.mjs",
+      "stored": "image/src/dev-policy.mjs.in",
+      "kind": "selected-source",
+      "digest": "C39B0FA8BC8A9DA0C9E06846BB5565F40CB7D46FF107FB00F13BF80660DAE799",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_GUID_2@@",
+        "@@VH_HEX_3@@"
+      ]
+    },
+    {
+      "path": "image/deploy/windows-runtime-state.ps1",
+      "stored": "image/deploy/windows-runtime-state.ps1.in",
+      "kind": "selected-source",
+      "digest": "B3FE44E5EECC42BCD6FE6DE2E8914DBF9807407FB6D3751C8859B1311D0DF80C",
+      "tokens": [
+        "@@VH_HOST_DRIVE_9001@@",
+        "@@VH_GUID_1@@",
+        "@@VH_HOSTNAME_2@@",
+        "@@VH_GUID_3@@",
+        "@@VH_GUID_4@@",
+        "@@VH_CAPABILITY_9002@@",
+        "@@VH_GUID_5@@"
+      ]
+    },
+    {
+      "path": "image/deploy/windows-runtime-reset.ps1",
+      "stored": "image/deploy/windows-runtime-reset.ps1.in",
+      "kind": "selected-source",
+      "digest": "1B9F0165916029A56A08D4FDF065358EFD4451653849799FD0ECD62E5C0B8339",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_LOCATION_3@@",
+        "@@VH_HOSTNAME_4@@",
+        "@@VH_GUID_5@@",
+        "@@VH_HEX_6@@",
+        "@@VH_HOSTNAME_7@@",
+        "@@VH_HEX_8@@",
+        "@@VH_HEX_9@@",
+        "@@VH_HEX_10@@",
+        "@@VH_HEX_11@@",
+        "@@VH_PARTITION_12@@",
+        "@@VH_GUID_13@@",
+        "@@VH_HOSTNAME_14@@",
+        "@@VH_HOSTNAME_15@@"
+      ]
+    },
+    {
+      "path": "image/deploy/windows-harness.ps1",
+      "stored": "image/deploy/windows-harness.ps1.in",
+      "kind": "selected-source",
+      "digest": "E3BF22C4086FCF3071FF44F15126C2648AEF22B7FC7295E603126E6967F18799",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_GUID_2@@"
+      ]
+    },
+    {
+      "path": "image/deploy/windows-migrate-runtime-storage.ps1",
+      "stored": "image/deploy/windows-migrate-runtime-storage.ps1.in",
+      "kind": "selected-source",
+      "digest": "D4E2CBF26EA41CFD0662D95A1248358A1D5D8DDF0E7B3EACF7E7F9B289DC7E8C",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_HEX_3@@",
+        "@@VH_HEX_4@@",
+        "@@VH_HEX_5@@",
+        "@@VH_GUID_6@@",
+        "@@VH_LOCATION_7@@",
+        "@@VH_HOSTNAME_8@@",
+        "@@VH_HOSTNAME_9@@",
+        "@@VH_HOSTNAME_10@@",
+        "@@VH_HOST_ROOT_11@@",
+        "@@VH_HOST_ROOT_12@@"
+      ]
+    },
+    {
+      "path": "image/deploy/windows-runtime-volume.ps1",
+      "stored": "image/deploy/windows-runtime-volume.ps1.in",
+      "kind": "selected-source",
+      "digest": "A4C2FC41A3E4B7F942B299CDF22EDEAC07DFCFA76596C7808DBD06B1C3001412",
+      "tokens": [
+        "@@VH_LOCATION_1@@",
+        "@@VH_HOSTNAME_2@@",
+        "@@VH_LOCATION_3@@",
+        "@@VH_HOSTNAME_4@@",
+        "@@VH_HOST_DRIVE_9001@@",
+        "@@VH_LOCATION_5@@",
+        "@@VH_HOSTNAME_6@@",
+        "@@VH_DRIVE_7@@",
+        "@@VH_HOST_DRIVE_9002@@",
+        "@@VH_DRIVE_8@@",
+        "@@VH_DRIVE_9@@"
+      ]
+    },
+    {
+      "path": "image/deploy/windows-package-maintenance.ps1",
+      "stored": "image/deploy/windows-package-maintenance.ps1.in",
+      "kind": "selected-source",
+      "digest": "D2EB1A6E4D2CCBB98E225B462D10ACFE0E98B318F45C71D9F40CD13A2A56DFA2",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_GUID_3@@",
+        "@@VH_GUID_4@@",
+        "@@VH_HOST_ROOT_5@@",
+        "@@VH_LOCATION_6@@",
+        "@@VH_HOSTNAME_7@@",
+        "@@VH_HOSTNAME_8@@",
+        "@@VH_HOSTNAME_9@@",
+        "@@VH_HOSTNAME_10@@"
+      ]
+    },
+    {
+      "path": "image/src/windows-file-stream.mjs",
+      "stored": "image/src/windows-file-stream.mjs",
+      "kind": "selected-source",
+      "digest": "7294B41DFC32334FA3016D06075FF0B39DD1AB33D62AADD96BC15718F3B6D342",
+      "tokens": []
+    },
+    {
+      "path": "image/src/windows-package-acceptance.mjs",
+      "stored": "image/src/windows-package-acceptance.mjs",
+      "kind": "selected-source",
+      "digest": "7F1F6098AA8EF3554D1C41C084A557F8873CCFC7E0A49FC6399CB6EFC77D7907",
+      "tokens": []
+    },
+    {
+      "path": "image/deploy/windows-preserving-maintenance.ps1",
+      "stored": "image/deploy/windows-preserving-maintenance.ps1.in",
+      "kind": "selected-source",
+      "digest": "176B7B3B674D04D308677188A26D1E0BE665DB1FBAEB8556D9347E683A725AF6",
+      "tokens": [
+        "@@VH_LOCATION_1@@",
+        "@@VH_HOSTNAME_2@@",
+        "@@VH_DRIVE_3@@"
+      ]
+    },
+    {
+      "path": "compat/src/c1-controller.mjs",
+      "stored": "compat/src/c1-controller.mjs.in",
+      "kind": "selected-source",
+      "digest": "D413548E614BB66B94F7184B719E1F18B30EBDC69E606BBCE09FD0F355BF35DC",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_GUID_3@@",
+        "@@VH_GUID_4@@"
+      ]
+    },
+    {
+      "path": "compat/src/controller.mjs",
+      "stored": "compat/src/controller.mjs",
+      "kind": "selected-source",
+      "digest": "3949745FF1A278A81B28673B1C4B3B04E8215273F500D79B72A51BCAAD6D7911",
+      "tokens": []
+    },
+    {
+      "path": "compat/src/d-transport.mjs",
+      "stored": "compat/src/d-transport.mjs.in",
+      "kind": "selected-source",
+      "digest": "2091CED26E9083BFC618DD40606B0BE24891C2C96D6A829068A1C20B66781707",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_HEX_2@@"
+      ]
+    },
+    {
+      "path": "compat/src/dev-demand.mjs",
+      "stored": "compat/src/dev-demand.mjs.in",
+      "kind": "selected-source",
+      "digest": "AF721C7A44753EA19C12F30AF879DBC3AA843E38900F5F41FD42D54E377818CF",
+      "tokens": [
+        "@@VH_SYSTEM_ROOT_1@@",
+        "@@VH_SYSTEM_ROOT_2@@",
+        "@@VH_HOSTNAME_3@@"
+      ]
+    },
+    {
+      "path": "compat/src/dev-entry.mjs",
+      "stored": "compat/src/dev-entry.mjs.in",
+      "kind": "selected-source",
+      "digest": "8E039BBBB4055C17A40E2BE073D29204DC486BF1C560F1B5AB801D416A366675",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@"
+      ]
+    },
+    {
+      "path": "compat/src/dev-service.mjs",
+      "stored": "compat/src/dev-service.mjs.in",
+      "kind": "selected-source",
+      "digest": "7044502C6E715F56B74A16F9BE6A0AA49EFDA638037302889DF1BC6569E62352",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_HOST_ROOT_3@@",
+        "@@VH_GUID_4@@",
+        "@@VH_HEX_5@@",
+        "@@VH_GUID_6@@",
+        "@@VH_HEX_7@@",
+        "@@VH_HEX_8@@"
+      ]
+    },
+    {
+      "path": "compat/src/e-link.mjs",
+      "stored": "compat/src/e-link.mjs",
+      "kind": "selected-source",
+      "digest": "88FC51C985967F37DFA593DDDD5E946EF3C755FE621EEEF56677F73856ADAFEB",
+      "tokens": []
+    },
+    {
+      "path": "compat/src/e-service.mjs",
+      "stored": "compat/src/e-service.mjs.in",
+      "kind": "selected-source",
+      "digest": "3E0D79EC59D29CD7CC9EE11B2120C491A5C0EB60531CB1F0210821732E218782",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_HOST_ROOT_3@@",
+        "@@VH_HEX_4@@",
+        "@@VH_GUID_5@@",
+        "@@VH_GUID_6@@",
+        "@@VH_GUID_7@@",
+        "@@VH_HEX_8@@",
+        "@@VH_GUID_9@@",
+        "@@VH_GUID_10@@"
+      ]
+    },
+    {
+      "path": "compat/src/e-transport.mjs",
+      "stored": "compat/src/e-transport.mjs.in",
+      "kind": "selected-source",
+      "digest": "98AE7704B2556D987FB4C7E4CDD9D7AFCD989688067F5D2E5C01C17105D5DE7B",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_GUID_2@@",
+        "@@VH_HEX_3@@",
+        "@@VH_HEX_4@@"
+      ]
+    },
+    {
+      "path": "compat/src/er-lifecycle.mjs",
+      "stored": "compat/src/er-lifecycle.mjs.in",
+      "kind": "selected-source",
+      "digest": "D28EA60870F9D6089983A1DF9387CAB9C4AC992A426990E2967D5430212DBAF5",
+      "tokens": [
+        "@@VH_SYSTEM_ROOT_1@@"
+      ]
+    },
+    {
+      "path": "compat/src/fixture-authority.mjs",
+      "stored": "compat/src/fixture-authority.mjs",
+      "kind": "selected-source",
+      "digest": "35D9D91B1FCC867E59B0775276951EF42D04C5664D22352D5F8C4EAC521BB313",
+      "tokens": []
+    },
+    {
+      "path": "compat/src/fixture-store.mjs",
+      "stored": "compat/src/fixture-store.mjs",
+      "kind": "selected-source",
+      "digest": "F251431D3A120D08074539A4D275A106BB56D70ED50758EB749465F8ED742ACB",
+      "tokens": []
+    },
+    {
+      "path": "compat/src/guest.mjs",
+      "stored": "compat/src/guest.mjs",
+      "kind": "selected-source",
+      "digest": "38F5545C5ECACECF04E3DA1F058ADB55D9240EE46AAA02B80C14D148AA3B512C",
+      "tokens": []
+    },
+    {
+      "path": "compat/src/maint-audit-review.mjs",
+      "stored": "compat/src/maint-audit-review.mjs.in",
+      "kind": "selected-source",
+      "digest": "909DEE15D4DAA3320BEE7459B1AD2AFAA2148DB5506779A6767A82FDE0A47991",
+      "tokens": [
+        "@@VH_HEX_1@@"
+      ]
+    },
+    {
+      "path": "compat/src/store.mjs",
+      "stored": "compat/src/store.mjs",
+      "kind": "selected-source",
+      "digest": "1F32134CF329D2AB403869DC52A9B49EECBD9505BED6EE38102C879D9556CF30",
+      "tokens": []
+    },
+    {
+      "path": "compat/src/transport.mjs",
+      "stored": "compat/src/transport.mjs",
+      "kind": "selected-source",
+      "digest": "68C36F44C5DD6AF76728E8C0B27E33702DB4088416917545128E897664319A38",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-release-dependencies.ps1",
+      "stored": "base/test/windows-release-dependencies.ps1.in",
+      "kind": "stable-source",
+      "digest": "4C0A2CFDAF7DD68370FADA3C503C8C76D95E60D0790EA521188029627058C223",
+      "tokens": [
+        "@@VH_GUID_1@@"
+      ]
+    },
+    {
+      "path": "base/test/windows-wr-archive.ps1",
+      "stored": "base/test/windows-wr-archive.ps1",
+      "kind": "stable-source",
+      "digest": "48A4714AB9F7D109163FB3DF07618CB6853FD05CE91311667B78501571748619",
+      "tokens": []
+    },
+    {
+      "path": "base/test/windows-wr.test.mjs",
+      "stored": "base/test/windows-wr.test.mjs.in",
+      "kind": "stable-source",
+      "digest": "7E4BA7E201204D62855A86C50DB8017012EC1A5036121BC17DAFEB8F051371D2",
+      "tokens": [
+        "@@VH_GUID_1@@"
+      ]
+    },
+    {
+      "path": "image/src/er-lifecycle.mjs",
+      "stored": "image/src/er-lifecycle.mjs.in",
+      "kind": "selected-source",
+      "digest": "D28EA60870F9D6089983A1DF9387CAB9C4AC992A426990E2967D5430212DBAF5",
+      "tokens": [
+        "@@VH_SYSTEM_ROOT_1@@"
+      ]
+    },
+    {
+      "path": "maintenance/resume-runtime.ps1",
+      "stored": "maintenance/resume-runtime.ps1.in",
+      "kind": "maintain",
+      "digest": "1B59D6E32D3B6ADF4B1A322382D054A8EE92AD46E423AAFEB1005C88A02ABF27",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_HOST_ROOT_3@@",
+        "@@VH_HEX_4@@",
+        "@@VH_HEX_5@@",
+        "@@VH_HEX_6@@",
+        "@@VH_HEX_7@@",
+        "@@VH_GUID_8@@",
+        "@@VH_HEX_9@@",
+        "@@VH_GUID_10@@",
+        "@@VH_HOSTNAME_11@@",
+        "@@VH_HOSTNAME_12@@",
+        "@@VH_HOSTNAME_13@@",
+        "@@VH_HOST_ROOT_14@@",
+        "@@VH_HISTORIC_15@@",
+        "@@VH_HISTORIC_16@@",
+        "@@VH_HOSTNAME_17@@",
+        "@@VH_HEX_18@@",
+        "@@VH_HEX_19@@",
+        "@@VH_HEX_20@@",
+        "@@VH_HOSTNAME_21@@",
+        "@@VH_HEX_22@@",
+        "@@VH_HEX_23@@",
+        "@@VH_HEX_24@@",
+        "@@VH_HEX_25@@",
+        "@@VH_HISTORIC_26@@",
+        "@@VH_HEX_27@@",
+        "@@VH_HEX_28@@",
+        "@@VH_HISTORIC_29@@",
+        "@@VH_HEX_30@@",
+        "@@VH_HEX_31@@",
+        "@@VH_HOST_ROOT_32@@",
+        "@@VH_HEX_33@@",
+        "@@VH_HEX_34@@",
+        "@@VH_HEX_35@@",
+        "@@VH_HOST_ROOT_36@@",
+        "@@VH_HOST_ROOT_37@@",
+        "@@VH_HISTORIC_38@@",
+        "@@VH_HISTORIC_39@@",
+        "@@VH_HEX_40@@",
+        "@@VH_HISTORY_9001@@",
+        "@@VH_HEX_41@@",
+        "@@VH_HISTORY_9002@@",
+        "@@VH_HISTORIC_42@@",
+        "@@VH_HEX_43@@",
+        "@@VH_HISTORIC_44@@",
+        "@@VH_HISTORIC_45@@",
+        "@@VH_HISTORIC_46@@",
+        "@@VH_HISTORIC_47@@",
+        "@@VH_HISTORIC_48@@"
+      ]
+    },
+    {
+      "path": "maintenance/finish-verify.ps1",
+      "stored": "maintenance/finish-verify.ps1.in",
+      "kind": "maintain",
+      "digest": "5173DA4912276D697576625E544D80FA99DE457FB8519DB5CE96F95537EC68F2",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@",
+        "@@VH_HOST_ROOT_2@@",
+        "@@VH_HOST_ROOT_3@@",
+        "@@VH_HEX_4@@",
+        "@@VH_HEX_5@@",
+        "@@VH_HEX_6@@",
+        "@@VH_HEX_7@@",
+        "@@VH_GUID_8@@",
+        "@@VH_HEX_9@@",
+        "@@VH_GUID_10@@",
+        "@@VH_HOSTNAME_11@@",
+        "@@VH_HOSTNAME_12@@",
+        "@@VH_HOSTNAME_13@@",
+        "@@VH_HOST_ROOT_14@@",
+        "@@VH_HISTORIC_15@@",
+        "@@VH_HISTORIC_16@@",
+        "@@VH_HOSTNAME_17@@",
+        "@@VH_HEX_18@@",
+        "@@VH_HEX_19@@",
+        "@@VH_HEX_20@@",
+        "@@VH_HEX_21@@",
+        "@@VH_HEX_22@@",
+        "@@VH_HEX_23@@",
+        "@@VH_HEX_24@@",
+        "@@VH_HISTORIC_25@@",
+        "@@VH_HEX_26@@",
+        "@@VH_HEX_27@@",
+        "@@VH_HISTORIC_28@@",
+        "@@VH_HEX_29@@",
+        "@@VH_HEX_30@@",
+        "@@VH_HOST_ROOT_31@@",
+        "@@VH_HEX_32@@",
+        "@@VH_HISTORY_9001@@",
+        "@@VH_HEX_33@@",
+        "@@VH_HISTORIC_34@@",
+        "@@VH_HEX_35@@",
+        "@@VH_HISTORIC_36@@",
+        "@@VH_HISTORIC_37@@",
+        "@@VH_GUID_38@@"
+      ]
+    },
+    {
+      "path": "maintenance/windows-release.json",
+      "stored": "maintenance/windows-release.json.in",
+      "kind": "maintain",
+      "digest": "38112E0C50B791C39D4B2DDCB99E5AE26425A6584B3B8913FCB46DFAD0591D93",
+      "tokens": [
+        "@@VH_GUID_1@@",
+        "@@VH_HEX_2@@",
+        "@@VH_HEX_3@@",
+        "@@VH_GUID_4@@",
+        "@@VH_AUTHORIZATION_9001@@",
+        "@@VH_HEX_5@@",
+        "@@VH_HEX_6@@",
+        "@@VH_HEX_7@@",
+        "@@VH_HEX_8@@",
+        "@@VH_HEX_9@@",
+        "@@VH_HEX_10@@",
+        "@@VH_HEX_11@@",
+        "@@VH_HEX_12@@",
+        "@@VH_HEX_13@@",
+        "@@VH_HEX_14@@",
+        "@@VH_HEX_15@@",
+        "@@VH_HEX_16@@",
+        "@@VH_HEX_17@@",
+        "@@VH_HEX_18@@",
+        "@@VH_HEX_19@@",
+        "@@VH_HEX_20@@",
+        "@@VH_HEX_21@@",
+        "@@VH_HEX_22@@",
+        "@@VH_HEX_23@@",
+        "@@VH_HEX_24@@",
+        "@@VH_HEX_25@@",
+        "@@VH_HEX_26@@",
+        "@@VH_HEX_27@@",
+        "@@VH_HEX_28@@",
+        "@@VH_HEX_29@@",
+        "@@VH_HEX_30@@",
+        "@@VH_HEX_31@@",
+        "@@VH_HEX_32@@",
+        "@@VH_HEX_33@@",
+        "@@VH_HEX_34@@",
+        "@@VH_HEX_35@@",
+        "@@VH_HEX_36@@",
+        "@@VH_HEX_37@@",
+        "@@VH_HEX_38@@",
+        "@@VH_HEX_39@@",
+        "@@VH_HEX_40@@",
+        "@@VH_HEX_41@@",
+        "@@VH_HEX_42@@",
+        "@@VH_HEX_43@@",
+        "@@VH_HEX_44@@",
+        "@@VH_HEX_45@@",
+        "@@VH_HEX_46@@",
+        "@@VH_HEX_47@@",
+        "@@VH_HEX_48@@",
+        "@@VH_HEX_49@@",
+        "@@VH_HEX_50@@",
+        "@@VH_HEX_51@@",
+        "@@VH_HEX_52@@",
+        "@@VH_HEX_53@@",
+        "@@VH_HEX_54@@",
+        "@@VH_HEX_55@@",
+        "@@VH_HEX_56@@"
+      ]
+    }
+  ]
+}

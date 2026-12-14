@@ -1,0 +1,15 @@
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {normalizeTask} from '../src/task-model.mjs';
+import {target} from '../src/e-profile.mjs';
+
+export const bytes=readFileSync(new URL('../guest/e-workload.py',import.meta.url));
+const file={path:'main.py',size:bytes.length,content:bytes.toString('base64'),sha256:createHash('sha256').update(bytes).digest('hex')};
+export function plan(installation){
+  return Array.from({length:6},(_,i)=>{
+    const n=String(i+1),marker='e1-'+installation+'-'+n;
+    const task={platform:'linux',entrypoint:file.path,arguments:[marker,n],artifacts:['proof.txt'],
+      timeoutSeconds:50,idempotencyKey:marker};
+    return {task,requestDigest:normalizeTask(target,task,[file]).requestDigest};
+  });
+}

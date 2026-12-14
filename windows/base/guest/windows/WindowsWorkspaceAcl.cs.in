@@ -1,0 +1,78 @@
+#nullable enable
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
+
+namespace VirtualHypo.Windows;
+
+internal static class WindowsWorkspaceAcl
+{
+    private static readonly SecurityIdentifier Administrators = new(WellKnownSidType.BuiltinAdministratorsSid, null);
+    private static readonly SecurityIdentifier LocalSystem = new(WellKnownSidType.LocalSystemSid, null);
+    private const AceFlags ChildInheritance = AceFlags.ObjectInherit | AceFlags.ContainerInherit;
+
+    internal static void Verify()
+    {
+        // The caller has identified @@VH_WORK_DRIVE_9001@@: as the NTFS work volume. Read its drive root directly.
+        var task = (SecurityIdentifier)new NTAccount(Environment.MachineName, TaskAccount.UserName)
+            .Translate(typeof(SecurityIdentifier));
+        if (!Matches(ReadDirectory(@"@@VH_WORKDIR_1@@\"), task, jobDirectory: false) ||
+            !Matches(ReadDirectory(@"@@VH_WORKDIR_2@@\job"), task, jobDirectory: true))
+            throw new InvalidDataException("WINDOWS_WORKSPACE_ACL");
+    }
+
+    internal static bool Matches(RawSecurityDescriptor descriptor, SecurityIdentifier task, bool jobDirectory)
+    {
+        const ControlFlags required = ControlFlags.DiscretionaryAclPresent | ControlFlags.DiscretionaryAclProtected;
+        // Windows may add DiscretionaryAclAutoInherited. Check the other DACL controls exactly.
+        const ControlFlags checkedFlags = required | ControlFlags.DiscretionaryAclDefaulted |
+            ControlFlags.DiscretionaryAclUntrusted | ControlFlags.ServerSecurity |
+            ControlFlags.DiscretionaryAclAutoInheritRequired;
+        if (descriptor.Owner is not { } owner || !Administrators.Equals(owner) ||
+            (descriptor.ControlFlags & checkedFlags) != required ||
+            descriptor.DiscretionaryAcl is not { Count: 3 } acl)
+            return false;
+
+        var seen = new HashSet<SecurityIdentifier>();
+        foreach (GenericAce entry in acl)
+        {
+            if (entry is not CommonAce { AceType: AceType.AccessAllowed } allow ||
+                !seen.Add(allow.SecurityIdentifier))
+                return false;
+
+            if (allow.SecurityIdentifier.Equals(LocalSystem) || allow.SecurityIdentifier.Equals(Administrators))
+            {
+                if (allow.AccessMask != (int)FileSystemRights.FullControl || allow.AceFlags != ChildInheritance)
+                    return false;
+            }
+            else
+            {
+                var mask = (int)(FileSystemRights.Synchronize |
+                    (jobDirectory ? FileSystemRights.Modify : FileSystemRights.ReadAndExecute));
+                var flags = jobDirectory ? ChildInheritance : AceFlags.None;
+                if (!allow.SecurityIdentifier.Equals(task) || allow.AccessMask != mask || allow.AceFlags != flags)
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    private static RawSecurityDescriptor ReadDirectory(string path)
+    {
+        if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+            throw new InvalidDataException("WINDOWS_WORKSPACE_ACL_PATH");
+
+        // The expected descriptor has three small ACEs. An oversized descriptor must fail closed.
+        const uint ownerAndDacl = 0x1 | 0x4;
+        var bytes = new byte[4096];
+        if (!GetFileSecurity(path, ownerAndDacl, bytes, (uint)bytes.Length, out _))
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), "WINDOWS_WORKSPACE_ACL_READ");
+        return new RawSecurityDescriptor(bytes, 0);
+    }
+
+    [DllImport("advapi32.dll", EntryPoint = "GetFileSecurityW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileSecurity(string path, uint information, [Out] byte[] descriptor,
+        uint length, out uint lengthNeeded);
+}

@@ -1,0 +1,248 @@
+"""Local contract suite. All files are synthetic and inside a new temporary directory.
+On Windows only POSIX ownership, directory IO and flock are stand-ins, not policy decisions.
+"""
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import sqlite3
+import stat
+import sys
+import tempfile
+import types
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'guest'))
+if os.name == 'nt':
+    sys.modules['fcntl'] = types.SimpleNamespace(LOCK_SH=1,LOCK_EX=2,LOCK_NB=4,flock=lambda *_:None)
+import task_authorization as task
+import d_model as model
+import maint_permit as m
+import c1_probe as wire
+
+uid, encode, digest = model.uid, model.encode, model.digest
+
+
+class Lifecycle(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = Path(self.tmp.name)
+        self.base = base
+        conf, self.dbpath, self.pol = (base/s for s in ('conf','ledger','policy'))
+        for p in (conf,self.dbpath,self.pol):
+            p.mkdir(mode=0o700)
+        self.conf = conf
+        def bind(obj,k,v):
+            ctx = patch.object(obj,k,v,create=True)
+            ctx.start()
+            self.addCleanup(ctx.stop)
+        old = os.umask(0o077)
+        self.addCleanup(os.umask,old)
+        if os.name == 'nt':
+            # Emulate only Linux file metadata and directory handles on this fixture.
+            dirs = {}
+            op, fs, ls = os.open, os.fstat, Path.lstat
+            def local_open(path,flags,mode=0o777,*,dir_fd=None):
+                if dir_fd is not None:
+                    path = dirs[dir_fd]/path
+                p = Path(path)
+                if p.is_dir():
+                    self.assertTrue(p.is_relative_to(base))
+                    fd=op(base/'sync.dat',os.O_RDWR|os.O_CREAT)
+                    dirs[fd] = p
+                    return fd
+                return op(path,flags,mode)
+            def meta(s):
+                return types.SimpleNamespace(st_mode=stat.S_IFMT(s.st_mode)|0o600,st_uid=0,
+                    st_size=s.st_size,st_nlink=s.st_nlink)
+            bind(os,'open',local_open)
+            bind(os,'fstat',lambda fd:meta(ls(dirs[fd])) if fd in dirs else fs(fd))
+            bind(os,'fchmod',lambda *_:None)
+            bind(os,'geteuid',lambda:0)
+            bind(os,'O_NOFOLLOW',0)
+            bind(os,'O_DIRECTORY',0)
+            bind(Path,'lstat',lambda p:meta(ls(p)) if p.is_relative_to(base) else ls(p))
+        for obj,k,v in [(task,'CONF',conf),(task,'MODE',conf/'task-admission.json'),
+                        (model,'ROOT',self.dbpath),(model,'SOCK',str(base/'inactive.sock')),
+                        (m,'POLICY',self.pol),(m,'STATE',base/'decisions.sqlite')]:
+            bind(obj,k,v)
+        self.pin = dict(vmId=uid(),deploymentId=uid(),nodeId=uid(),serviceId=wire.SERVICE,
+                        controllerInstanceId=uid(),controllerEpoch=2,configGeneration=2)
+        self.boot, self.sid = uid(),uid()
+        self.ref = dict(type='PERMANENT',scope='linux-dev',id=uid(),revision=2,sha256=digest('ceiling'))
+        self.writer = dict(self.pin,controllerEpoch=3,controllerInstanceId=uid())
+        self.b = dict(platform='linux',nodeId=self.pin['nodeId'],vmId=self.pin['vmId'],
+                      configGeneration=2,resourcePolicyVersion=1,controllerEpoch=3,
+                      controllerInstanceId=self.writer['controllerInstanceId'],bootId=self.boot,
+                      agentInstanceId=uid(),jobId=uid(),leaseId=uid(),attemptId=uid(),requestDigest=digest('a'))
+        (conf/'store.id').write_text(self.sid)
+        (conf/'binding.json').write_bytes(encode(self.pin))
+        (conf/'dev-permit.json').write_bytes(encode(self.ref))
+        (self.dbpath/'writer.json').write_bytes(encode(self.writer))
+        model.initialize(self.dbpath,self.pin,self.sid)
+        task.initialize_policy()
+        self.s = self.reopen()
+        self.target = {k:uid() for k in ('vmId','serviceId','deploymentId','nodeId')}
+        self.sql = (Path(m.__file__).with_name('maint-audit.sql')).read_text()
+        db = sqlite3.connect(m.STATE)
+        db.executescript(self.sql)
+        db.close()
+
+    def reopen(self):
+        store = model.Store(self.dbpath,self.pin,self.sid)
+        self.addCleanup(store.db.close)
+        return store
+
+    def issue(self):
+        return task.issue_local(self.b['requestDigest'],3,120)
+
+    def claim(self, binding=None, wrong_ref=None, expire=False):
+        b = binding or self.b
+        a = b['attemptId']
+        v = dict(binding=b,requestId=uid(),at=model.now(),leaseUntil=model.now()+60000)
+        with contextlib.redirect_stderr(io.StringIO()), task.authorize_intent(
+                self.s,a,v,self.pin,self.boot,wrong_ref or self.ref,model.now()+9000,
+                task.startup_policy()) as (body, guard):
+            clock = patch.object(task,'now',lambda:model.now()+200000) if expire else contextlib.nullcontext()
+            with clock:
+                self.s.add(a,'intent',body,before_insert=guard)
+
+    def test_claim_and_consume_survive_reopen(self):
+        g=self.issue()
+        self.claim()
+        self.s.db.close()
+        self.s=self.reopen()
+        self.assertEqual(task.consumption(self.s.db,g['id']),self.b['attemptId'])
+        with self.assertRaisesRegex(model.Refusal,'GRANT_CONSUMED'):
+            self.claim(dict(self.b,attemptId=uid()))
+        self.assertEqual(self.s.seq,1)
+
+    def test_independent_revocation(self):
+        g=self.issue()
+        task.revoke_local(g['id'])
+        with self.assertRaisesRegex(model.Refusal,'GRANT_REVOKED'):
+            self.claim()
+        self.assertEqual(self.s.seq,0)
+        self.claim(dict(self.b,requestDigest=digest('ordinary')))
+        self.assertNotIn('oneShot',self.s.record(self.b['attemptId'])['intent'])
+        self.assertEqual((self.conf/'dev-permit.json').read_bytes(),encode(self.ref))
+
+    def test_subject_epoch_and_target(self):
+        self.issue()
+        for k,v in [('controllerEpoch',2),('controllerInstanceId',uid()),('vmId',uid()),('bootId',uid())]:
+            with self.subTest(k=k), self.assertRaises(model.Refusal):
+                self.claim(dict(self.b,**{k:v}))
+        with self.assertRaisesRegex(model.Refusal,'DEV_SCOPE'):
+            self.claim(wrong_ref=dict(self.ref,id=uid()))
+        self.assertEqual(self.s.seq,0)
+
+    def test_policy_unavailable(self):
+        with self.assertRaises(model.Refusal):
+            task.initialize_policy()
+        task.MODE.unlink()
+        self.assertIsNone(task.startup_policy())
+        with self.assertRaises(FileNotFoundError):
+            self.claim()
+        task.MODE.write_bytes(b'{')
+        self.assertIsNone(task.startup_policy())
+        with self.assertRaises(ValueError):
+            self.claim()
+        self.assertEqual(self.s.seq,0)
+
+    def test_deadline_inside_transaction(self):
+        g=self.issue()
+        with self.assertRaisesRegex(model.Refusal,'DEADLINE'):
+            self.claim(expire=True)
+        self.s.verify()
+        self.assertIsNone(task.consumption(self.s.db,g['id']))
+        self.assertFalse(self.s.db.in_transaction)
+
+    def test_expired_task_and_policy_change(self):
+        grant=self.issue()
+        with patch.object(task,'now',return_value=grant['expires']), self.assertRaisesRegex(model.Refusal,'GRANT_TIME'):
+            self.claim()
+        before=task.startup_policy()
+        task.issue_local(digest('second'),3,120)
+        with patch.object(task,'startup_policy',return_value=before), self.assertRaisesRegex(model.Refusal,'POLICY_CHANGED'):
+            self.claim()
+        self.assertEqual(self.s.seq,0)
+
+    def test_application_snapshot(self):
+        sample = Path('ordinary-contract.json')
+        if not sample.is_file():
+            self.skipTest('host normalization fixture absent')
+        data = json.loads(sample.read_bytes())
+        b = dict(self.b,requestDigest='@@VH_HEX_1@@')
+        spec,files = model.snapshot(data,b)
+        self.assertEqual(spec['profile'],'linux-python-offline')
+        self.assertEqual(model.sha(files['main.py']),'@@VH_HEX_2@@')
+        g=task.issue_local(b['requestDigest'],3,120)
+        self.claim(b)
+        self.assertEqual(task.consumption(self.s.db,g['id']),b['attemptId'])
+
+    def test_sqlite_abort_does_not_consume(self):
+        g=self.issue()
+        self.s.db.execute("CREATE TEMP TRIGGER halt BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT,'fixture'); END")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.claim()
+        self.s.verify()
+        self.assertIsNone(task.consumption(self.s.db,g['id']))
+
+    def ticket(self):
+        at=model.now()
+        t=dict(permitId=uid(),requestId=uid(),issued=at,expires=at+120000)
+        p=m.issue(self.target,self.boot,'verifyInstallation',t)
+        return p,{k:p[k] for k in m.FIELDS}|dict(deadlineUtc=at+9000)
+
+    def test_maintenance_lifecycle(self):
+        p,q=self.ticket()
+        key=p['permitId']
+        args=(key,self.target,self.boot,wire.decode)
+        self.assertTrue(m.local_status(*args)['active'])
+        m.authorize(q,self.target,self.boot,wire.decode)
+        self.assertTrue(m.local_status(*args)['consumed'])
+        self.assertFalse(m.local_status(*args)['active'])
+        self.assertEqual(m.inspect_store(),1)
+        other,_=self.ticket()
+        state=m.revoke(other['permitId'],self.target,self.boot,wire.decode)
+        self.assertTrue(state['revoked'])
+        self.assertFalse(state['consumed'])
+        self.assertFalse(state['active'])
+        self.assertEqual(m.inspect_store(),1)
+
+    def test_maintenance_reopen_and_expiry(self):
+        p,q=self.ticket()
+        m.authorize(q,self.target,self.boot,wire.decode)
+        with self.assertRaisesRegex(ValueError,'DENIED'):
+            m.authorize(q,self.target,self.boot,wire.decode)
+        p2,q2=self.ticket()
+        with patch.object(m.time,'time_ns',return_value=p2['expires']*1000000), self.assertRaisesRegex(ValueError,'DENIED'):
+            m.authorize(q2,self.target,self.boot,wire.decode)
+        self.assertEqual(m.inspect_store(),3)
+        c=sqlite3.connect(m.STATE.as_uri()+'?mode=ro',uri=True)
+        try:
+            self.assertEqual(c.execute('SELECT reason FROM decisions ORDER BY rowid').fetchall(),
+                             [('ALLOW',),('CONSUMED',),('WINDOW',)])
+        finally:
+            c.close()
+
+    def test_unavailable_audit(self):
+        db=sqlite3.connect(m.STATE)
+        db.execute('DROP INDEX request_once')
+        db.close()
+        with self.assertRaisesRegex(ValueError,'AUDIT_SCHEMA'):
+            self.ticket()
+        m.STATE.unlink()
+        with self.assertRaises(FileNotFoundError):
+            m.inspect_store()
+        self.assertFalse(m.STATE.exists())
+        m.STATE.write_bytes(b'not-sqlite')
+        with self.assertRaises(sqlite3.DatabaseError):
+            m.inspect_store()
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

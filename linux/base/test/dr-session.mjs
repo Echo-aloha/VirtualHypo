@@ -1,0 +1,102 @@
+// Real local store/client logic, synthetic peer and temporary files. No service calls.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {randomUUID as id} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
+import {TaskStore} from '../src/task-store.mjs';
+import {catalog,ddl,location,version} from '../src/task-schema.mjs';
+import {digest} from '../src/task-model.mjs';
+import {hash} from '../src/request.mjs';
+import {ProjectStore,provision} from '../src/project-store.mjs';
+import {block} from '../src/project-model.mjs';
+import {uploadProject,download,saveResult,captureProject} from '../src/project-client.mjs';
+import {peer,observation,result,receipt} from './b1-fixture.mjs';
+import {RecoveryManager} from '../src/recovery-manager.mjs';
+
+assert.equal(process.env.VH_ISOLATED,'temporary-sqlite');
+const root=fs.realpathSync(process.env.VH_BUILD),source=path.join(root,'project');
+fs.mkdirSync(source);
+fs.writeFileSync(path.join(source,'main.py'),'# inert test data');
+const deployment={nodeId:id(),vmId:id(),platform:'linux',configGeneration:2,resourcePolicyVersion:1};
+const sid='S-1-5-21-100-200-300-1001',dbId=id(),probeId=id(),owner={controllerEpoch:1,controllerInstanceId:id()};
+const file=location(root,deployment),spool=path.join(root,'project-v2.sqlite');
+fs.mkdirSync(path.dirname(file),{recursive:true});
+fs.closeSync(fs.openSync(file,'wx'));
+const db=new DatabaseSync(file),purpose='E1_LINUX';
+db.exec('PRAGMA user_version='+version+';'+ddl);
+const expectedCatalog=catalog(db);
+db.prepare('INSERT INTO schema_version VALUES(1,?,?,?,?,?,?,?,?)').run(dbId,version,version,digest(ddl),Date.now(),purpose,JSON.stringify(deployment),expectedCatalog);
+db.prepare("INSERT INTO node_state VALUES(1,?,1,'UNKNOWN','UNKNOWN',NULL,'CLOSED','INIT',1)").run(owner.controllerInstanceId);
+db.prepare("INSERT INTO state_events(eventId,at,actor,code,beforeState,afterState) VALUES(?,1,'INSTALLER','SERVICE_INITIALIZED','{}','{}')").run(probeId);
+db.close();provision(spool);
+const options={root,deployment,dbId,owner,probeId,purpose,expectedCatalog,currentOnly:true,
+  checkpoint:{dbId,seq:1,eventId:probeId,controllerEpoch:1}};
+const connect=()=>new TaskStore(options,s=>s===sid?s:null);
+let store=connect(),p=new ProjectStore(spool,store,sid);
+const send=q=>p.local(q,true), remote=peer(), keys=[], jobs=[];
+const input=k=>({project:true,platform:'linux',source,entrypoint:'main.py',idempotencyKey:k,artifacts:['proof.txt']});
+for(const failed of [false,true]){
+  const key=id();keys.push(key);
+  const {jobId}=await uploadProject(input(key),send);jobs.push(jobId);
+  p.bindBoot(remote.bootId);
+  store.observeLinux(observation);
+  const claim=store.claim();store.prepare(claim);
+  assert.throws(()=>p.endSession('OFF'),/SESSION_BUSY/);
+  const snapshot=store.readInput(claim);
+  await p.upload(jobId,snapshot,{...remote,...owner},async q=>({status:'TRANSFER',meta:{offset:q.action==='open'?0:snapshot.request.project.size,
+    sealed:q.action==='seal',sha256:snapshot.request.project.sha256}}),()=>true);
+  const {token,binding}=store.intent(claim,remote);
+  const bytes=Buffer.from('artifact'),sha256=hash(bytes);
+  const files=[failed?{path:'proof.txt',missing:true}:{path:'proof.txt',external:true,size:bytes.length,sha256}];
+  await p.receive(binding,files,async()=>({status:'TRANSFER',meta:{sha256,block:block(0,bytes)}}));
+  store.result(token,result(binding,{files,execution:failed?'FAILED':'SUCCEEDED',exitCode:failed?1:0}));
+  const op=store.cleanupIntent(token);
+  store.receipt(token,receipt(binding,op,{source:'LINUX_CGROUP_V2'}));
+  const {job,result:body,receipt:proof}=store.get(sid,jobId);
+  assert.equal(job.verdict,failed?'FAILED':'PASSED');
+  assert.equal(job.cleanup,'CONFIRMED');
+  const visible={...job,result:body,receipt:proof,cleanupSucceeded:true,temporaryProject:true};
+  p.reading(jobId);assert(p.busy());
+  assert.throws(()=>p.endSession('OFF'),/SESSION_BUSY/);
+  const saved=await saveResult(visible,source,(i,n,out)=>download(i,n,out,send),send);
+  assert.equal(saved.delivery.reason,'DELIVERED');
+  assert(!p.busy());
+  assert.equal(JSON.parse(fs.readFileSync(saved.saved.receipt)).verdict,job.verdict);
+  if(!failed)assert.deepEqual(fs.readFileSync(path.join(saved.saved.artifacts,'proof.txt')),bytes);
+  assert.equal((await captureProject(input(id()))).descriptor.count,1);
+}
+const session=p.session;
+p.close();p=new ProjectStore(spool,store,sid);
+assert.equal(p.session,session);assert.equal(p.boot,remote.bootId);
+assert.throws(()=>p.bindBoot(id()),/SESSION_CHANGED/);
+for(const state of ['SAVED','RUNNING','STOPPING'])assert.throws(()=>p.endSession(state),/SESSION_BUSY/);
+store.observeLinux({...observation,power:'OFF',agentHealth:'UNKNOWN'});
+if(process.argv[2]==='--rollback'){
+  const {rollback}=await import('./dr-rollback.mjs');
+  rollback({root,options,store,p,sid,jobs,file,spool,observation});
+  process.exitCode=0;
+}else{
+assert.deepEqual(p.endSession('OFF'),{jobs:2,uploads:2,expired:0});
+assert.notEqual(p.session,session);
+for(const name of ['parts','outputs','intents'])assert.equal(p.one('SELECT count(*) n FROM '+name).n,0);
+options.checkpoint=store.inspect().checkpoint;
+p.close();store.close();
+options.owner={controllerInstanceId:id(),controllerEpoch:2};
+store=connect();p=new ProjectStore(spool,store,sid);
+let calls=0;
+await new RecoveryManager(store,Object.assign(async()=>{calls++;throw Error('history');},{currentOnly:true})).startup();
+assert.equal(calls,0);
+for(const job of jobs)assert.throws(()=>store.get(sid,job),/NOT_FOUND/);
+for(const key of keys)await assert.rejects(uploadProject(input(key),send),/RETIRED_KEY/);
+const fresh=await uploadProject(input(id()),send);
+assert.deepEqual(store.inspect().queued,[fresh.jobId]);
+assert.equal(fs.readdirSync(path.join(source,'.vh','receipts')).length,2);
+p.close();store.close();
+const verify=new DatabaseSync(file,{readOnly:true});
+assert.equal(catalog(verify),expectedCatalog);
+assert.equal(verify.prepare('SELECT count(*) n FROM execution_results').get().n,0);
+assert.equal(verify.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
+verify.close();
+console.log(JSON.stringify({closed:2,success:1,failed:1,receipts:2,artifacts:1,busyProtected:true,oldKeysDenied:2,historyRPC:calls,freshQueued:true}));
+}

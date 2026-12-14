@@ -1,0 +1,64 @@
+// Stage beside the offline recovery proof in the protected offline maintenance kit.
+// Invoked only by dr-window with the owner-approved proof digest. No service endpoint.
+import assert from 'node:assert/strict';
+import {readFileSync,existsSync,renameSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {pathToFileURL} from 'node:url';
+
+const base=String.raw`@@VH_HOST_ROOT_1@@\VirtualHypoV3-E1`,admin=path.join(base,'admin'),kit=path.join(admin,'dr-02');
+const app=String.raw`@@VH_HOST_ROOT_2@@\VirtualHypoV3-Dev\A1\Controller\src`;
+assert.equal(fileURLToPath(import.meta.url),path.join(kit,'dr-reset.mjs'));
+if(process.argv[2]==='--path-b'){
+  const {runRecovery}=await import('./dr-recovery-entry.mjs');
+  console.log(JSON.stringify(await runRecovery(base,kit,app,process.argv.slice(3))));
+}else await legacy();
+async function legacy(){
+const source=n=>import(pathToFileURL(path.join(app,n+'.mjs')).href);
+const {TaskStore}=await source('task-store'),{Authority,files}=await source('service-storage');
+const {digest}=await source('task-model'),{dbId,authorize}=await source('dev-policy');
+const {storeId,target}=await source('e-profile');
+const read=f=>JSON.parse(readFileSync(f));
+const root=path.join(admin,'dev-a1'),cfgDir=path.join(base,'linux','config');
+const proof=read(path.join(kit,'reset.json')),hash=digest(proof);
+assert.equal(hash,process.argv[2]);
+assert.equal(proof.operatorSid,process.argv[3]);
+const f=path.join(cfgDir,'dev.json'),grant=read(f);
+authorize(grant,grant.owner);
+assert.equal(grant.revision,2);
+assert.equal(grant.type,'PERMANENT');
+assert.equal(createHash('sha256').update(readFileSync(f)).digest('hex'),proof.policy);
+assert.ok(proof.vmId===target.vmId&&proof.dbId===dbId&&proof.storeId===storeId&&
+  proof.expires>Date.now()&&proof.expires-Date.now()<=900000&&
+  !existsSync(path.join(cfgDir,'dev.revoked'))&&!existsSync(path.join(root,'revoked')));
+const {config,anchor}=files(base,'linux'),cfg=read(config);
+assert.equal(cfg.dbId,dbId);
+const pending=path.join(root,'pending.json'),held=!!proof.attemptId;
+assert.equal(existsSync(pending),held);
+if(held)assert.equal(digest(read(pending).binding),proof.bindingDigest);
+const journal=new Authority(cfg,anchor);
+let store;
+try{
+  const writer=journal.owner;
+  assert.equal(writer.controllerEpoch,proof.floorEpoch);
+  const old=journal.db.prepare('SELECT instance,high FROM guest_head WHERE k=1').get();
+  assert.ok(old.instance===storeId&&old.high<=proof.high&&Number.isSafeInteger(proof.high));
+  const capability=Object.freeze({action:'DR_RESET',dbId,writer,operationId:proof.operationId,
+    expires:proof.expires,proof,proofDigest:hash,approvedDigest:process.argv[2]});
+  store=new TaskStore({...cfg,root:base,journal,owner:writer,checkpoint:journal.checkpoint,currentOnly:true},
+    x=>x===capability?proof.operatorSid:null,(x,op)=>x===capability&&op==='DR_RESET'?x:null);
+  const v=store.inspect();
+  assert.ok(!v.queued.length&&v.checkpoint.seq===proof.seq&&v.checkpoint.eventId===proof.eventId);
+  assert.ok(held?v.slot?.attemptId===proof.attemptId&&v.active.verdict==='INDETERMINATE':
+    !v.slot&&v.node.eligibility!=='QUARANTINED');
+  journal.update('UPDATE guest_head SET high=? WHERE k=1 AND instance=? AND high=?',proof.high,storeId,old.high);
+  assert.equal(store.takeover(true),held?'MAINTENANCE_REQUIRED':'RECHECK');
+  if(held){
+    store.retireReset(capability);
+    assert.ok(!store.inspect().slot);
+    renameSync(pending,path.join(kit,'pending-'+proof.operationId+'.json'));
+  }
+  console.log(JSON.stringify({epoch:writer.controllerEpoch,high:proof.high,slot:null,admission:false}));
+}finally{store?.close();journal.close();}
+}

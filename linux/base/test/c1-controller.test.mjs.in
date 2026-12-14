@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {serviceId,makeRequest,validateResponse,validatePin} from '../src/c1-controller.mjs';
+const pin={nodeId:randomUUID(),deploymentId:randomUUID(),vmId:randomUUID(),
+  controllerInstanceId:randomUUID(),controllerEpoch:1,configGeneration:1,serviceId};
+test('private operation allowlist and required handshake',()=>{
+  for(const op of ['run','submit','powershell','mount','reset','changeNetwork'])
+    assert.throws(()=>makeRequest(pin,op),/OP_NOT_ALLOWED/);
+  for(const op of ['ping','networkStatus','identity','health'])
+    assert.throws(()=>makeRequest(pin,op),/HELLO_REQUIRED/);
+  assert.deepEqual(makeRequest(pin,'hello').payload,{});
+});
+test('excluded identities and untrusted selectors',()=>{
+  for(const other of [{controllerEpoch:0},{serviceId:randomUUID()},{path:'other'},
+      {vmId:'@@VH_GUID_1@@'},{vmId:'@@VH_GUID_2@@'}])
+    assert.throws(()=>validatePin({...pin,...other}));
+});
+test('reject wrong endpoint, identity, epoch, correlation and open dispatch',()=>{
+  const q=makeRequest(pin,'ping',{bootId:randomUUID(),agentInstanceId:randomUUID()});
+  const r={requestId:q.requestId,op:q.op,ok:true,dispatchable:false,binding:q.binding,
+    vm:{vmId:pin.vmId,nics:0,offline:true},peer:pin.vmId+'/'+serviceId,guest:{dispatchable:false,network:{offline:true}}};
+  assert.equal(validateResponse(q,r),r);
+  for(const k of Object.keys(q.binding))
+    assert.throws(()=>validateResponse(q,{...r,binding:{...r.binding,[k]:null}}));
+  for(const bad of [{peer:'other'},{requestId:randomUUID()},{dispatchable:true},{vm:{...r.vm,nics:1}}])
+    assert.throws(()=>validateResponse(q,{...r,...bad}));
+});

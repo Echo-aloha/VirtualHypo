@@ -1,0 +1,85 @@
+// Launched only by the protected Linux DR window after its platform readback.
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {lstatSync,readFileSync,realpathSync} from 'node:fs';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+
+export async function runRecovery(base,kit,app,args){
+  const [operation,approval,actor,action,encoded]=args;
+  assert.equal(args.length,5);
+  assert.match(operation,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+  assert.match(approval,/^[a-f0-9]{64}$/);
+  const at=name=>path.join(kit,'recovery-'+operation,name);
+  const imported=name=>import(pathToFileURL(path.join(app,name+'.mjs')).href);
+  const [{files},{digest},{authorize,dbId},{target,storeId},recovery]=await Promise.all(
+    ['service-storage','task-model','dev-policy','e-profile','linux-recovery'].map(imported));
+  function bytes(file){
+    const st=lstatSync(file);
+    assert.ok(st.isFile()&&st.nlink===1&&st.size<=4194304&&realpathSync(file).toLowerCase()===file.toLowerCase());
+    return readFileSync(file);
+  }
+  const read=file=>JSON.parse(bytes(file));
+  const sha=file=>createHash('sha256').update(bytes(file)).digest('hex');
+  const plan=read(at('plan.json')),anchor=read(at('guest-security.json'));
+  assert.ok(plan.operationId===operation&&plan.operatorSid===actor&&plan.vmId===target.vmId&&
+    plan.dbId===dbId&&plan.storeId===storeId);
+  recovery.validateRecoveryPlan(plan,approval,Date.now(),action!=='Observe');
+  recovery.verifyRecoveryAnchor(plan,anchor);
+  const {config,anchor:authority}=files(base,'linux'),cfg=read(config);
+  const linux=path.join(base,'linux'),root=path.join(base,'admin','dev-a1');
+  const journalFile=at('stages.sqlite');
+  if(action==='Observe'){
+    return {stages:recovery.RecoveryJournal.observe(journalFile,plan,approval,anchor),
+      reservation:recovery.recoveryReservation(authority,operation)};
+  }
+  const grantFile=path.join(linux,'config','dev.json'),grant=read(grantFile);
+  authorize(grant,grant.owner);
+  assert.ok(grant.type==='PERMANENT'&&grant.revision===2&&grant.production===false&&sha(grantFile)===plan.policy);
+  for(const marker of [path.join(root,'revoked'),path.join(root,'power.pending'),path.join(linux,'config','dev.revoked')]){
+    assert.equal(lstatSync(marker,{throwIfNoEntry:false}),undefined);
+  }
+  const facts=JSON.parse(Buffer.from(encoded,'base64').toString('utf8'));
+  const state=new recovery.RecoveryJournal(journalFile,plan,approval,anchor);
+  try{
+    if(['FENCED','OLD_ISOLATED'].includes(action))return state.record(action,facts);
+    if(action==='VerifyTarget'||action==='TARGET_BOUND'){
+      recovery.verifyRecoveryTarget(plan,approval,state.read('OLD_ISOLATED'),read(at('target-attestation.json')),facts);
+      return action==='VerifyTarget'?facts:state.record(action,facts);
+    }
+    if(action==='READY_CLOSED'){
+      const ready=recovery.verifyRecoveryReady(plan,approval,state.read('ARCHIVED'),facts);
+      return state.record(action,ready);
+    }
+    const reservation=recovery.recoveryReservation(authority,operation);
+    if(reservation?.released===1){
+      assert.equal(action,'Archive');
+      assert.equal(reservation.approval,approval);
+      const archived=state.read('ARCHIVED');
+      assert.ok(archived&&digest(archived)===digest(facts));
+      return archived;
+    }
+    assert.ok(['Retire','Archive'].includes(action));
+    const pending=path.join(root,'pending.json'),archivedFile=at('pending.original.json');
+    if(action==='Retire')assert.equal(sha(pending),plan.proof.pendingHash);
+    else assert.equal(sha(archivedFile),plan.proof.pendingHash);
+    return recovery.withRecoveryWriter(cfg,authority,base,plan,approval,context=>{
+      const complete=state.read('ARCHIVED');
+      if(complete){
+        assert.equal(action,'Archive');
+        assert.equal(digest(complete),digest(facts));
+        assert.equal(digest(context.store.get(actor,plan.proof.jobId).reset),state.read('RETIRED').proofDigest);
+        context.journal.releaseRecovery(operation,approval);
+        return complete;
+      }
+      const {facts:retired,permit}=recovery.commitRecovery(state,context);
+      if(action==='Retire')return retired;
+      assert.equal(lstatSync(pending,{throwIfNoEntry:false}),undefined);
+      assert.equal(facts.pendingHash,plan.proof.pendingHash);
+      context.store.archiveResetInput(permit,path.join(linux,'state','project-v2.sqlite'));
+      const archived=state.record('ARCHIVED',facts);
+      context.journal.releaseRecovery(operation,approval);
+      return archived;
+    });
+  }finally{state.close();}
+}

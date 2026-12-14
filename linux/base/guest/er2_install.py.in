@@ -1,0 +1,359 @@
+"""ER2 offline installer. No arbitrary guest commands or task runner."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import sys
+import time
+import uuid
+
+SEED = Path("/mnt/er2")
+ROOT = Path("/mnt") / ("target-er2-" + uuid.uuid4().hex)
+sys.path.insert(0, str(SEED / "guest"))
+import c1_probe as probe
+
+STATE = {"step": "startup"}
+KEY = (SEED / "channel.key").read_bytes()
+PIN = probe.decode((SEED / "binding.json").read_bytes())
+probe.validate_binding(PIN)
+
+
+def need(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def run(*args):
+    return subprocess.run(args, capture_output=True, check=True, text=True, timeout=30).stdout
+
+
+def report(server, phase, seconds):
+    # Only authenticated hello can read the fixed bootstrap result. It carries no commands.
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        try:
+            server.settimeout(probe.remaining(end))
+            conn, peer = server.accept()
+            with conn:
+                stop = min(end, time.monotonic() + 6)
+                need(peer[0] == socket.VMADDR_CID_HOST, "CID")
+                length = int.from_bytes(probe.read_exact(conn, 4, stop), "big")
+                q = probe.unpack(KEY, probe.read_exact(conn, length, stop))
+                now = time.time_ns() // 1_000_000
+                need(q.keys() == probe.FIELDS and q["op"] == "hello" and q["payload"] == {}
+                     and q["major"] == 3 and q["minor"] == 0 and q["binding"] == PIN
+                     and probe.valid_uuid(q["requestId"]) and now < q["deadlineUtc"] <= now+10000,
+                     "REQUEST")
+                reply = {**q, "payload": {"phase": phase, **STATE}}
+                conn.settimeout(probe.remaining(stop))
+                conn.sendall(probe.pack(KEY, reply, "guest"))
+                return
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            continue
+    raise TimeoutError("BOOTSTRAP_TIMEOUT")
+
+
+def disks():
+    return json.loads(run("lsblk", "--bytes", "--json", "-o",
+                          "NAME,TYPE,SIZE,FSTYPE,MOUNTPOINT,PATH"))["blockdevices"]
+
+
+def attach():
+    STATE["step"] = "wait-copy"
+    for _ in range(90):
+        ds = [d for d in disks() if d["type"] == "disk"]
+        need(len(ds) in (1, 2), "DISK_COUNT")
+        if len(ds) == 2:
+            target, = [d for d in ds if int(d["size"]) == 32*1024**3]
+            need(target["path"] == "/dev/sdb" and not target["mountpoint"], "DISK")
+            run("udevadm", "settle", "--timeout=10")
+            parts = [p for p in disks() if p["name"] == target["name"]][0].get("children", [])
+            if parts:
+                need(all(not p["mountpoint"] for p in parts), "MOUNTED")
+                expected = {1: 33284931072, 14: 4194304, 15: 111149056, 16: 957350400}
+                layout = {p["path"]: int(p["size"]) for p in parts if p["type"] == "part"}
+                if len(parts) < 4:
+                    time.sleep(1)
+                    continue
+                need(len(parts) == 4 and layout == {f"/dev/sdb{k}": n for k, n in expected.items()},
+                     "PARTITION_LAYOUT")
+                ext = {p["path"] for p in parts if p["fstype"] == "ext4"}
+                need(ext == {"/dev/sdb1", "/dev/sdb16"}, "PARTITION_FS")
+                STATE["rootPartition"] = 1
+                return "/dev/sdb1"
+        time.sleep(1)
+    raise TimeoutError("NO_TARGET")
+
+
+def safe(name):
+    p = ROOT / name
+    need(not Path(name).is_absolute() and ".." not in Path(name).parts and
+         p.parent.resolve().is_relative_to(ROOT) and p.parent == p.parent.resolve(), "PATH")
+    return p
+
+
+def regular(name):
+    p = safe(name)
+    need(not p.is_symlink() and p.is_file() and p.stat().st_nlink == 1, "FILE")
+    return p
+
+
+def create(name, content, mode=0o644):
+    p = safe(name)
+    with p.open("xb") as out:
+        os.fchmod(out.fileno(), mode)
+        out.write(content)
+        out.flush()
+        os.fsync(out.fileno())
+
+
+import sqlite3
+from d_model import sha, digest, encode, AGENT, TASK
+
+VM = "@@VH_GUID_1@@"
+MACHINE = "@@VH_HEX_2@@"
+APP = "usr/local/lib/vh3d"
+CFG = "etc/vh3d"
+DB = "var/lib/vh3receipts"
+WORK = "var/lib/vh3work"
+UNITS = "etc/systemd/system/"
+WANTS = UNITS+"multi-user.target.wants/"
+FILES = ("c1_probe.py","d_model.py","d_agent.py","d_supervisor.py","d_runner.py","d_gate.py","d_checks.py")
+SERVICES = ("vh3-agent.service","vh3-supervisor.service","vh3-preflight.service","vh3tasks.slice",
+            "var-lib-vh3work.mount")
+
+OLD = {
+    "d_model.py": "@@VH_HEX_3@@",
+    "d_runner.py": "@@VH_HEX_4@@",
+    "d_gate.py": "@@VH_HEX_5@@",
+    "d_supervisor.py": "@@VH_HEX_6@@",
+    "d_agent.py": "@@VH_HEX_7@@",
+    "d_checks.py": "@@VH_HEX_8@@",
+    "vh3tasks.slice": "@@VH_HEX_9@@",
+    "var-lib-vh3work.mount": "@@VH_HEX_10@@",
+    "vh3-supervisor.service": "@@VH_HEX_11@@",
+    "vh3-preflight.service": "@@VH_HEX_12@@",
+    "vh3-agent.service": "@@VH_HEX_13@@",
+    "c1_probe.py": "@@VH_HEX_14@@"
+}
+STORE = "@@VH_GUID_15@@"
+
+
+
+import base64
+import stat
+from er2_recovery import ATTEMPT, CAPTURE, BOOT, original
+
+MAINT = "usr/local/lib/vh3-maint"
+POLICY = probe.decode((SEED/"permit.json").read_bytes())
+
+
+def audit():
+    history = json.loads((SEED/"history.json").read_bytes())
+    attempts = {item["binding"]["attemptId"]:item for item in history}
+    need(len(attempts) == len(history) == 12 and regular(CFG+"/store.id").read_text() == STORE, "STORE")
+    need({p.name for p in safe(DB).iterdir()} ==
+         {"receipts.db","head","checks.json","writer.json"} |
+         {"launch-"+a+".json" for a in (*attempts,ATTEMPT)}, "LEDGER_FILES")
+    need(json.loads(regular(DB+"/writer.json").read_bytes()) == POLICY["oldWriter"], "WRITER")
+    base = digest(PIN)
+    db = sqlite3.connect(regular(DB+"/receipts.db").as_uri()+"?mode=ro",uri=True)
+    try:
+        db.execute("PRAGMA trusted_schema=OFF")
+        need(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)] and
+             db.execute("SELECT * FROM identity").fetchall() == [(STORE,base)],"IDENTITY")
+        rows = {a:{} for a in (*attempts,ATTEMPT)}
+        seq, chain = 0, base
+        for i,a,k,t,v,h in db.execute("SELECT * FROM audit ORDER BY seq"):
+            need(a in rows and k not in rows[a] and i == seq+1 and h == digest([chain,i,a,k,t,sha(v)]), "CHAIN")
+            rows[a][k] = json.loads(v)
+            seq,chain = i,h
+        need(seq == 96 and regular(DB+"/head").read_bytes() == encode([STORE,seq,chain]), "HIGH_WATER")
+        for a,item in attempts.items():
+            row = rows[a]
+            need("fault" not in row and row["intent"]["binding"] == item["binding"] and
+                 row["receipt"]["success"] is True and row["receipt"]["cleanupOpId"] == item["cleanupOpId"] and
+                 digest(row["receipt"]) == item["receiptDigest"] and digest(row["result"]["body"]) == item["resultDigest"] and
+                 regular(DB+"/launch-"+a+".json").read_bytes() == encode(row["start"]) and
+                 digest(row["start"]) == item["launchDigest"], "HISTORY")
+        row = rows[ATTEMPT]
+        need(original(ATTEMPT,row) and digest(row["intent"]["binding"]) == POLICY["bindingDigest"]
+             and regular(DB+"/launch-"+ATTEMPT+".json").read_bytes() == encode(row["start"])
+             and set(row) == {"intent","decision","start","result"}, "ORIGINAL")
+        return chain
+    finally:
+        db.close()
+
+
+def inspect():
+    STATE["step"] = "attest"
+    need(sha(regular("etc/machine-id").read_bytes().strip()) == MACHINE and PIN["vmId"] == VM and
+         regular(CFG+"/binding.json").read_bytes() == (SEED/"binding.json").read_bytes(), "PIN")
+    chain = audit()
+    need(os.readlink(safe(UNITS+"virtualhypo-agent.service")) == "/dev/null" and
+         not os.path.lexists(safe(WANTS+"vh-c1-probe.service")) and
+         os.readlink(safe(WANTS+"vh3-agent.service")) == "../vh3-agent.service" and
+         not any(safe("var/lib/virtualhypo/work").iterdir()) and not any(safe(WORK).iterdir()),"STATE")
+    for name,num in (("vh3task",TASK),("vh3agent",AGENT)):
+        users = [line.split(":") for line in regular("etc/passwd").read_text().splitlines()]
+        match, = [u for u in users if name == u[0] or str(num) in u[2:4]]
+        need(match[0] == name and match[2:4] == [str(num)]*2 and
+             match[-2:] == ["/nonexistent","/usr/sbin/nologin"],"ACCOUNT")
+        for line in regular("etc/group").read_text().splitlines():
+            need(name not in line.split(":")[3].split(","),"SUPPLEMENTARY")
+    for name in (*FILES,*SERVICES):
+        f = regular((APP+"/" if name in FILES else UNITS)+name)
+        need(sha(f.read_bytes()) == OLD[name] and f.stat().st_uid == 0 and not f.stat().st_mode & 0o022,"DEPLOYMENT")
+    users = [line.split(":") for line in regular("etc/passwd").read_text().splitlines()]
+    groups = [line.split(":") for line in regular("etc/group").read_text().splitlines()]
+    need(not any(r[0] == "vh3maint" for r in users+groups)
+         and not any(r[0] != 'root' and r[2] == '0' for r in users), "ACCOUNT_COLLISION")
+    approved = {"ubuntu","root","@@VH_SERVICE_ACCOUNT_16@@"}
+    for g in groups:
+        if g[0] in ("sudo","admin","wheel"):
+            need(set(filter(None,g[3].split(","))) <= approved, "UNKNOWN_ADMIN")
+    need(any(g[0] == "sudo" for g in groups), "NO_SUDO")
+    for svc in ("ssh.service","ssh.socket"):
+        need(os.readlink(safe(UNITS+svc)) == "/dev/null", "SSH")
+    for item in ("etc/vh3-maint", MAINT, CFG+"/er2.json", CFG+"/er-maintenance.json",
+                 APP+"/er2_recovery.py", UNITS+"vh3-maint.service", WANTS+"vh3-maint.service",
+                 APP+"/d_model.py.prior-er2", APP+"/d_supervisor.py.prior-er2"):
+        need(not os.path.lexists(safe(item)), "EXISTING")
+    for leaf in ("usr/bin/passwd","usr/bin/sudo","usr/bin/bash"):
+        need(regular(leaf).stat().st_uid == 0, "SYSTEM_TOOL")
+    need(regular("etc/cloud/cloud-init.disabled").stat().st_uid == 0 and
+         os.statvfs(ROOT).f_bavail*os.statvfs(ROOT).f_frsize > 128*1024**2, "PRECHECK")
+    verify_account()
+    return chain
+
+def verify_account():
+    # ER2-01 already completed passwd. This window must never set or reset a credential.
+    user, = [r.split(":") for r in regular("etc/passwd").read_text().splitlines() if r.startswith("@@VH_SERVICE_ACCOUNT_17@@:")]
+    need(1000 <= int(user[2]) < 60000 and int(user[2]) not in (38101,38102) and
+         user[-2:] == ["@@VH_PROFILE_18@@","/bin/bash"], "USER")
+    groups = [r.split(":")[0] for r in regular("etc/group").read_text().splitlines()
+              if "@@VH_SERVICE_ACCOUNT_19@@" in r.split(":")[3].split(",")]
+    need(groups == ["sudo"],"ADMIN_GROUPS")
+    # Static sudo policy is checked here. The owner verifies the prompt on the real boot.
+    policy = regular("etc/sudoers").read_text().splitlines()
+    need(any(re.fullmatch(r"%sudo\s+ALL\s*=\s*\(ALL:ALL\)\s+ALL", s.strip()) for s in policy),
+         "SUDO_RULE")
+    rules = list(policy)
+    for item in safe("etc/sudoers.d").iterdir():
+        if "." not in item.name and not item.name.endswith("~"):
+            rules.extend(regular("etc/sudoers.d/"+item.name).read_text().splitlines())
+    for s in rules:
+        s = s.strip()
+        if not s or s.startswith("#"):
+            continue
+        need("@@VH_SERVICE_ACCOUNT_20@@" not in s and "!authenticate" not in s and "exempt_group" not in s and
+             not ("NOPASSWD" in s and not re.match(r"^ubuntu\s+",s)), "SUDO_SCOPE")
+    primary, = [r.split(":") for r in regular("etc/group").read_text().splitlines() if r.startswith("@@VH_SERVICE_ACCOUNT_21@@:")]
+    need(primary[2] == user[3] and primary[2] not in ("0","38101","38102"), "PRIMARY_GROUP")
+    home = safe("home/@@VH_SERVICE_ACCOUNT_22@@")
+    need(home.is_dir() and not home.is_symlink() and home.stat().st_uid == int(user[2])
+         and not os.path.lexists(home/".ssh"),"HOME")
+    need(stat.S_IMODE(home.stat().st_mode) == 0o700 and
+         len([r for r in regular("etc/passwd").read_text().splitlines()
+              if r.split(":")[2] == user[2]]) == 1, "ACCOUNT_CONFLICT")
+    return int(user[2])
+
+
+def install(srv, chain, secret):
+    STATE["step"] = "verify_account"
+    uid = verify_account()
+    need(run("chroot",str(ROOT),"/usr/bin/passwd","-S","@@VH_SERVICE_ACCOUNT_23@@").split()[:2] ==
+         ["@@VH_SERVICE_ACCOUNT_24@@","P"], "PASSWORD_STATUS")
+    STATE.update(step="verified",accountUid=uid)
+    report(srv,"EXISTING_ACCOUNT",90)
+    need(POLICY["expires"] > time.time_ns()//1000000, "EXPIRED")
+    STATE["step"] = "deploy"
+    for directory,mode in ((MAINT,0o755),("etc/vh3-maint",0o700)):
+        safe(directory).mkdir(mode=mode)
+        safe(directory).chmod(mode)
+    def put(src,dst,mode,group=0):
+        data = (SEED/"guest"/src).read_bytes()
+        create(dst,data,mode)
+        out = regular(dst)
+        os.chown(out,0,group)
+        need(out.read_bytes() == data and stat.S_IMODE(out.stat().st_mode)==mode, "COPY")
+    for leaf in ("er2_status.py","c1_probe.py"):
+        put(leaf,MAINT+"/"+leaf,0o644)
+    put("vh3-maint.service",UNITS+"vh3-maint.service",0o644)
+    create("etc/vh3-maint/channel.key",secret,0o600)
+    safe(WANTS+"vh3-maint.service").symlink_to("../vh3-maint.service")
+    put("er2_recovery.py",APP+"/er2_recovery.py",0o640)
+    create(CFG+"/er2.json",encode(dict(POLICY,chain=chain)),0o600)
+    for leaf,gid in (("d_model.py",AGENT),("d_supervisor.py",0)):
+        name = APP+"/"+leaf
+        put(leaf,name+".er2-new",0o640,gid)
+        regular(name).rename(safe(name+".prior-er2"))
+        # The renamed original retains its exact owner, group and mode.
+        regular(name+".er2-new").rename(safe(name))
+    os.sync()
+    need(audit() == chain, "LEDGER_DRIFT")
+    STATE.update(step="installed",chain=chain,highWater=96,oldMasked=True,history=12,unchanged=True,
+                 workBackingEmpty=True,accountSet=True,shutdownDigest=POLICY["shutdownDigest"])
+
+
+def main():
+    os.umask(0o077)
+    with socket.socket(socket.AF_VSOCK,socket.SOCK_STREAM) as srv:
+        srv.bind((socket.VMADDR_CID_ANY,probe.PORT))
+        srv.listen(2)
+        try:
+            need(PIN["vmId"]==VM and len(KEY)==32 and probe.network()["offline"] and
+                 POLICY["priorMaintenance"] == "@@VH_GUID_25@@" and
+                 POLICY["maintenanceId"] != POLICY["priorMaintenance"] and
+                 POLICY["oldBoot"] == BOOT and POLICY["captureDigest"] == CAPTURE and
+                 POLICY["issued"] <= time.time_ns()//1000000 < POLICY["expires"] and
+                 Path("/var/lib/cloud/data/instance-id").read_text().strip() ==
+                 "vh-er2-"+POLICY["maintenanceId"],"INSTANCE")
+            need(Path("/usr/bin/openssl").is_file(), "ENVIRONMENT")
+            ds = [d for d in disks() if d["type"]=="disk"]
+            need(len(ds)==1 and int(ds[0]["size"])==3758096384,"HELPER")
+            for n in ("d_model.py","d_supervisor.py","er2_recovery.py","er2_status.py"):
+                compile((SEED/"guest"/n).read_bytes(),n,"exec")
+            secret = os.urandom(32)
+            # Seal the new per-VM key to the administrator's single-use RSA public key.
+            sealed = subprocess.run(["/usr/bin/openssl","pkeyutl","-encrypt","-pubin","-inkey",
+                                     str(SEED/"public.pem"),"-pkeyopt","rsa_padding_mode:oaep",
+                                     "-pkeyopt","rsa_oaep_md:sha256","-pkeyopt","rsa_mgf1_md:sha256"],
+                                    input=secret,capture_output=True,timeout=10,check=True).stdout
+            need(len(sealed)==384,"WRAP")
+            STATE.update(probeContract=True,wrapped=base64.b64encode(sealed).decode(),
+                         maintenanceId=POLICY["maintenanceId"])
+            report(srv,"ER2_HELPER",180)
+            del STATE["wrapped"]
+            part=attach()
+            ROOT.mkdir(mode=0o700)
+            for mode in ("ro,noload","rw"):
+                run("mount","-t","ext4","-o",mode+",nodev,nosuid"+(",noexec" if mode.startswith("ro") else ""),part,str(ROOT))
+                try:
+                    STATE["step"] = "inspect"
+                    actual = inspect()
+                    if mode.startswith("ro"):
+                        initial = actual
+                    else:
+                        need(initial == actual and probe.network()["offline"], "DRIFT")
+                        install(srv,actual,secret)
+                finally:
+                    run("umount",str(ROOT))
+            ROOT.rmdir()
+            report(srv,"ER2_INSTALLED",390)
+        except Exception as exc:
+            import traceback
+            STATE["error"] = str(exc) if re.fullmatch("[A-Z_]{2,40}",str(exc)) else type(exc).__name__
+            STATE["line"] = traceback.extract_tb(exc.__traceback__)[-1].lineno
+            STATE["errno"] = getattr(exc,"errno",None)
+            if isinstance(exc,subprocess.CalledProcessError):
+                STATE.update(program=Path(exc.cmd[0]).name,exit=exc.returncode)
+            report(srv,"FAILED",390)
+            raise
+
+
+if __name__ == "__main__":
+    main()

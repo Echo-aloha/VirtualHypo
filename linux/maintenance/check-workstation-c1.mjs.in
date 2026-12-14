@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFileSync, writeFileSync} from 'node:fs';
+import path from 'node:path';
+
+const original = readFileSync(String.raw`@@VH_HOST_ROOT_1@@\VirtualHypoV3-Dev\A1\Controller\src\c1-controller.mjs`);
+const hash = data => createHash('sha256').update(data).digest('hex').toUpperCase();
+assert.equal(hash(original),'@@VH_HEX_2@@');
+const retired='0000c301-facb-11e6-bd58-64006a7986d3';
+const fresh='0000c351-facb-11e6-bd58-64006a7986d3';
+const code=original.toString('utf8');
+assert.equal(code.split(retired).length,2);
+const newSource=Buffer.from(code.replace(retired,fresh));
+const asModule = source => import('data:text/javascript;base64,'+source.toString('base64'));
+const oldModule=await asModule(original);
+const updated=await asModule(newSource);
+const start={vmId:'@@VH_GUID_3@@',deploymentId:'@@VH_GUID_4@@',
+  controllerInstanceId:'@@VH_GUID_5@@',nodeId:'@@VH_GUID_6@@',
+  controllerEpoch:54,configGeneration:2,serviceId:fresh};
+assert.throws(()=>oldModule.validatePin(start),{message:'INVALID_C1_BINDING'});
+updated.validatePin(start);
+assert.throws(()=>updated.validatePin({...start,serviceId:retired}),{message:'INVALID_C1_BINDING'});
+assert.throws(()=>updated.validatePin({...start,vmId:'@@VH_GUID_7@@'}),{message:'INVALID_C1_BINDING'});
+writeFileSync(path.join(import.meta.dirname,'c1-workstation.mjs'),newSource);
+console.log(JSON.stringify({status:'SIMULATED_C1_BINDING_PASSED',sha256:hash(newSource),dispatchable:false}));

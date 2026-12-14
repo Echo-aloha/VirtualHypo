@@ -1,0 +1,575 @@
+# Protected copy only, loaded by dr-launch after manifest verification.
+$vault=$drVault
+$helperDisk="$vault\maintenance.vhdx"
+$trial="$vault\trial.vhdx"
+$workDisk="$dest\disks\work.vhdx"
+$stop="$root\stop"
+$tools="$base\A1C\Adapter"
+$seedTool="$originalRoot\New-SeedIso.ps1"
+$helperSource="$dest\disks\maintenance.vhdx"
+$after=$Action -ceq 'Verify'
+$scope=@{op=[guid]::NewGuid().ToString('D');vm="$vmId";end=(NowMs)+10800000;sessions=0
+ program=$pins['deploy/dr-window.ps1'];active=$pins['docs/manifests/dr-session-active.sha256']
+ adapter=$pins['deploy/dev-adapter.ps1'];resetTool=$pins['deploy/dr-reset.mjs']
+ policy='@@VH_HEX_1@@'}
+function Record($line){
+ if(!$after){[IO.File]::AppendAllText("$resume\events.log",([datetime]::UtcNow.ToString('o')+' '+$line+[char]10),$utf)}
+ $report.WriteLine($line)
+}
+function Lower($p){(Digest $p).ToLowerInvariant()}
+function OffDrive($path){
+ $v=Offline
+ $d=@(Get-VMHardDiskDrive -VM $v)
+ Need ($v.State -eq 'Off' -and $d.Count -eq 1 -and $d[0].Path -ieq $path -and
+  $d[0].ControllerType -eq 'SCSI' -and !$d[0].ControllerNumber -and !$d[0].ControllerLocation -and
+  !(Get-VMDvdDrive -VM $v) -and !(Get-VHD -Path $path).Attached) 'OFF_MEDIA'
+ return $d[0]
+}
+function Idle($held){
+ $s=FixedRegistration Linux
+ $w=FixedRegistration Windows
+ $task=Get-ScheduledTask -TaskPath '\' -TaskName $taskName
+ $api=New-Object -ComObject 'Schedule.Service';$api.Connect()
+ Need ($s.State -eq 'Stopped' -and !$s.ProcessId -and $w.State -eq 'Stopped' -and $w.StartMode -eq 'Manual' -and
+  $s.StartMode -eq $(if($held){'Disabled'}else{'Manual'}) -and
+  $task.State -eq $(if($held){'Disabled'}else{'Ready'}) -and !$api.GetFolder('\').GetTask($taskName).GetInstances(0).Count -and
+  (Test-Path $stop) -eq $held -and (!$held -or [IO.File]::ReadAllText($stop) -ceq $scope.op) -and
+  (Lower $grantFile) -ceq $scope.policy -and [IO.File]::ReadAllText("$root\policy.sha256") -ceq (Digest $grantFile) -and
+  [IO.File]::ReadAllText("$linux\config\dev.current") -ceq $scope.policy) 'NOT_IDLE'
+ foreach($p in "$root\power.pending","$root\pending.json","$root\revoked","$linux\config\dev.pause","$linux\config\dev.revoked","$linux\config\armed.json"){Need (!(Test-Path $p)) 'PENDING'}
+ $g=Json $grantFile
+ Need ($g.owner -ceq $user.Value -and $g.type -ceq 'PERMANENT' -and $g.revision -eq 2 -and !$g.production -and !$g.expires -and
+  $g.vmId -ceq "$vmId" -and $g.installation -ceq $installation -and $g.dbId -ceq $jobDb -and $g.storeId -ceq $guestDb) 'GRANT'
+}
+function DbPins {
+ $db=@{}
+ foreach($n in 'jobs.sqlite','authority.sqlite','project-v2.sqlite'){
+  $p="$linux\state\$n";Plain $p
+  foreach($suffix in '-journal','-wal','-shm'){Need (!(Test-Path "$p$suffix")) 'SIDECAR'}
+  $db[$n]=Digest $p
+ }
+ return $db
+}
+function StableDb {
+ $db=DbPins
+ foreach($n in $db.Keys){Need ($db[$n] -ceq $script:dbPins[$n]) 'DB_DRIFT'}
+ return $db
+}
+function InspectState {
+ $script:dbPins=DbPins
+ Need ((Digest "$app\build\node.exe") -ceq $nodeHash -and (Digest "$kit\deploy\dr-state.mjs") -ceq $pins['deploy/dr-state.mjs']) 'STATE_PIN'
+ $r=& "$app\build\node.exe" --no-warnings "$kit\deploy\dr-state.mjs"
+ Need (!$LASTEXITCODE -and $r -is [string]) 'DATABASE'
+ $null=StableDb
+ Record "STATE $r"
+ return ($r|ConvertFrom-Json -AsHashtable)
+}
+function MapCheck($current){
+ foreach($p in $tools,"$tools\C1Channel.cs","$tools\dev-adapter.ps1","$root\tools.adapter.sha256"){Private $p}
+ $listHash=if($current){$scope.active}else{'@@VH_HEX_2@@'}
+ $adapterHash=if($current){$scope.adapter}else{'@@VH_HEX_3@@'}
+ Need ((Digest "$root\active.sha256") -ceq $listHash -and (Digest "$tools\dev-adapter.ps1") -ceq $adapterHash -and
+  [IO.File]::ReadAllText("$root\tools.adapter.sha256") -ceq $adapterHash -and
+  (Digest "$tools\C1Channel.cs") -ceq '@@VH_HEX_4@@') 'INSTALL'
+ VerifyFiles
+}
+function Preflight {
+ Record "BEGIN $Action op=$($scope.op) manifest=$Manifest"
+ Protection
+ Private $root
+ foreach($p in $top,$dest,"$dest\disks","$dest\provision",$disk){Plain $p}
+ Need (!(Test-Path $proofReg) -and (Get-ItemProperty $reg).ElementName -ceq '@@VH_HOSTNAME_5@@ C1 Offline Probe' -and
+  (Get-ItemProperty "$parentReg\$mgmtSvc").ElementName -ceq '@@VH_HOSTNAME_6@@ ER2 read-only maintenance') 'ENDPOINTS'
+ $null=OffDrive $disk
+ Idle $false
+ MapCheck $after
+ foreach($role in $roles){ServicePermission $role}
+ TaskPermission
+ OwnVm
+ try{
+  $script:initial=InspectState
+  if($after){return}
+  CheckDiskAcl (Get-Acl $disk)
+  $m=Get-VHD $disk
+  Need ($m.DiskIdentifier -ieq $diskId -and !$m.ParentPath -and $m.VhdType -eq 'Dynamic' -and $m.Size -eq 32GB) 'ORIGINAL'
+  Budget
+  foreach($p in $helperSource,$seedTool){Plain $p}
+  Need ((Digest $seedTool) -ceq '@@VH_HEX_7@@' -and
+   (Digest $helperSource) -ceq '@@VH_HEX_8@@' -and
+   !(Get-VHD $helperSource).Attached -and !(Get-VHD $helperSource).ParentPath) 'HELPER_IMAGE'
+  foreach($p in $vault,$workDisk,"$dest\disks\original.vhdx","$dest\provision\dr-02-disk-capture.iso","$dest\provision\dr-02-disk-bind.iso"){Need (!(Test-Path $p)) 'EXISTS'}
+  if(!(Test-Path "$dest\recovery")){Fresh "$dest\recovery"}
+  Plain "$dest\recovery"
+  Fresh $vault
+  $scope.floorEpoch=$initial.epoch+1
+  $scope.high=$initial.high
+  $scope.history=$initial.history
+  $scope.retired=$initial.retired
+  $scope.source=Digest $disk
+  $scope.epoch=$initial.epoch
+  SaveText "$kit\prior.json" (@{db=$dbPins;state=$initial;disk=$scope.source;op=$scope.op}|ConvertTo-Json -Depth 6)
+  Add-Type -Path "$kit\native\Er3Proof.cs"
+ }finally{$lease.Dispose()}
+}
+function Hold {
+ Idle $false
+ $null=OffDrive $disk
+ $null=StableDb
+ SaveText $stop $scope.op
+ Mode Linux disabled
+ $null=Disable-ScheduledTask -TaskName $taskName -TaskPath '\'
+ Idle $true
+ $null=StableDb
+ Record "HELD sessions=$($scope.sessions)"
+}
+function ReleaseDemand {
+ Protection
+ Idle $true
+ $null=OffDrive $disk
+ Need (!(Test-Path $proofReg)) 'PROOF_LEAK'
+ MapCheck $true
+ OwnVm
+ try{CheckRunningDisk $drPin}finally{if($script:parentRead){$script:parentRead.Dispose();$script:parentRead=$null};$lease.Dispose()}
+ $r=if(!$scope.sessions){SessionState held}else{InspectState}
+ Need ($r.history -ceq $scope.history -and $r.retired -eq ($scope.retired+$scope.sessions) -and
+   $r.epoch -eq $scope.epoch) 'HEAD'
+ $scope.epoch=$r.epoch
+ $null=Enable-ScheduledTask -TaskPath '\' -TaskName $taskName
+ $archiveStop=if(!$scope.sessions){"$resume\stop-0"}else{"$kit\stop-$($scope.sessions)"}
+ [IO.File]::Move($stop,$archiveStop)
+ Mode Linux demand
+ Idle $false
+ Record "DEMAND epoch=$($r.epoch)"
+}
+function DiskFacts {
+ foreach($p in $disk,"$dest\disks\original.vhdx",$workDisk,$drBase){
+  try{
+   $name=[IO.Path]::GetFileName($p)
+   if(!(Test-Path -LiteralPath $p -ErrorAction Stop)){Record "DISK $name absent";continue}
+   Plain $p
+   $acl=VaultSnapshot (Get-Acl -LiteralPath $p)
+   Record "DISK $name file=$([DrFile]::Id($p)) bytes=$((Get-Item -LiteralPath $p).Length) acl=$(Hash $utf.GetBytes($acl.sddl)) aces=$($acl.aces.Count)"
+  }catch{Record "DISK unavailable hr=$($_.Exception.GetBaseException().HResult)"}
+ }
+ foreach($flag in 'reset.bound','reset.started','reset.completed','running.json'){
+  Record "STATE $flag present=$(Test-Path -LiteralPath "$kit\$flag" -ErrorAction Stop)"
+ }
+}
+function StepDiagnostic($stage,$rc,$result,$marked,$sha){
+ $facts=@(foreach($line in $result){
+  if($line -is [string] -and $line -cmatch '\ADR_FAIL code=[A-Z][A-Z0-9_]{1,55} type=[A-Za-z0-9_]{1,64} hr=-?\d+ trace=(?:dev-common|dr-window|entry):\d+(?:,(?:dev-common|dr-window|entry):\d+){0,4}\z'){$line}
+ })
+ $fact=if($facts.Count -eq 1){$facts[0]}else{'DR_FAIL code=UNCLASSIFIED'}
+ $moves=@($result | Where-Object {$_ -is [string] -and $_ -cin 'DR_MOVE ORIGINAL','DR_MOVE CHILD'})
+ Record "CHILD stage=$stage exit=$rc marker=$marked out=$sha moves=$($moves -join ',') $fact"
+}
+function Step([ValidateSet('Finish')]$stage){
+ Need ($scope.op -ceq $migrationId -and [IO.File]::ReadAllText($resumeOnce) -ceq $resumeOp) 'ATTEMPT'
+ Idle $true
+ Need (!(Test-Path $proofReg)) 'PROOF_LEAK'
+ $null=OffDrive $(if($stage -eq 'Return'){$trial}else{$disk})
+ $current=Digest $disk
+ Need ($current -ceq $scope.source) 'SOURCE_DRIFT'
+ if($stage -eq 'Stage'){$scope.original=$current}
+ if($stage -eq 'CommitReset'){
+  $proof=[ordered]@{baseline=$scope.baseline;chain=$scope.chain;dbId=$jobDb;eventId=$initial.eventId
+   expires=(NowMs)+890000;floorEpoch=$scope.floorEpoch;guestBindingDigest=$scope.binding;high=$scope.high
+   image=$scope.image;isolated=$true;offline=$true;operationId=$scope.op;operatorSid=$user.Value
+   policy=$scope.policy;seq=$initial.seq;storeId=$guestDb;vmId="$vmId"}
+  SaveText "$kit\reset.json" ($proof|ConvertTo-Json -Compress)
+  $scope.resetFile=Lower "$kit\reset.json"
+  $scope.proof=$scope.resetFile
+ }
+ $ticket=NewStepTicket $stage $scope (StableDb) $current (NowMs)
+ $ticket.attemptId=$resumeOp
+ SaveText "$resume\window.json" ($ticket|ConvertTo-Json -Depth 8 -Compress)
+ $approval=Digest "$resume\window.json"
+ Record "STEP $stage approval=$approval"
+ $program="$resume\dr-window.ps1"
+ Need ($resume -ceq "$kit\session-resume-$resumeOp" -and (Digest $program) -ceq $scope.program) 'PROGRAM'
+ $result=& $pwshPath -NoProfile -NonInteractive -File $program -Action $stage -Approval $approval 2>&1
+ $rc=$LASTEXITCODE
+ $file="$resume\$stage.out"
+ SaveText $file ($result|Out-String -Width 4096)
+ $markerDir=if($stage -ceq 'Activate'){$resume}else{$kit}
+ $once="$markerDir\$stage-$($scope.op).once"
+ $marked=(Test-Path -LiteralPath $once) -and [IO.File]::ReadAllText($once) -ceq $approval
+ if($rc -or !$marked){
+  StepDiagnostic $stage $rc $result $marked (Digest $file)
+  throw "STOP_$stage"
+ }
+ [IO.File]::Move("$resume\window.json","$resume\$stage.ticket")
+ if($stage -eq 'Stage'){$scope.pair=Lower "$kit\reset.child"}
+ if($stage -eq 'Activate'){$scope.source=$scope.image.ToUpperInvariant()}
+}
+function GrantMedia($p,$rights){
+ Plain $p
+ $acl=Get-Acl -LiteralPath $p
+ $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($vmSid,$rights,'Allow'))
+ Set-Acl -LiteralPath $p -AclObject $acl
+ $after=Get-Acl -LiteralPath $p
+ $ok=$false
+ foreach($a in $after.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+  if($a.IdentityReference.Equals($vmSid) -and $a.AccessControlType -eq 'Allow'){$ok=$true}
+ }
+ Need $ok 'VM_MEDIA_ACCESS'
+}
+ function CloseProof {
+  if(!$script:registered){return}
+  $rk=Get-Item -LiteralPath $proofReg
+  Need ($rk.SubKeyCount -eq 0 -and $rk.ValueCount -eq 1 -and $rk.GetValue('ElementName') -ceq $proofLabel) 'PROOF_OWNER'
+  Remove-Item -LiteralPath $proofReg -Confirm:$false
+  Need (!(Test-Path $proofReg)) 'PROOF_REMOVE'
+  $script:registered=$false
+ }
+function ReceivePhase($phase,$seconds=180,$confirm='-'){
+ $end=[math]::Min([long]($expires-10000),[long]((NowMs)+1000*$seconds))
+ $nextLog=0
+ $lastError=$null
+ while((NowMs) -lt $end){
+  $q=[ordered]@{phase=$phase;run=$scope.op;requestId=[guid]::NewGuid().ToString('D');deadlineUtc=(NowMs)+8000;vm="$vmId";confirm=$confirm}
+   $frame=[VirtualHypo.ER3.Channel]::Pack($proofKey,$utf.GetBytes(($q|ConvertTo-Json -Compress)),'host')
+   $c=[VirtualHypo.ER3.Channel]::new(5000)
+   try{$raw=$c.Exchange($vmId,$frame)}
+   catch{
+    $ex=$_.Exception.GetBaseException()
+    $detail="type=$($ex.GetType().Name) hr=$($ex.HResult)"
+    if($ex -is [Net.Sockets.SocketException]){$detail+=" socket=$($ex.SocketErrorCode) native=$($ex.NativeErrorCode)"}
+    if($c.Stage -cne 'connect' -or $c.Sent -ne 0 -or
+       !($ex -is [Net.Sockets.SocketException] -or $ex -is [TimeoutException])){
+      Record "SYNC_ERROR phase=$phase stage=$($c.Stage) bytes=$($c.Sent) $detail"
+      throw
+    }
+    if($lastError -cne $detail -or (NowMs) -ge $nextLog){
+     $lastError=$detail
+     Record "WAIT phase=$phase connectOnly=true $detail secondsLeft=$([int](($end-(NowMs))/1000))"
+     $nextLog=(NowMs)+20000
+    }
+    Start-Sleep -Milliseconds 600
+    continue
+   }
+   $bytes=[VirtualHypo.ER3.Channel]::Unpack($proofKey,$raw,'guest')
+   $ans=$utf.GetString($bytes)|ConvertFrom-Json -AsHashtable -DateKind String
+  Need ($c.Peer -ceq "$vmId/$proofSvc" -and (NowMs) -lt $end) 'PEER'
+  CheckFrame $q $ans $scope.helperBoot (NowMs)
+  SaveBytes "$sd\$phase.proof" $raw
+  $scope.helperBoot=$ans.boot
+  Record "PROOF $role $phase boot=$($ans.boot) fact=$($ans.fact)"
+  return $ans.fact
+ }
+ throw "TIMEOUT_$phase"
+}
+function InvokeGate($what){
+ $digest=ReceivePhase $what 1500
+ Need ($digest -cmatch '^[a-f0-9]{64}$') 'GUEST_TICKET'
+ Idle $true
+ $null=StableDb
+ $null=CheckHelper 3
+ Need ((ReceivePhase ($what+'_go') 60 $digest) -ceq 'OK') 'ACK'
+ $result=ReceivePhase ($what+'_ok') 1800
+ if($what -eq 'bind'){
+  $fields='DR-PAIR-1',$scope.op,"$vmId",$jobDb,$guestDb,$scope.floorEpoch,$scope.high,$scope.chain,$scope.policy,$scope.baseline,$scope.pair
+  $binding=(Hash $utf.GetBytes(($fields -join '|'))).ToLowerInvariant()
+  Need ($result -ceq "BOUND $($scope.op) $($scope.high) $($scope.floorEpoch) $binding|DR_OK bind") 'BOUND'
+  $scope.binding=$binding
+ }else{
+  Need ($result -ceq $(if($what -eq 'layout'){'DR_MEDIA_OK layout'}else{"DR_OK $what"})) 'GUEST_STOP'
+ }
+}
+function CheckHelper($count,$state='Running'){
+ $v=Offline
+ $d=@(Get-VMHardDiskDrive -VM $v|Sort-Object ControllerLocation)
+ $dvd=@(Get-VMDvdDrive -VM $v)
+ Need ($v.State -eq $state -and $d.Count -eq $count -and $dvd.Count -eq 1 -and $dvd[0].Path -ieq $iso -and
+  $dvd[0].ControllerType -eq 'SCSI' -and $dvd[0].ControllerLocation -eq 3 -and !$dvd[0].ControllerNumber) 'ATTACH'
+ for($i=0;$i -lt $count;$i++){
+  Need ($d[$i].Path -ieq @($helperDisk,$disk,$target)[$i] -and $d[$i].ControllerType -eq 'SCSI' -and
+   !$d[$i].ControllerNumber -and $d[$i].ControllerLocation -eq $i) 'ORDER'
+ }
+ return $v
+}
+function MaintenanceBoot($v){
+ Need ((NowMs) -lt $scope.end) 'WINDOW'
+ $job=Start-VM -VM $v -AsJob -Confirm:$false
+ Need (($job|Wait-Job -Timeout 60).State -eq 'Completed') 'VM_START'
+ $null=$job|Receive-Job -ErrorAction Stop
+ Remove-Job -Job $job
+}
+function SaveHelperScreen([ValidateSet('old','failure')]$label){
+ try{
+  $v=Offline
+  Need ($v.State -eq 'Running' -and (Get-VMHardDiskDrive -VM $v -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 0).Path -ieq $helperDisk) 'HELPER_ONLY'
+  $ns='root/virtualization/v2'
+  $sys=Get-CimInstance -Namespace $ns -ClassName Msvm_ComputerSystem -Filter "Name='$vmId'"
+  $vs=@(Get-CimAssociatedInstance -InputObject $sys -ResultClassName Msvm_VirtualSystemSettingData |
+    Where-Object {$_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Realized'})
+  Need ($vs.Count -eq 1 -and $vs[0].VirtualSystemIdentifier -ieq "$vmId") 'VSSD'
+  $mgr=Get-CimInstance -Namespace $ns -ClassName Msvm_VirtualSystemManagementService
+  $thumb=Invoke-CimMethod -InputObject $mgr -MethodName GetVirtualSystemThumbnailImage -OperationTimeoutSec 10 -Arguments @{
+   TargetSystem=$vs[0];WidthPixels=[uint16]1024;HeightPixels=[uint16]768}
+  Need ($thumb.ReturnValue -eq 0 -and $thumb.ImageData.Length -eq 1024*768*2) 'THUMBNAIL'
+  SaveBytes "$resume\$label.rgb565" $thumb.ImageData
+  Record "SCREEN $label protected"
+ }catch{Record "SCREEN $label UNAVAILABLE"}
+}
+function Helper([ValidateSet('bind')]$role){
+ Idle $true
+ OwnVm
+ try{
+  $null=OffDrive $helperDisk
+  Protection
+  $null=StableDb
+  Need ((Digest $disk) -ceq $scope.source) 'DISK_CHANGED'
+  $vmSid=[Security.Principal.NTAccount]::new("NT VIRTUAL MACHINE\$vmId").Translate([Security.Principal.SecurityIdentifier])
+  $sd="$resume\$role";Fresh $sd
+  $seed="$sd\seed";Fresh $seed;Fresh "$seed\guest"
+  $iso="$dest\provision\dr-02-bind-$resumeOp.iso"
+  $expires=[math]::Min([long]$scope.end,[long]((NowMs)+3599000))
+  $proofKey=[Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
+  $proofLabel="VirtualHypo DR $role $resumeOp"
+  $target=if($role -ceq 'capture'){$drBase}else{$workDisk}
+  $oldBoot=$scope.helperBoot
+  $scope.helperBoot=$null
+  $cfg=@{role=$role;attemptId=$resumeOp;expires=$expires;operationId=$scope.op;vmId="$vmId";storeId=$guestDb;dbId=$jobDb
+   policy=$scope.policy;floorEpoch=$scope.floorEpoch;high=$scope.high;pins=@{}
+   identity=@{nodeId=$prior.nodeId;configGeneration=2;deploymentId=$prior.deploymentId;serviceId=$svc;vmId="$vmId"}}
+  if($role -ceq 'capture'){
+   Need (!(Get-VHD $target).ParentPath -and (Get-VHD $target).Size -eq 32GB) 'NEW_BASE'
+   [IO.File]::Copy($helperSource,$helperDisk,$false)
+   Need ((Digest $helperDisk) -ceq '@@VH_HEX_9@@') 'HELPER_COPY'
+   Set-VHD -Path $helperDisk -ResetDiskIdentifier -Force -Confirm:$false
+   Need ((Get-VHD $helperDisk).DiskIdentifier -ine (Get-VHD $helperSource).DiskIdentifier -and
+    (Get-VHD $helperDisk).Size -eq 3758096384) 'HELPER_ID'
+   GrantMedia $helperDisk Modify
+   $scope.blank=Digest $target
+  }else{
+   Need ((Digest $helperDisk) -ceq $scope.helperHash -and (Lower "$kit\reset.child") -ceq $scope.pair -and
+    ((DiskPair $target $scope.baseline.ToUpperInvariant())|ConvertTo-Json -Compress) -ceq [IO.File]::ReadAllText("$kit\reset.child")) 'PAIR'
+   foreach($k in 'chain','security','baseline','pair'){$cfg[$k]=$scope[$k]}
+  }
+  foreach($n in $pins.Keys|Where-Object {$_ -like 'guest/*'}){
+   $from=if($n -ceq 'guest/dr_bridge.py'){"$resume\dr_bridge.py"}else{"$kit\$n"}
+   CopyPinned $from "$seed\$n" $pins[$n]
+   $cfg.pins[$n.Substring(6)]=$pins[$n].ToLowerInvariant()
+  }
+  SaveText "$seed\scope.json" ($cfg|ConvertTo-Json -Depth 6 -Compress)
+  $seedDigest=Lower "$seed\scope.json"
+  SaveBytes "$seed\channel.key" $proofKey
+  SaveText "$seed\meta-data" ("instance-id: dr-$role-$resumeOp"+[char]10+"local-hostname: vh-helper"+[char]10)
+  SaveText "$seed\network-config" ("version: 2"+[char]10+"ethernets: {}"+[char]10)
+  $cloud=@'
+#cloud-config
+runcmd:
+  - |
+    set -eu
+    step=modules
+    trap 'rc=$?; if [ "$rc" -ne 0 ]; then echo "DR_BOOT step:$step exit:$rc" >/dev/tty1; fi' EXIT
+    modprobe hv_sock
+    modprobe sr_mod
+    modprobe isofs
+    systemctl mask --runtime udisks2.service
+    if systemctl is-active --quiet udisks2.service; then systemctl stop udisks2.service; fi
+    step=seed
+    mkdir -p /mnt/seed
+    mount -o ro,nodev,nosuid,noexec /dev/sr0 /mnt/seed
+    step=bridge
+    /usr/bin/python3 -IB /mnt/seed/guest/dr_bridge.py
+    step=off
+    sync
+    systemctl --no-block poweroff
+'@
+  SaveText "$seed\user-data" ($cloud.Replace([string][char]13,'')+[char]10)
+  $tempIso="$vault\bind-$resumeOp.iso"
+  & $seedTool -Source $seed -Destination $tempIso -Label CIDATA
+  Private $tempIso
+  [IO.File]::Move($tempIso,$iso)
+  Private $iso
+  GrantMedia $iso ReadAndExecute
+  Record "MEDIA $role sha=$(Digest $iso)"
+  Need (!(Test-Path $proofReg) -and $proofSvc -ceq [VirtualHypo.ER3.Channel]::Service) 'PROOF_BUSY'
+  $null=New-Item -Path $proofReg -ErrorAction Stop
+  $script:registered=$true
+  $null=New-ItemProperty -LiteralPath $proofReg -Name ElementName -PropertyType String -Value $proofLabel
+  Need ((Get-ItemProperty $proofReg).ElementName -ceq $proofLabel) 'PROOF_REG'
+  $null=OffDrive $helperDisk
+  Need ((Digest $helperDisk) -ceq $scope.helperHash -and (Digest $workDisk) -ceq $scope.workHash) 'OFFLINE_DRIFT'
+  if($script:parentRead){$script:parentRead.Dispose();$script:parentRead=$null}
+  Add-VMDvdDrive -VM (Offline) -ControllerNumber 0 -ControllerLocation 3 -Path $iso
+  $v=CheckHelper 1 Off
+  Set-VMFirmware -VM $v -BootOrder (Get-VMHardDiskDrive -VM $v)
+  Budget
+  MaintenanceBoot $v
+  Need ((ReceivePhase ready 360) -ceq $seedDigest -and $oldBoot -cne $scope.helperBoot) 'HELPER_BOOT'
+  $diag=ReceivePhase diagnostics 60
+  Need ($diag -cmatch '^(UNAVAILABLE|KIT_EEXIST cloud-init(-output)?\.log)$') 'DIAGNOSTICS'
+  Budget -Running
+  Add-VMHardDiskDrive -VM (CheckHelper 1) -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 1 -Path $disk
+  $sourceFact=ReceivePhase source
+  Need ($sourceFact -cmatch '^([A-Za-z0-9._-]+)\|([a-f0-9]{64})$') 'SOURCE'
+  $sourceSerial=$Matches[1];$chain=$Matches[2]
+  if($role -eq 'capture'){
+   $scope.chain=$chain;$scope.serial=$sourceSerial
+   Need ((Digest $target) -ceq $scope.blank) 'BLANK_DRIFT'
+  }else{Need ($chain -ceq $scope.chain -and $sourceSerial -ceq $scope.serial) 'HEAD_DRIFT'}
+  Need ((Digest $workDisk) -ceq $scope.workHash) 'WORK_CHANGED'
+  Add-VMHardDiskDrive -VM (CheckHelper 2) -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 2 -Path $target
+  $serial=ReceivePhase target
+  Need ($serial -cmatch '^[A-Za-z0-9._-]+$' -and $serial -cne $sourceSerial) 'ALIAS'
+  if($role -eq 'capture'){InvokeGate install;InvokeGate layout}
+  $security=ReceivePhase security
+  Need ($security -cmatch '^[a-f0-9]{64}$' -and ($role -eq 'capture' -or $scope.security -ceq $security)) 'SECURITY_SET'
+  $scope.security=$security
+  InvokeGate $role
+  Need ((ReceivePhase done) -ceq 'OK') 'DONE'
+  WaitOff 180
+  $v=CheckHelper 3 Off
+  Remove-VMDvdDrive -VMDvdDrive (Get-VMDvdDrive -VM $v) -Confirm:$false
+  foreach($drive in Get-VMHardDiskDrive -VM $v){
+   if($drive.ControllerLocation -in 1,2){Remove-VMHardDiskDrive -VMHardDiskDrive $drive -Confirm:$false}
+  }
+  Set-VMHardDiskDrive -VMHardDiskDrive (Get-VMHardDiskDrive -VM $v) -Path $disk
+  Set-VMFirmware -VM $v -BootOrder (OffDrive $disk)
+  if($role -eq 'capture'){
+   CheckDiskAcl (Get-Acl $disk)
+   $scope.source=Digest $disk
+   $scope.helperHash=Digest $helperDisk
+   $scope.baseline=Lower $target
+   $scope.clean=$true
+  }else{
+   CheckDiskAcl (Get-Acl $disk)
+   Need ((Digest $disk) -ceq $scope.original) 'ORIGINAL_CHANGED'
+   $scope.image=Lower $target
+  }
+ }catch{
+  SaveHelperScreen failure
+  throw
+ }finally{
+  $lease.Dispose()
+  if($script:parentRead){$script:parentRead.Dispose();$script:parentRead=$null}
+  CloseProof
+ }
+}
+function ShutdownHelper {
+ $v=CheckHelper 1
+ Need ($v.Heartbeat -like 'Ok*') 'HEARTBEAT'
+ $os=@(Get-CimInstance -Namespace root/virtualization/v2 -ClassName Msvm_ComputerSystem -Filter "Name='$vmId'")
+ Need ($os.Count -eq 1 -and $os[0].ElementName -ceq $name) 'OS'
+ $shutdown=@(Get-CimAssociatedInstance -InputObject $os[0] -ResultClassName Msvm_ShutdownComponent)
+ Need ($shutdown.Count -eq 1 -and $shutdown[0].SystemName -ieq "$vmId") 'SHUTDOWN_SERVICE'
+ $r=Invoke-CimMethod -InputObject $shutdown[0] -MethodName InitiateShutdown -Arguments @{Force=$false;Reason='VirtualHypo approved bind handoff'} -OperationTimeoutSec 20
+ Record "GRACEFUL vm=$vmId force=false code=$($r.ReturnValue)"
+ Need ($r.ReturnValue -eq 0) 'SHUTDOWN_REQUEST'
+ WaitOff 180
+ Need ((Offline).State -eq 'Off') 'NOT_OFF'
+}
+
+function Normal($index){
+ Need ($index -eq $scope.sessions+1 -and (NowMs) -lt $scope.end) 'SEQUENCE'
+ Idle $false
+ $null=OffDrive $disk
+ $null=StableDb
+ Need ((Digest $disk) -ceq $scope.source) 'PRE_SUBMIT_DISK'
+ $offset=(Get-Item "$root\adapter.log").Length
+ $start=NowMs
+ $report.WriteLine("SUBMIT $index")
+ $ack=$reader.ReadLineAsync()
+ Need ($ack.Wait(1260000) -and $ack.Result -cmatch "^DONE $index ([a-f0-9-]{36}) ([a-f0-9]{64})$") 'DELIVERY'
+ $job=$Matches[1];$receipt=$Matches[2]
+ $delivered=NowMs
+ WaitOff 330
+ $end=(NowMs)+240000
+ do{
+  $s=FixedRegistration Linux
+  $task=Get-ScheduledTask -TaskPath '\' -TaskName $taskName
+  if($s.State -eq 'Stopped' -and $task.State -eq 'Ready'){break}
+  Start-Sleep 2
+ }while((NowMs) -lt $end)
+ Idle $false
+ $null=OffDrive $disk
+ BaseAcl
+ Need ((Get-Item $drBase).IsReadOnly -and (Hash $utf.GetBytes((Get-Acl $drBase).Sddl)) -ceq '@@VH_HEX_10@@') 'POST_OFF_PARENT'
+ Record "SESSION $index parentAcl=SEALED readonly=true"
+ $stream=[IO.File]::OpenRead("$root\adapter.log")
+ try{
+  $stream.Position=$offset
+  $log=[IO.StreamReader]::new($stream,$utf).ReadToEnd()
+ }finally{$stream.Dispose()}
+ SaveText "$kit\adapter-$index.log" $log
+ $lines=$log -split '\r?\n'
+ $ready=@($lines -cmatch '^\S+ DISK_READY checkMs=\d+ sha=[A-F0-9]{64}$')
+ Need ($ready.Count -eq 1 -and $ready[0].EndsWith("sha=$baseHash")) 'DISK_READY_PROOF'
+ Record "SESSION $index $($ready[0])"
+ foreach($key in 'WRITER','START','ACCEPTED','CLEAN','GRACEFUL','IDLE_EXIT'){
+  Need (@($lines -cmatch "^\S+ $key ").Count -eq 1) "COUNT_$key"
+ }
+ Need (!($lines -cmatch '^\S+ (DENY|CHANNEL_ERROR|GUEST_ERROR|ADAPTER_EXIT|REPLY_REJECT) ') -and
+  @($lines -cmatch ' RPC op=run ').Count -eq 1 -and @($lines -cmatch ' RPC op=finalize ').Count -eq 1 -and
+  $log -cmatch " ACCEPTED job=$job attempt=([a-f0-9-]{36}) id=([a-f0-9-]{36}) epoch=(\d+) ") 'EXECUTION'
+ $attempt=$Matches[1];$request=$Matches[2];$epoch=[long]$Matches[3]
+ Need ($log -cmatch " WRITER epoch=$epoch instance=([a-f0-9-]{36}) ") 'WRITER'
+ $instance=$Matches[1]
+ $events=@(Get-Content "$linux\logs\$instance.jsonl"|ForEach-Object {$_|ConvertFrom-Json -DateKind String -Depth 48})
+ $open=@($events|Where-Object event -eq SESSION_OPEN)
+ $off=@($events|Where-Object {$_.event -eq 'SESSION_OFF' -and $_.jobs -eq 1})
+ $witness=@($events|Where-Object event -eq WITNESS)
+ $clean=@($events|Where-Object event -eq CLEAN)
+ $boot=$open[0].boot
+ Need ($open.Count -eq 1 -and $boot -cmatch '^[a-f0-9-]{36}$' -and $scope.boot -cne $boot -and
+  !$open[0].rows -and !$open[0].sealed -and !$open[0].incomplete -and !$open[0].artifacts -and
+  $off.Count -eq 1 -and $off[0].uploads -eq 1 -and $off[0].expired -eq 0 -and
+  !($events.event -cmatch '^(HISTORY|INCIDENT_VERIFIED|POWER_BLOCK|DEV_BLOCKED)$') -and
+  $events.event -ccontains 'IDLE_OFF' -and $epoch -eq $scope.epoch+1) 'SESSION'
+ $launch=[IO.File]::ReadAllText("$root\attempts\$attempt-launch.txt")
+ Need ($launch -cmatch '^[a-f0-9]{64}$' -and $witness.Count -eq 1 -and $witness[0].starts -eq 1 -and
+  $witness[0].zero -and $witness[0].attemptId -ceq $attempt -and $witness[0].originalRequest -ceq $request -and
+  $witness[0].launchDigest -ceq $launch -and $clean.Count -eq 1 -and $clean[0].receiptDigest -ceq $receipt -and
+  $clean[0].attemptId -ceq $attempt -and $log -cmatch " CLEAN attempt=$attempt op=\S+ sha=$receipt" -and
+  ($lines -cmatch ' LAUNCH ') -and !($lines -cmatch ' LAUNCH ' -cnotmatch " LAUNCH attempt=$attempt starts=1 digest=$launch$")) 'WITNESS'
+ Need ($null -ne $open[0].rows -and $null -ne $open[0].sealed -and $null -ne $open[0].incomplete -and
+  $null -ne $open[0].artifacts -and $lines -cmatch ' GRACEFUL vm=\S+ force=false code=0$') 'SESSION_FIELDS'
+ # Legacy history reconciliation queries precede the first run. Later witness reads belong to this task.
+ $beforeRun=($log -split ' RPC op=run ',2)[0]
+ $historyRpc=@(($beforeRun -split '\r?\n') -cmatch ' RPC op=(queryResult|queryExecution|queryCleanupReceipt) ').Count
+ Need ($historyRpc -eq 0 -and $open[0].at -ge $start -and $open[0].at -le $delivered) 'STARTUP_EVIDENCE'
+ $r=InspectState
+ Need ($r.epoch -eq $epoch -and $r.high -gt $scope.high -and $r.history -ceq $scope.history -and
+  $r.retired -eq $scope.retired+$index) 'RECLAIM'
+ $scope.sessions=$index;$scope.boot=$boot;$scope.epoch=$epoch;$scope.high=$r.high
+ $scope.source=Digest $disk
+ $summary=@{job=$job;boot=$boot;epoch=$epoch;attempt=$attempt;launch=$launch;receipt=$receipt;historyRpc=$historyRpc;coldMs=$open[0].at-$start
+  started=$start;delivered=$delivered;elapsedMs=$delivered-$start;opened=$open[0];off=$off[0];witness=$witness[0];clean=$clean[0]}
+ SaveText "$kit\session-$index.json" ($summary|ConvertTo-Json -Depth 12 -Compress)
+ Record "SESSION $index boot=$boot job=$job historyRpc=$historyRpc coldMs=$($summary.coldMs) waitMs=$($summary.elapsedMs) entered=$start ready=$($open[0].at) executed=$($witness[0].at) delivered=$delivered off=$($off[0].at)"
+}
+function FinalCheck {
+ Protection
+ Idle $false
+ $null=OffDrive $disk
+ Need (!(Test-Path $proofReg) -and !(Test-Path "$kit\reset.open")) 'INTERLOCK'
+ MapCheck $true
+ TaskPermission
+ foreach($role in $roles){ServicePermission $role}
+ OwnVm
+ try{
+  $priorState=Json "$kit\prior.json"
+  $op=$priorState.op
+  $one=Json "$kit\session-1.json";$two=Json "$kit\session-2.json"
+  $r=InspectState
+  Need ($op -cmatch '^[a-f0-9-]{36}$' -and $one.boot -cne $two.boot -and $one.job -cne $two.job -and
+   $two.epoch -eq $r.epoch -and $r.retired -eq $priorState.state.retired+2 -and
+   $r.history -ceq $priorState.state.history -and (Json "$kit\reset-$op\reset.completed").operationId -ceq $op) 'FINISH'
+  $clock=[Diagnostics.Stopwatch]::StartNew()
+  CheckRunningDisk $drPin
+  Record "BASE_VERIFY_MS=$($clock.ElapsedMilliseconds) hash=$script:parentDigest"
+  foreach($p in $drBase,$disk,$trial,$helperDisk,$helperSource,"$dest\disks\Finish-$op.vhdx"){
+   Plain $p
+   $m=Get-VHD $p
+   Need (!$m.Attached) 'ATTACHED'
+   Record "ASSET path=$p file=$([DrFile]::Id($p)) parent=$($m.ParentPath) id=$($m.DiskIdentifier) virtual=$($m.Size) length=$((Get-Item $p).Length) allocated=$([DrFile]::Allocated($p))"
+  }
+  Record 'FINAL Off Manual Ready ACTIVE/2 production=false recovery=NOT_RUN'
+ }finally{$lease.Dispose()}
+}
+Private "$release\Admin\dev-rights.ps1"
+Need ((Digest "$release\Admin\dev-rights.ps1") -ceq '@@VH_HEX_11@@') 'RIGHTS'
+. "$release\Admin\dev-rights.ps1"

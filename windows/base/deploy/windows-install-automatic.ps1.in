@@ -1,0 +1,138 @@
+#requires -Version 5.1
+#requires -RunAsAdministrator
+[CmdletBinding()]
+param([Parameter(Mandatory)][ValidatePattern('^[A-F0-9]{64}$')][string]$CandidateSha256)
+
+$ErrorActionPreference='Stop'
+$app='@@VH_HOST_ROOT_1@@\VirtualHypoV3-Windows03\Controller'
+$root='@@VH_HOST_ROOT_2@@\VirtualHypoV3-Windows03\windows'
+$security=Join-Path $root 'security'
+$deploy=Join-Path $app 'deploy'
+$release=Join-Path $deploy 'windows-release.json'
+$vmId=[guid]'@@VH_GUID_3@@'
+$taskName='@@VH_HOSTNAME_4@@-Session'
+$taskInstalled=$false
+function Require([bool]$ok,[string]$message){if(-not $ok){throw $message}}
+function Plain([string]$path){
+    $item=Get-Item -LiteralPath $path -Force
+    do {
+        Require (-not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Unexpected redirect in Windows deployment.'
+        $item=if($item -is [IO.FileInfo]){$item.Directory}else{$item.Parent}
+    } while($item)
+}
+function Sha([string]$path){(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash}
+function Record([string]$leaf,$value){[IO.File]::WriteAllText((Join-Path $PSScriptRoot $leaf),($value|ConvertTo-Json -Depth 9))}
+function Protected-Directory([string]$path,[string]$reader=''){
+    Require (-not (Test-Path -LiteralPath $path)) 'Unexpected existing lifecycle directory.'
+    $null=New-Item -ItemType Directory -Path $path
+    $sddl='D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
+    if($reader){$sddl+="(A;OICI;FRFX;;;$reader)"}
+    $acl=Get-Acl -LiteralPath $path
+    $acl.SetSecurityDescriptorSddlForm($sddl,[Security.AccessControl.AccessControlSections]::Access)
+    Set-Acl -LiteralPath $path -AclObject $acl
+    Require ((Get-Acl -LiteralPath $path).AreAccessRulesProtected) 'Lifecycle directory protection could not be confirmed.'
+}
+try {
+    $candidate=Join-Path $PSScriptRoot 'candidate.json'
+    Plain $candidate
+    Require ((Sha $candidate) -ceq $CandidateSha256) 'The automatic release manifest differs.'
+    $approved=Get-Content -LiteralPath $candidate -Raw -Encoding UTF8 | ConvertFrom-Json
+    $expected='deploy\windows-g1.ps1','deploy\windows-job-state.mjs','deploy\windows-open-session.ps1',
+        'deploy\windows-run-automatic.ps1','deploy\windows-stage-cold-boot.ps1','src\access.mjs','src\windows-authority.mjs',
+        'src\windows-business.mjs','src\windows-demand.mjs','adapter\VirtualHypo.Windows.dll',
+        'adapter\VirtualHypo.Windows.runtimeconfig.json','adapter\VirtualHypo.Windows.deps.json'
+    Require ($approved.VmId -ieq "$vmId" -and @($approved.Files).Count -eq $expected.Count -and
+        @($approved.Files.RelativePath|Sort-Object -Unique).Count -eq $expected.Count -and
+        -not @($expected|Where-Object {$_ -cnotin $approved.Files.RelativePath}).Count) 'Unexpected Windows candidate scope.'
+    Require ((Sha $release) -ceq '@@VH_HEX_5@@') 'The accepted starting Windows release changed.'
+    $previous=Get-Content -LiteralPath $release -Raw -Encoding UTF8 | ConvertFrom-Json
+    $vm=Get-VM -Id $vmId
+    $controller=Get-Service -Name 'VirtualHypoV3-A2-Windows'
+    $adapter=Get-Service -Name 'VirtualHypoV3-Windows03-Adapter'
+    Require ($vm.Name -ceq '@@VH_HOSTNAME_6@@' -and $vm.State -eq 'Off' -and
+        -not @(Get-VMNetworkAdapter -VM $vm).Count -and -not @(Get-VMHardDiskDrive -VM $vm).Count -and
+        $controller.Status -eq 'Stopped' -and -not (Test-Path -LiteralPath (Join-Path $security 'business.json')) -and
+        -not (Get-ScheduledTask -TaskPath '\' -TaskName $taskName -ErrorAction SilentlyContinue)) 'Windows deployment is not in its verified idle state.'
+    Require ((Get-Service -Name 'AVP21.27').Status -eq 'Running') 'The expected host antivirus state could not be confirmed.'
+    $sid=(Get-Content -LiteralPath (Join-Path $root 'config\client.sid') -Raw).Trim()
+    $r1Sid='@@VH_HOST_ROOT_7@@\VirtualHypoV3-A2-R1\windows\config\client.sid'
+    Require ($sid -cmatch '^S-1-5-21-(?:[0-9]+-){3}[0-9]+$' -and
+        $sid -ceq (Get-Content -LiteralPath $r1Sid -Raw).Trim()) 'R1 client binding differs.'
+    foreach($file in $previous.Files){
+        $path=Join-Path $app $file.RelativePath
+        Plain $path
+        Require ((Sha $path) -ceq $file.Sha256) "Previous installed Windows component changed: $($file.RelativePath)"
+    }
+    foreach($item in $approved.Files){
+        $source=Join-Path $PSScriptRoot ('candidate\'+$item.RelativePath)
+        Plain $source
+        Require ((Sha $source) -ceq $item.Sha256) "Candidate digest mismatch: $($item.RelativePath)"
+        if($source.EndsWith('.ps1')){
+            $tokens=$null; $errors=$null
+            $null=[Management.Automation.Language.Parser]::ParseFile($source,[ref]$tokens,[ref]$errors)
+            Require (-not $errors) "Invalid candidate PowerShell source: $($item.RelativePath)"
+        }
+    }
+    $previousDirectory=Join-Path $security 'automatic-release-previous'
+    Protected-Directory $previousDirectory
+    foreach($entry in 'src','deploy','adapter'){$null=New-Item -ItemType Directory -Path (Join-Path $previousDirectory $entry)}
+    Copy-Item -LiteralPath $release -Destination (Join-Path $previousDirectory 'deploy\windows-release.json')
+    if($adapter.Status -ne 'Stopped'){Stop-Service -InputObject $adapter}
+    foreach($item in $approved.Files){
+        $source=Join-Path $PSScriptRoot ('candidate\'+$item.RelativePath)
+        $dest=Join-Path $app $item.RelativePath
+        if(Test-Path -LiteralPath $dest){Copy-Item -LiteralPath $dest -Destination (Join-Path $previousDirectory $item.RelativePath)}
+        Copy-Item -LiteralPath $source -Destination $dest -Force
+        Require ((Sha $dest) -ceq $item.Sha256) "Windows installation readback failed: $($item.RelativePath)"
+    }
+    $entries=@($previous.Files|Where-Object RelativePath -CNotIn $expected)+@($approved.Files)
+    [IO.File]::WriteAllText($release,([ordered]@{VmId="$vmId";Source='WINDOWS_DEV';Files=$entries;
+        AutomaticHostPower=$true; Dispatchable=$false; InstalledAt=[DateTimeOffset]::UtcNow.ToString('o')}|ConvertTo-Json -Depth 8))
+    Protected-Directory (Join-Path $security 'automatic')
+    Protected-Directory (Join-Path $app 'automatic-status') $sid
+    $verify=New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot 'installation-verify')
+    & (Join-Path $deploy 'windows-open-session.ps1') -EvidenceRoot $verify.FullName -VerifyOnly
+    $permitOutput=& (Join-Path $app 'build\node.exe') (Join-Path $deploy 'windows-job-state.mjs') 'auto-preflight'
+    Require ($LASTEXITCODE -eq 0 -and $permitOutput) 'Windows permanent grant preflight failed.'
+    $permit=$permitOutput|ConvertFrom-Json
+    Require ($permit.permit.kind -ceq 'PERMANENT' -and $permit.permit.scope -ceq 'windows-dev' -and
+        $permit.permit.dispatchable -eq $false) 'Unexpected Windows permanent grant.'
+    $powershell='@@VH_HOST_ROOT_8@@\PowerShell\7\pwsh.exe'
+    $signature=Get-AuthenticodeSignature -LiteralPath $powershell
+    $policyConfig=Join-Path (Split-Path -Parent $powershell) 'powershell.config.json'
+    $runtime=Get-Content -LiteralPath $policyConfig -Raw -Encoding UTF8 | ConvertFrom-Json
+    Require ($signature.Status -eq 'Valid' -and $signature.SignerCertificate.Subject -match 'Microsoft Corporation' -and
+        $runtime.'Microsoft.PowerShell:ExecutionPolicy' -ceq 'RemoteSigned') 'The existing PowerShell 7 operational profile is unavailable.'
+    $arguments='-NoLogo -NoProfile -NonInteractive -File "'+(Join-Path $deploy 'windows-run-automatic.ps1')+'"'
+    $action=New-ScheduledTaskAction -Execute $powershell -WorkingDirectory $deploy -Argument $arguments
+    $settings=New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 32) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    $settings.Enabled=$false
+    $principal=New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
+    $null=Register-ScheduledTask -TaskName $taskName -TaskPath '\' -Action $action -Settings $settings -Principal $principal
+    $taskInstalled=$true
+    $api=New-Object -ComObject Schedule.Service
+    $api.Connect()
+    $task=$api.GetFolder('\').GetTask($taskName)
+    $definition=$task.Definition
+    Require (-not $task.Enabled -and $task.Path -ceq "\$taskName" -and $definition.Actions.Count -eq 1 -and
+        $definition.Triggers.Count -eq 0 -and $definition.Actions.Item(1).Path -ieq $powershell -and
+        $definition.Actions.Item(1).WorkingDirectory -ieq $deploy -and $definition.Actions.Item(1).Arguments -ceq $arguments -and
+        $definition.Principal.UserId -in 'S-1-5-18','SYSTEM','NT AUTHORITY\SYSTEM' -and
+        $definition.Settings.AllowDemandStart -and $definition.Settings.MultipleInstances -eq 2 -and
+        $definition.Settings.RestartCount -eq 0) 'Unexpected task definition.'
+    $task.SetSecurityDescriptor("D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;$sid)",16)
+    $acl=[Security.AccessControl.RawSecurityDescriptor]::new($task.GetSecurityDescriptor(4))
+    $rights=@($acl.DiscretionaryAcl | Where-Object {$_.SecurityIdentifier.Value -ceq $sid})
+    Require ($acl.DiscretionaryAcl.Count -eq 3 -and $rights.Count -eq 1 -and
+        $rights[0].AccessMask -eq 1179817 -and $rights[0].AceQualifier -eq 'AccessAllowed') 'Unexpected task delegation.'
+    $task.Enabled=$true
+    Require ((Get-ScheduledTask -TaskPath '\' -TaskName $taskName).State -eq 'Ready') 'The installed lifecycle task is not ready.'
+    Record 'installed-automatic.json' ([ordered]@{State='ENABLED_PENDING_LIVE_ACCEPTANCE';AutomaticHostPower=$true
+        Dispatchable=$false;VmId="$vmId";CandidateSha256=$CandidateSha256;Release=$release;ReleaseSha256=(Sha $release)
+        Files=$entries.Count;Task=$task.Path;TaskAcl=$task.GetSecurityDescriptor(4);Permit=$permit.permit
+        InitialGeneration=$permit.generation;GuestCredentialStored=$false;VMState='Off'})
+} catch {
+    if($taskInstalled){Disable-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction SilentlyContinue|Out-Null}
+    Record 'installation-error.json' @{Stage=$_.InvocationInfo.ScriptLineNumber;Error=$_.Exception.Message}
+    throw
+}

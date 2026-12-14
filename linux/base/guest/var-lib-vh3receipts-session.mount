@@ -1,0 +1,10 @@
+[Unit]
+Description=VirtualHypo per-boot business data
+Before=vh3-supervisor.service
+
+[Mount]
+What=tmpfs
+Where=/var/lib/vh3receipts/session
+Type=tmpfs
+DirectoryMode=0700
+Options=mode=0700,size=64M,nr_inodes=4096,noswap,nodev,nosuid,noexec

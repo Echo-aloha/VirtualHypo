@@ -1,0 +1,116 @@
+#requires -Version 7.0
+$ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'windows-package-maintenance.ps1')
+$blocks=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile($automatic,[ref]$null,[ref]$blocks)
+Check (-not $blocks) 'Diagnostic lifecycle script did not parse'
+. (Load-Function $automatic 'Get-PackageDiagnosticCases')
+$modeAssignment=$ast.Find({param($node)
+    $node -is [Management.Automation.Language.AssignmentStatementAst] -and
+    $node.Right.Extent.Text -ceq '@(Get-PackageDiagnosticCases $maintenance $directStart)'
+},$true)
+$propagation=$ast.Find({param($node)
+    $node -is [Management.Automation.Language.IfStatementAst] -and
+    $node.Clauses[0].Item1.Extent.Text -ceq '$maintenanceMode' -and
+    $node.Extent.Text.Contains('$installed.packageAcceptance=@{RunId=')
+},$true)
+Check ($modeAssignment -and $propagation) 'Protected mode assignment or propagation is missing'
+$loadMode=[scriptblock]::Create($modeAssignment.Extent.Text)
+$installMode=[scriptblock]::Create($propagation.Extent.Text)
+$windowFixture=[IO.Path]::GetTempFileName()
+$pinFixture=[IO.Path]::GetTempFileName()
+try {
+    function Read-ActualWindow([string]$json){
+        [IO.File]::WriteAllText($windowFixture,$json)
+        Read-WindowsRuntimeJson $windowFixture
+    }
+    function Read-ActualPin([string]$json){
+        [IO.File]::WriteAllText($pinFixture,$json)
+        Read-WindowsRuntimeJson $pinFixture
+    }
+    $directStart=Read-ActualPin '{"DiagnosticOnly":true}'
+    $maintenance=Read-ActualWindow '{"Mode":"DIAGNOSTIC_ONLY","DiagnosticCases":["wrong-key"]}'
+    Check ($maintenance -is [Collections.Specialized.OrderedDictionary]) 'Real maintenance reader was not exercised'
+    . $loadMode
+    Check ($diagnosticCases.Count -eq 1 -and $diagnosticCases[0] -ceq 'wrong-key') 'Diagnostic case lost at mode boundary'
+    $installed=@{}
+    $receipt=@{SessionId='a'*32}
+    . $installMode
+    Check ($installed.packageAcceptance.DiagnosticCases[0] -ceq 'wrong-key') 'Diagnostic case not propagated'
+    foreach($case in @(
+        @{json='{}';code='WINDOWS_PACKAGE_DIAGNOSTIC_MODE'},
+        @{json='{"Mode":"DIAGNOSTIC_ONLY"}';code='WINDOWS_PACKAGE_DIAGNOSTIC_MODE'},
+        @{json='{"DiagnosticCases":["input"]}';code='WINDOWS_PACKAGE_DIAGNOSTIC_MODE'},
+        @{json='{"Mode":"DIAGNOSTIC_ONLY","DiagnosticCases":null}';code='WINDOWS_PACKAGE_DIAGNOSTIC_CASES'},
+        @{json='{"Mode":"DIAGNOSTIC_ONLY","DiagnosticCases":"input"}';code='WINDOWS_PACKAGE_DIAGNOSTIC_CASES'},
+        @{json='{"Mode":"DIAGNOSTIC_ONLY","DiagnosticCases":[]}';code='WINDOWS_PACKAGE_DIAGNOSTIC_CASES'},
+        @{json='{"Mode":"DIAGNOSTIC_ONLY","DiagnosticCases":["run"]}';code='WINDOWS_PACKAGE_DIAGNOSTIC_CASES'},
+        @{json='{"Mode":"DIAGNOSTIC_ONLY","DiagnosticCases":["input","input"]}';code='WINDOWS_PACKAGE_DIAGNOSTIC_CASES'}
+    )){
+        $maintenance=Read-ActualWindow $case.json
+        try{. $loadMode;throw 'Invalid diagnostic window accepted'}
+        catch{Check ($_.Exception.Message -ceq $case.code) "Wrong error for invalid window: $($_.Exception.Message)"}
+    }
+    $maintenance=Read-ActualWindow '{"Mode":"DIAGNOSTIC_ONLY","DiagnosticCases":["result"]}'
+    foreach($badPin in '{}','{"DiagnosticOnly":"true"}','{"DiagnosticOnly":false}'){
+        $directStart=Read-ActualPin $badPin
+        try{. $loadMode;throw 'Diagnostic window without a matching pin accepted'}
+        catch{Check ($_.Exception.Message -ceq 'WINDOWS_PACKAGE_DIAGNOSTIC_MODE') 'Diagnostic authorization mismatch was accepted'}
+    }
+    $directStart=Read-ActualPin '{}'
+    $maintenance=Read-ActualWindow '{}'
+    . $loadMode
+    $installed=@{}
+    . $installMode
+    Check ($diagnosticCases.Count -eq 0 -and -not $installed.packageAcceptance.ContainsKey('DiagnosticCases')) 'Formal acceptance changed'
+    $directStart=Read-ActualPin '{"DiagnosticOnly":true}'
+    $maintenance=Read-ActualWindow '{"Mode":"DIAGNOSTIC_ONLY","DiagnosticCases":["wrong-key"]}'
+    . $loadMode
+    $boundDiagnosticCases=$diagnosticCases
+}finally{
+    Remove-Item -LiteralPath $windowFixture,$pinFixture
+}
+$body=$ast.Find({param($node)
+    $node -is [Management.Automation.Language.IfStatementAst] -and
+    $node.Clauses[0].Item1.Extent.Text -ceq '$diagnosticCases' -and
+    $node.Extent.Text.Contains('WINDOWS_PACKAGE_DIAGNOSTIC_DEADLINE')
+},$true)
+Check $body 'Protected diagnostic wait branch is missing'
+$wait=[scriptblock]::Create($body.Extent.Text)
+function Ledger($operation,$session){
+    Check ($operation -ceq 'auto-observe') 'Diagnostic requested an unexpected ledger operation'
+    @{phase=$script:phase;consumed=$false;generation=41}
+}
+function Test-Path { $true }
+function Get-WindowsRuntimePlainItem { Get-Item -LiteralPath $PSCommandPath }
+function Read-WindowsRuntimeJson { $script:diagnosticFixture }
+function Write-WindowsRuntimeJson($path,$value){
+    Check ($path.EndsWith('package-diagnostic.json')) 'An ordinary receipt was requested'
+    $script:archived=$value.Outcome
+}
+$root=$case=[IO.Path]::GetTempPath()
+$vmId=[guid]::NewGuid()
+$maintenance=@{RunId=[guid]::NewGuid().ToString('D');ReleaseDigest='a'*64}
+$receipt=@{EnvironmentId='b'*32;SessionId='c'*32;Guest=@{BootId=[guid]::NewGuid().ToString('D')};
+    AgentInstanceId=[guid]::NewGuid().ToString('D')}
+$diagnosticCases=$boundDiagnosticCases
+$deadline=[DateTimeOffset]::UtcNow.AddMinutes(1)
+$script:phase='RESERVED'
+$script:diagnosticFixture=@{Mode='DIAGNOSTIC_ONLY';Outcome='CLEARED';RunId=$maintenance.RunId;
+    ReleaseDigest=$maintenance.ReleaseDigest; VmId="$vmId";EnvironmentId=$receipt.EnvironmentId;
+    SessionId=$receipt.SessionId;BootId=$receipt.Guest.BootId;AgentInstanceId=$receipt.AgentInstanceId;
+    Generation=41;Admitted=$false;Consumed=0;GuestClear='CLEARED';
+    Cases=@(@{step='wrong-key';verdict='ASSERTION_MISMATCH';cleanup='ABSENT'})}
+function Expect([string]$code){
+    try { & $wait; throw 'Diagnostic unexpectedly fell through' }
+    catch { Check ($_.Exception.Message -ceq $code) "Unexpected diagnostic stop: $($_.Exception.Message)" }
+}
+Expect 'WINDOWS_PACKAGE_DIAGNOSTIC_COMPLETE'
+Check ($script:archived -ceq 'CLEARED') 'Diagnostic receipt not archived'
+$script:diagnosticFixture.Outcome='STOP_REQUESTED'
+Expect 'WINDOWS_PACKAGE_DIAGNOSTIC_STOP_REQUESTED'
+$script:diagnosticFixture.BootId=[guid]::NewGuid().ToString('D')
+Expect 'WINDOWS_PACKAGE_DIAGNOSTIC_RECEIPT'
+$script:phase='READY'
+Expect 'WINDOWS_PACKAGE_DIAGNOSTIC_CLOSED'
+'WINDOWS_DIAGNOSTIC_ONLY_TEST_PASS'

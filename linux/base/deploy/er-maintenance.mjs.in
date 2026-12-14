@@ -1,0 +1,138 @@
+// Private maintenance path. No CLI, service, task grant, database path or transport fallback.
+// The operator supplies an exclusive, verified Authority/TaskStore opener, a fresh
+// authenticated maintenance session and a protected G0 verifier. No implicit takeover.
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {canonical,digest,uuid} from '../src/task-model.mjs';
+import {validatePin} from '../src/c1-controller.mjs';
+import {target,deploymentId} from '../src/e-profile.mjs';
+import {createHash} from 'node:crypto';
+const sha=x=>createHash('sha256').update(x).digest('hex');
+const captureDigest='@@VH_HEX_1@@';
+const jobId='@@VH_GUID_2@@',attemptId='@@VH_GUID_3@@';
+const storeId='@@VH_GUID_4@@';
+const dbId='@@VH_GUID_5@@';
+export function verifyCapture(read){
+  const list=read('capture.sha256');
+  assert.equal(sha(list),captureDigest);
+  const names=new Set();
+  for(const row of list.toString().split(/\r?\n/)){
+    const [,hash,name]=/^([0-9A-F]{64})  ([a-zA-Z0-9._-]+)$/.exec(row)??[];
+    assert.ok(name && !names.has(name) && !name.startsWith('.'));
+    names.add(name);assert.equal(sha(read(name)),hash.toLowerCase());
+  }
+  assert.equal(names.size,19);
+  const parse=n=>{assert.ok(names.has(n));return JSON.parse(read(n));};
+  const {binding,verdict,slot}=parse('host.json'),r=parse('queryResult.json'),e=parse('queryExecution.json');
+  assert.ok(verdict.verdict==='INDETERMINATE' && slot.attemptId===attemptId && slot.jobId===jobId &&
+    binding.jobId===jobId && binding.attemptId===attemptId && binding.controllerEpoch===5);
+  assert.deepEqual(r.body.targetBinding,binding);
+  assert.deepEqual(e.targetBinding,binding);
+  assert.ok(r.resultDigest===digest(r.body) && r.manifestDigest===digest(parse('manifest.json')) &&
+    e.starts===1 && e.decisions===1 && digest(e.start)===e.launchDigest &&
+    e.originalRequest==='@@VH_GUID_6@@');
+  assert.equal(sha(read('proof.txt')),r.body.files[0].sha256);
+  for(const k of ['stdout','stderr'])assert.ok(read(k+'.bin').equals(Buffer.from(r.body[k].text)));
+  return {binding,r,e};
+}
+
+// Factory capabilities remain in the operator process. Refuse to mint a second
+// intent, even on a lost ACK. Existing intents require readback by their own ID.
+export async function maintain({read,session,openStore,permit,record}){
+  const {binding:b,r,e}=verifyCapture(read);
+  const {maintenanceId,writer,expires}=permit;
+  assert.ok(permit.captureDigest===captureDigest && permit.bindingDigest===digest(b) &&
+    permit.storeId===storeId && permit.attemptId===attemptId && writer.controllerEpoch>6 &&
+    permit.issued<=Date.now() && expires>Date.now() && expires-permit.issued<=900000);
+  validatePin(writer);
+  assert.ok(uuid(maintenanceId) && Number.isSafeInteger(permit.issued) && Number.isSafeInteger(expires) &&
+    writer.vmId===target.vmId && writer.nodeId===target.nodeId && writer.configGeneration===target.configGeneration &&
+    writer.deploymentId===deploymentId && writer.controllerInstanceId!==b.controllerInstanceId &&
+    uuid(session.identity.agentInstanceId));
+  assert.deepEqual(session.identity,{...writer,agentInstanceId:session.identity.agentInstanceId,bootId:b.bootId});
+  assert.deepEqual(session.writer,writer);
+  assert.deepEqual(session.identity,permit.session);
+  assert.ok(session.identity.bootId===b.bootId && session.exclusive && session.authorityDbId===dbId);
+  let high=96;
+  async function query(op,payload){
+    const left=expires-Date.now();
+    assert.ok(left>500 && ['health','queryExecution','queryResult','maintenanceInspect','maintenanceAck',
+      'maintenanceFinalize','queryCleanupReceipt'].includes(op));
+    const requestId=randomUUID();
+    const raw=Buffer.from(canonical(payload));
+    assert.ok(raw.length<=8400);
+    const deadlineUtc=Math.min(expires,Date.now()+9500);
+    const q={op,requestId,binding:session.identity,major:3,minor:0,deadlineUtc,payload:{data:raw.toString('base64')}};
+    await record('MAINTENANCE_REQUEST',{op,requestId,deadlineUtc,inputDigest:digest(payload),maintenanceId});
+    assert.ok(Date.now()<deadlineUtc && session.exclusive===true);
+    // Only the protected, authenticated channel may supply this one-shot exchange.
+    const wire=await session.exchangeOnce(q);
+    assert.ok(wire.ok===true && wire.requestId===requestId && wire.sent>0 &&
+      wire.peer===writer.vmId+'/'+writer.serviceId && Date.now()<deadlineUtc);
+    const a=wire.reply;
+    assert.ok(a.major===3 && a.minor===0 && a.requestId===requestId && a.op===op && a.deadlineUtc===deadlineUtc);
+    assert.deepEqual(a.binding,session.identity);
+    const bytes=Buffer.from(a.payload.data,'base64');
+    assert.ok(bytes.length<=8200 && bytes.toString('base64')===a.payload.data);
+    const v=JSON.parse(bytes);
+    assert.ok(bytes.equals(Buffer.from(canonical(v))));
+    await record('MAINTENANCE_REPLY',{op,requestId,wire});
+    if(op==='health')assert.ok(v.status==='ONLINE' && v.port===49921 && v.uid===38101 && v.gid===38101 &&
+      v.runner===38102 && v.dispatchable===false && v.network.offline===true && v.network.loopback===true &&
+      v.network.nonLoopback===0 && v.network.externalRoutes===0 &&
+      v.machineDigest==='@@VH_HEX_7@@');
+    assert.ok(v.storeId===storeId && Number.isSafeInteger(v.highWater) && v.highWater>=high);
+    high=v.highWater;
+    if(op!=='health')assert.deepEqual(v.targetBinding,b);
+    if(op.startsWith('maintenance'))assert.equal(v.maintenanceId,maintenanceId);
+    return v;
+  }
+  const health=await query('health',{});
+  assert.ok(health.writerConfirmed && health.active===attemptId && health.zero && !health.workEmpty && high===96);
+  assert.equal(await session.verifyPreviousWriterRejected(),true);
+  const x=await query('queryExecution',{binding:b}),y=await query('queryResult',{binding:b});
+  assert.ok(x.originalRequest===e.originalRequest && x.status==='FINISHED' && x.decisions===1 && x.starts===1 &&
+    digest(x.start)===e.launchDigest && y.status==='PRESENT' && digest(y.body)===r.resultDigest && y.zero);
+  const base={binding:b,maintenanceId};
+  const inspect=await query('maintenanceInspect',base);
+  if(inspect.status==='EXISTING_INTENT'){
+    const original=await query('queryCleanupReceipt',{binding:b,cleanupOpId:inspect.cleanupOpId});
+    await record('ORIGINAL_INTENT_READ_ONLY',original);
+    throw Error('EXISTING_INTENT_REQUIRES_REVIEW');
+  }
+  assert.deepEqual(inspect.workspace,e.decision.workspace);
+  assert.ok(inspect.status==='VERIFIED' && inspect.noGuestIntent && inspect.zero && inspect.launchDigest===e.launchDigest);
+  const ctx=Object.freeze({});
+  let stage='BEGIN';
+  const capability={action:'LATE_LINUX_CLEANUP',dbId,jobId,attemptId,maintenanceId,writer,expires,
+    writerConfirmed:true,previousWriterRejected:true,captureDigest,durable:true,bindingDigest:digest(b),
+    bootId:b.bootId,noGuestIntent:true,zero:true,workspaceVerified:true,starts:1,decisions:1,
+    launchDigest:e.launchDigest,originalRequest:e.originalRequest,result:r.body,
+    resultDigest:r.resultDigest,manifestDigest:r.manifestDigest};
+  const store=openStore(ctx,(c,s)=>c===ctx && stage===s?capability:false);
+  try{
+    assert.equal(store.takeover(),'MAINTENANCE_REQUIRED');
+    assert.equal(high,96);
+    const intent=store.beginLateCleanup(ctx);
+    stage='WAIT';
+    const data={...base,cleanupOpId:intent.cleanupOpId,resultDigest:intent.resultDigest,manifestDigest:intent.manifestDigest};
+    await record('INTENT_COMMITTED',data);
+    assert.equal((await query('maintenanceAck',data)).status,'STORED');
+    assert.equal(high,97);
+    const answer=await query('maintenanceFinalize',data);
+    assert.ok(high===99 && answer.status==='PRESENT' && answer.body.success && answer.receiptDigest===digest(answer.body));
+    const proof=await query('queryCleanupReceipt',{binding:b,cleanupOpId:intent.cleanupOpId});
+    assert.ok(proof.status==='PRESENT' && proof.receiptDigest===answer.receiptDigest && digest(proof.body)===proof.receiptDigest);
+    await record('ORIGINAL_RECEIPT',proof);
+    const h=await query('health',{});
+    const observedAt=Date.now();
+    assert.ok(high===99 && h.active===null && h.workEmpty && h.zero && h.writerConfirmed && !h.fenced);
+    assert.equal(await session.reconcileHead(storeId,high,writer),true);
+    assert.ok(session.exclusive===true);
+    verifyCapture(read);
+    Object.assign(capability,{receipt:proof.body,receiptDigest:proof.receiptDigest,observedAt,workEmpty:true,
+      active:null,pendingEffects:false,receiptReadback:true,reconciled:true});
+    stage='COMPLETE';
+    return store.completeLateCleanup(ctx);
+  }finally{stage='CLOSED';store.close();}
+}

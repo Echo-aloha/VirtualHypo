@@ -1,0 +1,159 @@
+# Called only by the pinned, elevated installer after rechecking the complete release.
+param([Parameter(Mandatory)][ValidateSet('Status','Stop','Start','RestartLinux','Maintenance','Revoke','Uninstall')]$Operation)
+if(!$allowLog -or $PSScriptRoot -ine "$release\Admin" -or $args.Count){throw 'MANAGER_SCOPE'}
+$pause="$linux\config\dev.pause"
+$stop="$root\stop"
+$job=Get-ScheduledTask -TaskPath '\' -TaskName $taskName
+Need ($job.Actions.Count -eq 1 -and $job.Actions[0].Execute -ieq $pwshPath -and
+ $job.Actions[0].WorkingDirectory -ieq $tools -and $job.Actions[0].Arguments -ceq ('-NoProfile -NonInteractive -File "'+$tools+'\dev-adapter.ps1"') -and
+ $job.Principal.UserId -in 'SYSTEM','S-1-5-18','NT AUTHORITY\SYSTEM') 'TASK_DRIFT'
+Add-Type -Path "$release\Admin\DevRecovery.cs"
+foreach($role in $roles){
+ $s=FixedRegistration $role
+ [VirtualHypo.Dev.Recovery]::Configure($s.Name,$false)
+ Check "SERVICE name=$($s.Name) state=$($s.State) pid=$($s.ProcessId) mode=$($s.StartMode)"
+}
+function CurrentNode {
+ Need (!$env:VH3_SCOPE -and !$env:VH3_TEST_TRANSPORT -and !$env:NODE_OPTIONS -and !$env:NODE_PATH) 'CLIENT_ENV'
+ $raw=& "$app\build\node.exe" "$app\cli.mjs" node linux
+ Need (!$LASTEXITCODE) 'STATUS'
+ $v=$raw|ConvertFrom-Json -AsHashtable -DateKind String
+ Need ($v.installation -ceq $installation -and $v.scope -ceq 'linux-dev' -and $v.dispatchable -eq $false) 'STATUS_TARGET'
+ return $v
+}
+function Transition($role,$verb,$expectedState){
+ $s=FixedRegistration $role
+ $null=& $sc $verb $s.Name
+ Need (!$LASTEXITCODE) 'SERVICE_OPERATION'
+ $end=(NowMs)+25000
+ do{Start-Sleep -Milliseconds 500;Need ((NowMs) -lt $end) 'SCM_DEADLINE'}until((FixedRegistration $role).State -eq $expectedState)
+ Check "SCM role=$role state=$expectedState"
+}
+function Valid {
+ Need (!(Test-Path "$root\revoked") -and (Digest $grantFile) -ceq [IO.File]::ReadAllText("$root\policy.sha256") -and
+  (Json $grantFile).expires -gt (NowMs)+1500000) 'PERMIT'
+}
+function Idle {
+ Need (!(Test-Path "$root\pending.json") -and !(Test-Path "$root\power.pending") -and (InventoryD).State -eq 'Off') 'NOT_IDLE'
+}
+function RetireMarker($p){[IO.File]::Move($p,"$root\$RunId-$([IO.Path]::GetFileName($p))",$false)}
+function DisableAdapter {
+ $null=Disable-ScheduledTask -TaskPath '\' -TaskName $taskName
+ if(!(Test-Path $stop)){SaveText $stop $RunId}
+ $until=(NowMs)+15000
+ do{
+  Start-Sleep -Milliseconds 500
+  Need ((NowMs) -lt $until) 'STOP_UNCONFIRMED'
+  try{$h=[IO.File]::Open($owner,'Open','Read','None');$h.Dispose();break}catch [IO.IOException]{}
+ }while($true)
+}
+if($Operation -eq 'Status'){
+ Check "VM state=$((InventoryD).State) adapter=$($job.State) pending=$(Test-Path "$root\pending.json") power=$(Test-Path "$root\power.pending") revoked=$(Test-Path "$root\revoked")"
+ if(Test-Path "$root\adapter.log"){
+  foreach($line in Get-Content "$root\adapter.log" -Tail 2400){
+   if($line -cmatch '^\S+ (WRITER|START|OFF|INTENT|ACCEPTED|CLEAN|LAUNCH|GRACEFUL|IDLE_EXIT|DENY|ADAPTER_EXIT|ONLINE) '){Check $line}
+  }
+ }
+ return
+}
+if($Operation -eq 'Maintenance'){
+ Valid
+ Need ((InventoryD).State -eq 'Running') 'OFFLINE'
+ $snapshot=CurrentNode
+ Need (!$snapshot.occupied -and !$snapshot.queue -and !$snapshot.currentBlock -and $snapshot.transport.stage -eq 'READY' -and $snapshot.transport.historyCount -ge 16) 'NOT_VERIFIED'
+ $boot=[guid]$snapshot.transport.guestBoot
+ . "$PSScriptRoot\dev-maint.ps1"
+ Test-MaintPermit $boot $user.Value (NowMs)
+ Check 'MAINT local=WRONG_BINDING,EXPIRED,REVOKED,CONSUMED repeated=2 guestNegative=false'
+ Add-Type -Path @("$tools\C1Channel.cs","$PSScriptRoot\Er2Status.cs")
+ $k="$originalRoot\er2-02\maintenance.key"
+ Private $k
+ $p=New-MaintSession $boot $user.Value (NowMs)
+ $m=[VirtualHypo.ER2.Status]::new(8000)
+ Valid
+ Use-MaintPermit $p.ticket $p.session (NowMs)
+ $reply=$m.Query([IO.File]::ReadAllBytes($k),'verifyInstallation',$boot,'@@VH_HEX_1@@')
+ $v=$utf.GetString($reply)|ConvertFrom-Json -AsHashtable -DateKind String
+ Need ($v.accountUid -eq 38103 -and $m.Peer -ceq "$vmId/$mgmtSvc" -and $v.offline -and !$v.dispatchable -and (NowMs) -lt $p.ticket.expires) 'MAINT'
+ SaveBytes "$root\maintenance-$RunId.json" $reply
+ Check "MAINT positive=verified boot=$boot peer=$($m.Peer) digest=$(Hash $reply)"
+ return
+}
+if($Operation -eq 'Revoke'){
+ Need ((Digest $grantFile) -ceq [IO.File]::ReadAllText("$root\policy.sha256")) 'GRANT_DRIFT'
+ SaveText "$root\revoked" $RunId
+ [IO.File]::Move($grantFile,"$root\revoked.json",$false)
+ foreach($role in $roles){
+  Mode $role disabled
+ }
+ DisableAdapter
+ Check 'REVOKED scope=linux-dev newEffects=false existingWork=inspect'
+ return
+}
+Idle
+if($Operation -eq 'Uninstall'){
+ Need ((Test-Path "$root\revoked") -and !(Test-Path $grantFile) -and $job.State -eq 'Disabled') 'REVOKE_FIRST'
+ foreach($role in $roles){Need ((FixedRegistration $role).State -eq 'Stopped') 'NOT_STOPPED'}
+ OwnVm
+ try{
+  Unregister-ScheduledTask -TaskPath '\' -TaskName $taskName -Confirm:$false
+  foreach($role in $roles){$null=& $sc delete (NameOf $role);Need (!$LASTEXITCODE) 'DELETE_REGISTRATION'}
+ }finally{$lease.Dispose()}
+ Check 'UNREGISTERED retained=files,databases,evidence'
+ return
+}
+if($Operation -eq 'Start'){
+ Valid
+ Need ((Test-Path $pause) -and (Test-Path $stop) -and $job.State -eq 'Disabled') 'NOT_STOPPED'
+ foreach($role in $roles){
+  $s=FixedRegistration $role
+  Need ($s.State -eq 'Stopped' -and $s.StartMode -eq 'Disabled') 'CONFLICT'
+ }
+ RetireMarker $stop
+ try{
+  $null=Enable-ScheduledTask -TaskPath '\' -TaskName $taskName
+  TaskPermission
+  foreach($role in $roles){Mode $role demand}
+  RetireMarker $pause
+ }catch{
+  foreach($role in $roles){Mode $role disabled}
+  DisableAdapter
+  throw
+ }
+ Check 'DEMAND_ENABLED services=manual'
+ return
+}
+if($Operation -eq 'RestartLinux'){Valid}
+if(!(Test-Path $pause)){SaveText $pause $RunId}
+if($Operation -eq 'Stop'){
+ foreach($role in $roles){Mode $role disabled}
+}
+$s=FixedRegistration Linux
+if($s.State -eq 'Running'){
+ $v=CurrentNode
+ Need (!$v.occupied -and !$v.queue -and !$v.acceptsDevelopmentJobs -and
+  $v.currentBlock -in 'ADMIN_PAUSED','GRANT_REVOKED','GRANT_EXPIRED','GRANT_DRAINING') 'DRAIN'
+ Idle
+ Transition Linux stop Stopped
+}else{
+ Need ($s.State -eq 'Stopped' -and $s.ExitCode -in 0,1077 -and $Operation -eq 'Stop') 'NO_CLEAN_STOP'
+}
+if($Operation -eq 'Stop'){
+ $w=FixedRegistration Windows
+ if($w.State -eq 'Running'){Transition Windows stop Stopped}
+ Need ((FixedRegistration Windows).State -eq 'Stopped') 'WINDOWS_STOP'
+ DisableAdapter
+ Check 'STOPPED adminDisabled=true'
+ return
+}
+Transition Linux start Running
+$end=(NowMs)+120000
+do{
+ Start-Sleep -Seconds 1
+ $v=CurrentNode
+ Need ((NowMs) -lt $end) 'RECONCILIATION'
+}until($v.controllerPhase -eq 'CONTROL_READY' -and $v.observedPower -eq 'OFF')
+Need ($v.currentBlock -eq 'ADMIN_PAUSED' -and !$v.transport.blocked -and !$v.occupied -and !$v.queue) 'READINESS'
+Valid
+RetireMarker $pause
+Check "RESUMED epoch=$($v.epoch)"

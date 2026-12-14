@@ -1,0 +1,95 @@
+#requires -Version 7.5
+$ErrorActionPreference='Stop'
+$payload=@'
+$ErrorActionPreference='Stop'
+$PSNativeCommandArgumentPassing='Standard'
+$work='@@VH_ARCHIVE_1@@'
+$fresh='@@VH_HOST_ROOT_2@@\@@VH_NAMESPACE_3@@'
+$app='@@VH_HOST_ROOT_4@@\@@VH_NAMESPACE_5@@\Controller'
+$target='@@VH_GUID_6@@'
+$identity=[Security.Principal.WindowsIdentity]::GetCurrent()
+if($identity.User.Value -cne '@@VH_SID_7@@' -or
+ ![Security.Principal.WindowsPrincipal]::new($identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'OPERATOR'}
+function Report($status,$info){
+ $temp="$work\project-provision-$PID.tmp"
+ [IO.File]::WriteAllText($temp,(@{status=$status;detail=$info;vmId=$target;dispatchable=$false}|ConvertTo-Json -Depth 8))
+ [IO.File]::Move($temp,"$work\WORKSTATION-PROJECT-PROVISION.json",$true)
+}
+$stage='PRECHECK'
+try{
+ $installed=Get-Content -LiteralPath "$work\WORKSTATION-RUNTIME-LIVE.json" -Raw|ConvertFrom-Json
+ $evidence=Get-Content -LiteralPath "$work\WORKSTATION-CONTROLLER-DIAGNOSTICS-@@VH_HISTORY_9001@@.json" -Raw|ConvertFrom-Json
+ $service=Get-CimInstance Win32_Service -Filter "Name='VirtualHypoV3-A2-Linux'"
+ $vm=Get-VM -Id ([guid]$target)
+ $closed="$fresh\linux\config"
+ $runningState="$fresh\linux\state"
+ $spool="$runningState\project-v2.sqlite"
+ $authority="$runningState\authority.sqlite"
+ $jobs="$runningState\jobs.sqlite"
+ $manifest="$fresh\admin\dev-a1\active.sha256"
+ $node="$app\build\node.exe"
+ if($installed.vmId -cne $target -or $installed.status -cne 'LINUX_RUNTIME_REGISTERED_CLOSED' -or
+  $evidence.serviceState -cne 'Stopped' -or $evidence.adapter.Count -ne 0 -or
+  !@($evidence.native|Where-Object {$_ -match ' STORE ENOENT$'}).Count -or
+  $service.State -ne 'Stopped' -or $service.StartMode -ne 'Manual' -or
+  $service.PathName -cne ('"'+$app+'\build\VhController-R1.exe" scm a2 linux') -or
+  $vm.Name -cne '@@VH_HOSTNAME_8@@' -or $vm.State -ne 'Running' -or
+  !(Test-Path -LiteralPath "$closed\dev.pause") -or (Test-Path -LiteralPath "$closed\dev.open.json") -or
+  (Get-FileHash -LiteralPath $manifest).Hash -cne '@@VH_HEX_9@@' -or
+  (Get-FileHash -LiteralPath $node).Hash -cne '@@VH_HEX_10@@' -or
+  (Get-FileHash -LiteralPath "$app\src\project-store.mjs").Hash -cne '@@VH_HEX_11@@'){
+   throw 'PROVISION_SCOPE'
+ }
+ foreach($dir in $fresh,"$fresh\linux",$runningState){
+  if((Get-Item -LiteralPath $dir).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'PROVISION_REDIRECTED'}
+ }
+ $stage='LEDGER_CONSISTENCY'
+ $cold=@()
+ foreach($file in $authority,$jobs,$spool){
+  foreach($suffix in '-wal','-shm'){
+   if(Test-Path -LiteralPath ($file+$suffix)){throw "SQLITE_SIDECAR_PRESENT $([IO.Path]::GetFileName($file))$suffix"}
+  }
+  $journal=$file+'-journal'
+  if(Test-Path -LiteralPath $journal){
+   $item=Get-Item -LiteralPath $journal
+   if($file -eq $spool -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'UNEXPECTED_PROJECT_JOURNAL'}
+   $stream=[IO.File]::Open($journal,'Open','Read','Read')
+   try{
+    $length=$stream.Length
+    if($length -ne 0){
+     if($length -lt 28){throw 'TRUNCATED_JOURNAL_HEADER'}
+     $header=[byte[]]::new(28)
+     $stream.ReadExactly($header,0,$header.Length)
+     if(@($header|Where-Object {$_ -ne 0}).Count){throw "ACTIVE_OR_INDETERMINATE_JOURNAL $($item.Name)"}
+    }
+   }finally{$stream.Dispose()}
+   $cold+=@{file=$item.Name;length=$length;header='zero'}
+  }
+ }
+ if(Test-Path -LiteralPath $spool){throw 'PROJECT_DATABASE_ALREADY_EXISTS'}
+ $prior=(Get-FileHash -LiteralPath $authority).Hash
+ $jobsPrior=(Get-FileHash -LiteralPath $jobs).Hash
+ $stage='CREATE_ONLY_EMPTY_PROJECT_STORE'
+ $code='import {DatabaseSync} from "node:sqlite";import {lstatSync} from "node:fs";const [input,main,file]=process.argv.slice(1);const anchor=new DatabaseSync(main,{readOnly:true,timeout:0});try{anchor.exec("PRAGMA query_only=ON;PRAGMA trusted_schema=OFF");const row=anchor.prepare("SELECT epoch,pending FROM authority WHERE k=1").get();const head=anchor.prepare("SELECT instance,high FROM guest_head WHERE k=1").get();if (anchor.prepare("PRAGMA quick_check").get().quick_check!=="ok"||row.epoch<@@VH_HISTORIC_12@@||row.pending!==null||head.instance!=="@@VH_GUID_13@@"||head.high!==@@VH_HISTORIC_14@@||lstatSync(file,{throwIfNoEntry:false}))throw Error("NEW_LEDGER_PRECONDITION");const {provision,ProjectStore}=await import(input);provision(file);const spool=new ProjectStore(file,{},"unassigned");spool.db.close();console.log(JSON.stringify({epoch:row.epoch,highWater:head.high,storeId:head.instance,empty:true}));}finally{anchor.close()}'
+ $uri=[Uri]::new("$app\src\project-store.mjs").AbsoluteUri
+ $check=& $node --disable-warning=ExperimentalWarning --input-type=module -e $code $uri $authority $spool
+ if($LASTEXITCODE -or !$check -or !(Test-Path -LiteralPath $spool)){throw 'PROJECT_STORE_PROVISION'}
+ if((Get-FileHash -LiteralPath $authority).Hash -cne $prior -or (Get-FileHash -LiteralPath $jobs).Hash -cne $jobsPrior){
+  throw 'PROVISION_LEDGER_CHANGED'
+ }
+ $stage='START_CLOSED_PROBE'
+ $details=$check|ConvertFrom-Json
+ Report 'PROJECT_STORE_PROVISIONED_CLOSED' @{authorityPreserved=$true;jobsPreserved=$true;identity=$details;
+  coldJournals=$cold;projectDatabaseSha256=(Get-FileHash -LiteralPath $spool).Hash;businessLaunched=$false}
+ $null=& '@@VH_SYSTEM_ROOT_15@@\System32\sc.exe' start VirtualHypoV3-A2-Linux
+ if($LASTEXITCODE){throw "CLOSED_START_$LASTEXITCODE"}
+}catch{
+ Report 'PROJECT_PROVISION_BLOCKED' @{stage=$stage;reason=$_.Exception.GetBaseException().Message;line=$_.InvocationInfo.ScriptLineNumber}
+ throw
+}
+'@
+$enc=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($payload))
+$p=Start-Process -FilePath '@@VH_HOST_ROOT_16@@\PowerShell\7\pwsh.exe' -Verb RunAs -WindowStyle Hidden -ArgumentList @('-NoProfile','-EncodedCommand',$enc) -PassThru
+"LINUX_PROJECT_PROVISION_PID=$($p.Id)"
+$p.WaitForExit()
+exit $p.ExitCode

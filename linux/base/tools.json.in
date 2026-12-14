@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "vmId": "@@VH_GUID_1@@",
+  "deploymentId": "@@VH_GUID_2@@",
+  "permit": "@@VH_GUID_3@@",
+  "revision": 2,
+  "profile": "linux-tools-offline",
+  "versions": {
+    "python": "3.12.3",
+    "node": "24.22.1",
+    "bash": "5.2.21",
+    "gcc": "13.3.0",
+    "g++": "13.3.0",
+    "make": "4.4.1"
+  }
+}

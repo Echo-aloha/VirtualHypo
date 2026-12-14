@@ -1,0 +1,46 @@
+# Deterministic state samples only. Never call Start-ErController or SCM.
+$ErrorActionPreference='Stop'
+. "$PSScriptRoot\..\deploy\er-start.ps1"
+$check=Invoke-ErBounded {param($a,$b) $a -eq 7 -and $b.Count -eq 2} @(7,@('a','b')) 2000
+if($check -isnot [bool] -or !$check){throw 'RUNSPACE'}
+function Trial($case,$expected){
+ $probe=@{revoked=0;trace=@();count=0}
+ $request={ [pscustomobject]@{HasExited=($case -ne 'pending');ExitCode=0} }
+ $observe={
+  param($remaining)
+  $probe.count++
+  $state=switch($case){
+   'pending' {'Start Pending'}
+   'failed' {'Stopped'}
+   'stale' {if($probe.count -eq 1){'Stopped'}else{'Running'}}
+   'progress' {if($probe.count -eq 1){'Start Pending'}else{'Running'}}
+   default {'Running'}
+  }
+  [pscustomobject]@{state=$state;scmPid=70;hostPid=70;workerPid=71;checkPoint=$probe.count;waitHint=5000
+    ready=($case -ne 'no-ready');accessChecked=$true;workerPhase='LOCAL_READY';recovery='UNOBSERVED'
+    win32ExitCode=$(if($case -eq 'stale' -and $probe.count -eq 1){1067}else{0});serviceSpecificExitCode=0}
+ }
+ $verify={param($sample,$ms) $case -ne 'wrong-sid'}
+ $save={param($data) $probe.trace+=@($data)}
+ $disarm={$probe.revoked++}
+ $actual='ok'
+ $limit=if($case -in 'pending','no-ready'){230}else{2000}
+ try{$r=Wait-ErStart $request $observe $verify $save $disarm $limit}
+ catch{$actual=$_.Exception.Message}
+ if($actual -cne $expected -or !$probe.trace.Count){throw "$case got $actual"}
+ if($expected -eq 'ok'){
+  if($probe.revoked -or $r.state -ne 'Running'){throw 'NORMAL'}
+ }elseif($probe.revoked -ne 1 -or !$probe.trace[-1].last.sample -or $probe.trace[-1].elapsed -gt ($limit+700)){
+  throw 'LAST_SAMPLE'
+ }
+ "ER_START $case $actual"
+}
+Trial 'stale' 'ok'
+Trial 'progress' 'ok'
+Trial 'restart' 'ok'
+Trial 'failed' 'STOPPED_DURING_START'
+Trial 'no-ready' 'START_DEADLINE'
+Trial 'pending' 'START_DEADLINE'
+Trial 'wrong-sid' 'IDENTITY_UNCONFIRMED'
+Trial 'peer' 'ok'
+'ER_START_FIXTURES_PASS'

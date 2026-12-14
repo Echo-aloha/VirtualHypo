@@ -1,0 +1,131 @@
+"""WSL_TEST. The offline initializer runs only against synthetic file trees."""
+import json
+import os
+import tempfile
+import time
+import unittest
+from pathlib import Path
+import sys
+import uuid
+from unittest.mock import patch
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'guest'))
+import dr_register as reg
+import dr_offline as dr
+import c1_probe as wire
+import maint_permit as maintenance
+
+
+class Registration(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory(prefix='vh-new-domain-fixture-')
+        self.addCleanup(self.temp.cleanup)
+        self.base=Path(self.temp.name)
+        self.kit=self.base/'kit'
+        self.root=self.base/'child'
+        for rel in ('etc/systemd/system','home','var/lib/vh3receipts','usr/local/lib/vh3-maint','usr/local/lib/vh3d'):
+            (self.root/rel).mkdir(parents=True)
+        (self.kit/'new-keys').mkdir(parents=True)
+        self.task=b'T'*32
+        self.maint=b'M'*32
+        for name,value in (('task',self.task),('maintenance',self.maint)):
+            (self.kit/'new-keys'/name).write_bytes(value)
+        (self.root/'etc/passwd').write_text('root:x:0:0:root:/root:/bin/bash\n@@VH_ADMIN_USER_1@@:x:38103:38103::@@VH_PROFILE_2@@:/bin/bash\n')
+        (self.root/'etc/group').write_text('root:x:0:\n@@VH_ADMIN_USER_3@@:x:38103:\n')
+        self.t=dict(action='RegisterDomain',expires=self.time()+50000,vmId=dr.VM,dbId=dr.DB,operationId=self.uid(),
+                    intentDigest='a'*64,writer=dict(controllerEpoch=49,controllerInstanceId=self.uid()),
+                    retiredKeys=['d'*64,'e'*64],pins={})
+        d=self.d=dict(storeId=self.uid(),deploymentId=self.uid(),policyId=self.uid(),high=377,permitId=self.uid(),revision=3,
+                      permitHash='b'*64,taskKey=dr.sha(self.task),maintenanceKey=dr.sha(self.maint))
+        self.t['next']=d
+        d['adminHash']=self.put(self.kit/'@@VH_SERVICE_ACCOUNT_4@@-password.hash',b'$y$fixtureparams$fixturesalt$fixturehash')
+        tools=dr.raw(dict(vmId=dr.VM,deploymentId=d['deploymentId'],permit=d['permitId'],revision=d['revision']))
+        (self.kit/'dev-tools.json').write_bytes(tools);d['tools']=dr.sha(tools)
+        for name in dr.UNITS:
+            f=self.root/'etc/systemd/system'/(name+'.service')
+            f.symlink_to('/dev/null')
+            self.t['pins'][name+'.service']=self.put(f.with_suffix('.service.dr-disabled'),name.encode())
+        for name in dr.OLD:
+            self.t['pins'][name]=self.put(self.root/dr.APP/name,name.encode())
+        for name,rel in dr.SESSION_UNITS.items():
+            self.t['pins'][name]=self.put(self.root/'etc/systemd/system'/rel,name.encode())
+        guest=Path(reg.__file__).parent
+        self.t['pins']['next-maint_status.py']=self.put(self.kit/'maint_status.py',(guest/'maint_status.py').read_bytes())
+        self.t['pins']['next-permit_admin.py']=self.put(self.kit/'permit_admin.py',(guest/'permit_admin.py').read_bytes())
+        self.t['pins']['old-maint_status.py']=self.put(self.root/'usr/local/lib/vh3-maint/maint_status.py',b'old')
+        self.put(self.root/'usr/local/lib/vh3-maint/maint-audit.sql',(guest/'maint-audit.sql').read_bytes())
+
+    @staticmethod
+    def time(): return time.time_ns()//1000000
+
+    @staticmethod
+    def uid(): return str(uuid.uuid4())
+
+    @staticmethod
+    def put(p,b):
+        p.parent.mkdir(parents=True,exist_ok=True)
+        p.write_bytes(b)
+        return dr.sha(b)
+
+    def test_complete_repeatable_registration_and_two_distinct_channels(self):
+        r=reg.initialize(self.root,self.kit,self.t)
+        self.assertEqual(reg.initialize(self.root,self.kit,self.t),r)
+        self.assertEqual(json.loads((self.root/dr.STATE/'session.head').read_bytes()),[self.d['storeId'],377,r['chain'],None])
+        self.assertNotEqual(r['storeId'],dr.SID)
+        self.assertEqual(json.loads((self.root/dr.CONF/'task-admission.json').read_bytes())['scopes'],{})
+        for key,old_key in ((self.task,b'O'*32),(self.maint,b'N'*32)):
+            packet=wire.pack(old_key,{'request':'fixture'},'host')
+            with self.assertRaises(ValueError):
+                wire.unpack(key,packet[4:])
+        self.assertIn('root:!:',(self.root/'etc/shadow').read_text())
+        self.assertEqual((self.root/dr.CONF/'channel.key').stat().st_mode&0o777,0o600)
+
+    def test_expiry_before_effect_and_resume_keeps_one_domain(self):
+        expired=dict(self.t,expires=self.time()-1)
+        with self.assertRaisesRegex(RuntimeError,'DOMAIN_EXPIRED'):
+            reg.initialize(self.root,self.kit,expired)
+        self.assertFalse((self.root/dr.CONF).exists())
+        original=reg.fresh
+        calls=0
+        def interrupted(ticket):
+            nonlocal calls
+            calls+=1
+            if calls==13: raise RuntimeError('simulated deadline')
+            original(ticket)
+        with patch.object(reg,'fresh',interrupted),self.assertRaisesRegex(RuntimeError,'simulated deadline'):
+            reg.initialize(self.root,self.kit,self.t)
+        self.t['expires']=self.time()+50000
+        self.assertEqual(reg.initialize(self.root,self.kit,self.t)['storeId'],self.d['storeId'])
+
+    def test_old_domain_keys_and_unknown_runtime_files_refuse(self):
+        self.t['retiredKeys']=[self.d['taskKey'],'e'*64]
+        with self.assertRaisesRegex(RuntimeError,'DOMAIN_KEYS'):
+            reg.initialize(self.root,self.kit,self.t)
+        self.t['retiredKeys']=['d'*64,'e'*64]
+        old=self.root/dr.STATE/'spent-old'
+        old.write_bytes(b'preserve')
+        with self.assertRaisesRegex(RuntimeError,'DOMAIN_STATE'):
+            reg.initialize(self.root,self.kit,self.t)
+        self.assertEqual(old.read_bytes(),b'preserve')
+
+    def test_maintenance_capabilities_cannot_cross_domains(self):
+        reg.initialize(self.root,self.kit,self.t)
+        pin=json.loads((self.root/'etc/vh3-maint-policy/domain.json').read_bytes())
+        boot=self.uid()
+        fields=dict(protocol=maintenance.PROTOCOL,target=pin,expectedBoot=boot,op='maintenanceStatus',
+                    principal=maintenance.PRINCIPAL,permitId=self.uid(),requestId=self.uid())
+        grant=dict(fields,issued=100,expires=1000)
+        q=dict(fields,deadlineUtc=800)
+        former=dict(pin,deploymentId=reg.OLD_DEPLOYMENT)
+        self.assertEqual(maintenance.decision(dict(q,target=former),dict(grant,target=former),pin,boot,500,False,False),'TARGET')
+        self.assertEqual(maintenance.decision(dict(q,expectedBoot=self.uid()),grant,pin,boot,500,False,False),'TARGET')
+        self.assertEqual(maintenance.decision(q,None,pin,boot,500,False,False),'POLICY')
+        self.assertEqual(maintenance.decision(q,grant,pin,boot,500,True,False),'REVOKED')
+        self.assertEqual(maintenance.decision(q,grant,pin,boot,500,False,True),'CONSUMED')
+        self.assertEqual(maintenance.decision(q,grant,pin,boot,1000,False,False),'WINDOW')
+        self.assertEqual(maintenance.decision(q,grant,pin,boot,500,False,False),'ALLOW')
+
+
+if __name__=='__main__':
+    if os.geteuid()!=0: raise SystemExit('WSL_TEST requires numeric owner checks in the temporary fixture')
+    unittest.main(verbosity=2)

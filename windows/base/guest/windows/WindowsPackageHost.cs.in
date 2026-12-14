@@ -1,0 +1,323 @@
+#nullable enable annotations
+using System.Buffers.Binary;
+using System.Collections.Concurrent;
+using System.IO.Pipes;
+using System.Security.AccessControl;
+using System.Security.Cryptography;
+using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace VirtualHypo.Windows;
+
+internal static class WindowsPackageHost
+{
+    internal const string Root = @"@@VH_HOST_ROOT_1@@\VirtualHypoV3-Windows03\windows\package-streams";
+    private const int ControlLimit = 8192;
+    private const string Controller = "VirtualHypoV3-A2-Windows";
+    private const string Adapter = "VirtualHypoV3-Windows03-Adapter";
+    private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web)
+    {
+        RespectRequiredConstructorParameters = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+    };
+
+    internal sealed record Command(string Action, WindowsPackageStream.Ticket Ticket, string Key,string? Fixture=null);
+    private sealed record Active(Command Command, CancellationTokenSource Stop)
+    {
+        internal WindowsPackageTrace? Trace { get; } = WindowsPackageTrace.For(Command.Ticket);
+        private int claimed;
+        internal bool TryClaim() => Interlocked.CompareExchange(ref claimed,1,0)==0;
+    }
+    private static byte[] Key(string text)
+    {
+        if (text.Length != 64) throw new InvalidDataException("PACKAGE_KEY");
+        return Convert.FromHexString(text);
+    }
+    private static T Decode<T>(byte[] bytes) =>
+        JsonSerializer.Deserialize<T>(bytes, Wire) ?? throw new InvalidDataException("PACKAGE_CONTROL");
+    private static string FileFor(WindowsPackageStream.Ticket ticket) =>
+        Path.Combine(Root,ticket.TransferId.ToString("N")+".sealed");
+
+    private static void VerifyRoot()
+    {
+        var directory=new DirectoryInfo(Root);
+        for(var p=directory;p is not null;p=p.Parent)
+            if(!p.Exists||p.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                throw new InvalidDataException("PACKAGE_STORE_PATH");
+        var acl=new RawSecurityDescriptor(directory.GetAccessControl().GetSecurityDescriptorBinaryForm(),0);
+        var admin=new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid,null);
+        var system=new SecurityIdentifier(WellKnownSidType.LocalSystemSid,null);
+        var controller=WindowsPackageEndpoint.ServiceSid(Controller);
+        if(acl.Owner!=admin||!acl.ControlFlags.HasFlag(ControlFlags.DiscretionaryAclProtected)||
+            acl.DiscretionaryAcl is not {Count:3} rules)
+            throw new UnauthorizedAccessException("PACKAGE_STORE_ACL");
+        bool Contains(SecurityIdentifier sid,int mask)=>rules.Cast<GenericAce>().Any(ace=>
+            ace is CommonAce a&&a.AceType==AceType.AccessAllowed&&!a.IsCallback&&a.SecurityIdentifier==sid&&
+            a.AccessMask==mask&&a.AceFlags==(AceFlags.ContainerInherit|AceFlags.ObjectInherit));
+        if(!Contains(admin,0x1f01ff)||!Contains(system,0x1f01ff)||!Contains(controller,0x1301bf))
+            throw new UnauthorizedAccessException("PACKAGE_STORE_ACL");
+    }
+
+    internal static async Task<int> Client(string? localDestination)
+    {
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(65));
+        using Stream input = Console.OpenStandardInput();
+        var length = new byte[4];
+        await input.ReadExactlyAsync(length,stop.Token);
+        int n = BinaryPrimitives.ReadInt32BigEndian(length);
+        if(n is <1 or >ControlLimit)throw new InvalidDataException("PACKAGE_CONTROL");
+        byte[] metadata=new byte[n];
+        await input.ReadExactlyAsync(metadata,stop.Token);
+        var command=Decode<Command>(metadata);
+        if(command.Action!="client" || (command.Ticket.Direction=="result")!=(localDestination is not null))
+            throw new InvalidDataException("PACKAGE_CONTROL");
+        if(command.Fixture is not null && (command.Ticket.Acceptance is null ||
+             command.Fixture is not ("old-instance" or "backpressure" or "disconnect" or "cancel" or "bad-digest")))
+            throw new InvalidDataException("PACKAGE_ACCEPTANCE_TICKET");
+        WindowsComponentSecurity.HarnessData();
+        using var budget=WindowsPackageStream.Deadline(command.Ticket,stop.Token);
+        var sid=WindowsPackageEndpoint.ServiceSid(Controller);
+        using var pipe=await WindowsPackageEndpoint.ConnectPipe(WindowsPackageEndpoint.ControllerPipe,sid,budget.Token);
+        using var peer=new WindowsPackageEndpoint.Peer(pipe,false,sid);
+        var key=Key(command.Key);
+        try
+        {
+            using var link=await WindowsPackageStream.Connect(pipe,command.Ticket,key,budget.Token,peer.Attest,
+                command.Fixture=="old-instance");
+            peer.Verify();
+            if(command.Fixture=="disconnect")return 81;
+             if(command.Fixture is "backpressure" or "cancel")await Task.Delay(3300,budget.Token);
+            if(command.Fixture=="bad-digest") await link.SendAcceptanceDigestFixture(input,budget.Token);
+            else if(command.Ticket.Direction=="input")
+                await link.Send(input,budget.Token);
+            else
+                await ReceiveFile(link,Path.GetFullPath(localDestination!),peer.Verify,budget.Token);
+            return 0;
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
+    internal static async Task<int> Serve(string clientSid)
+    {
+        using var identity=WindowsIdentity.GetCurrent();
+        if(identity.User!=WindowsPackageEndpoint.ServiceSid(Controller))
+            throw new UnauthorizedAccessException("PACKAGE_HOST_IDENTITY");
+        // Only the installer creates this protected store. A missing store never falls back to
+        // a caller path or the working directory.
+        VerifyRoot();
+
+        var caller=new SecurityIdentifier(clientSid);
+        WindowsComponentSecurity.ControllerData(caller);
+        using var stop=new CancellationTokenSource();
+        var active=new ConcurrentDictionary<Guid,Active>();
+        var operations=new ConcurrentDictionary<Guid,Task>();
+        object replies=new();
+        void Reply(Guid id,string state,string? code=null)
+        {
+            lock(replies)Console.WriteLine(JsonSerializer.Serialize(new {id,state,code},Wire));
+        }
+        async Task Process(Active entry,Func<Task> operation)
+        {
+            var id=entry.Command.Ticket.TransferId;
+            string? failure=null;
+            try {await operation();}
+            catch(Exception e) when(e is IOException or InvalidDataException or ArgumentException or
+                UnauthorizedAccessException or OperationCanceledException or TimeoutException or
+                System.Net.Sockets.SocketException or System.ComponentModel.Win32Exception or CryptographicException)
+            { failure=entry.Command.Ticket.Acceptance is not null && e.Message=="PACKAGE_DIGEST"
+                ? "PACKAGE_DIGEST" : e.GetType().Name; }
+            finally {active.TryRemove(new KeyValuePair<Guid,Active>(id,entry));entry.Stop.Dispose();}
+            var state=failure is null?"sealed":"failed";
+            if(entry.Trace is null||entry.Command.Action!="adapter")Reply(id,state,failure);
+            else lock(replies)Console.WriteLine(JsonSerializer.Serialize(new {id,state,code=failure,trace=entry.Trace.Read()},Wire));
+        }
+
+        var listening=ListenHarness(caller,active,Process,Reply,stop.Token);
+        if(listening.IsCompleted)await listening;
+        try
+        {
+            var stale=new DirectoryInfo(Root).GetFileSystemInfos().Take(5).ToArray();
+            if(stale.Length>4||stale.Any(x=>x is not FileInfo f||f.Length>WindowsPackageStream.InputLimit||
+                !System.Text.RegularExpressions.Regex.IsMatch(x.Name,"^[a-f0-9]{32}\\.sealed(?:\\.partial)?$")))
+                throw new InvalidDataException("PACKAGE_STORE_LAYOUT");
+            foreach(var item in stale)WorkspaceFiles.ClearFile(item.FullName);
+            Reply(Guid.Empty,"ready");
+            // Process exit / stdin EOF is the supervisor signal. The thread reading this
+            // inherited handle never executes data I/O or holds any task database lock.
+            while(Console.ReadLine() is { } line)
+            {
+                if(Encoding.UTF8.GetByteCount(line)>ControlLimit)throw new InvalidDataException("PACKAGE_CONTROL");
+                var command=Decode<Command>(Encoding.UTF8.GetBytes(line));
+                var id=command.Ticket.TransferId;
+                if(command.Action=="cancel")
+                {
+                    if(active.TryGetValue(id,out var pending))
+                        try { pending.Stop.Cancel(); } catch(ObjectDisposedException) {}
+                    continue;
+                }
+                WindowsPackageStream.Check(command.Ticket);
+                if(command.Action is not ("harness" or "adapter") || active.Count>=2 ||
+                    command.Action=="harness" && active.Values.Any(x=>x.Command.Action=="harness") ||
+                    command.Action=="adapter" && active.Values.Any(x=>x.Command.Action=="adapter") ||
+                    !active.TryAdd(id,new Active(command,WindowsPackageStream.Deadline(command.Ticket,stop.Token))))
+                    throw new InvalidDataException("PACKAGE_HOST_SLOT");
+
+                Reply(id,"ready");
+                if(command.Action=="harness")
+                {
+                    var pending=active[id];
+                    operations[id]=ExpireUnused(id,pending);
+                    continue;
+                }
+                var entry=active[id];
+                if(!entry.TryClaim())throw new InvalidDataException("PACKAGE_TICKET_REPLAY");
+                operations[id]=Process(entry,()=>AdapterTransfer(entry));
+                foreach(var ended in operations.Where(x=>x.Value.IsCompleted).Select(x=>x.Key).ToArray())
+                    operations.TryRemove(ended,out _);
+            }
+            return 0;
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            try { await listening; } catch(OperationCanceledException) {}
+            await Task.WhenAll(operations.Values);
+            foreach(var a in active.Values) a.Stop.Dispose();
+        }
+
+        async Task ExpireUnused(Guid id, Active entry)
+        {
+            try { await Task.Delay(Timeout.Infinite,entry.Stop.Token); }
+            catch(OperationCanceledException) {}
+            if(entry.TryClaim()&&active.TryRemove(new KeyValuePair<Guid,Active>(id,entry)))
+            {
+                entry.Stop.Dispose();
+                Reply(id,"failed","PACKAGE_EXPIRED");
+            }
+        }
+    }
+
+    private static async Task ListenHarness(SecurityIdentifier caller,ConcurrentDictionary<Guid,Active> active,
+        Func<Active,Func<Task>,Task> process,Action<Guid,string,string?> reply,CancellationToken stop)
+    {
+        while(!stop.IsCancellationRequested)
+        {
+            using var pipe=WindowsPackageEndpoint.Listen(WindowsPackageEndpoint.ControllerPipe,caller);
+            await pipe.WaitForConnectionAsync(stop);
+            WindowsPackageEndpoint.Peer? peer=null;
+            Active? entry=null;
+            try
+            {
+                using var link=await WindowsPackageStream.Accept(pipe,ticket=>
+                {
+                    if(!active.TryGetValue(ticket.TransferId,out entry)||entry.Command.Action!="harness"||
+                        entry.Command.Ticket!=ticket||entry.Stop.IsCancellationRequested)
+                        throw new UnauthorizedAccessException("PACKAGE_NOT_ARMED");
+                    return Key(entry.Command.Key);
+                },ticket=>
+                {
+                    if(entry is null||!entry.TryClaim())
+                        throw new UnauthorizedAccessException("PACKAGE_TICKET_REPLAY");
+                },()=>peer=new WindowsPackageEndpoint.Peer(pipe,true,caller),stop,stamp=>peer!.Attest(stamp));
+                if(entry is null)throw new UnauthorizedAccessException("PACKAGE_NOT_ARMED");
+                if(entry.Command.Ticket.Acceptance is not null)reply(entry.Command.Ticket.TransferId,"connected",null);
+                await process(entry,()=>FileTransfer(link,peer!,entry.Command.Ticket.Direction=="input",entry.Stop.Token));
+            }
+            catch(Exception e) when(e is IOException or InvalidDataException or ArgumentException or
+                UnauthorizedAccessException or OperationCanceledException or TimeoutException or
+                CryptographicException or System.ComponentModel.Win32Exception)
+            {
+                if(stop.IsCancellationRequested)stop.ThrowIfCancellationRequested();
+                if(entry is { Command.Ticket.Acceptance: not null } && entry.TryClaim())
+                {
+                    var id=entry.Command.Ticket.TransferId;
+                    active.TryRemove(new KeyValuePair<Guid,Active>(id,entry));
+                    await entry.Stop.CancelAsync();
+                    entry.Stop.Dispose();
+                    reply(id,"rejected",e.Message is "PACKAGE_PIPE_PROCESS_ATTESTATION" or "PACKAGE_AUTHENTICATION"
+                        ?e.Message:e.GetType().Name);
+                }
+            }
+            finally { peer?.Dispose(); }
+        }
+    }
+
+    private static async Task AdapterTransfer(Active entry)
+    {
+        var token=entry.Stop.Token;
+        var ticket=entry.Command.Ticket;
+        string stage="connect-adapter-pipe";
+        int? bytes=null;
+        try
+        {
+            var sid=WindowsPackageEndpoint.ServiceSid(Adapter);
+            using var pipe=await WindowsPackageEndpoint.ConnectPipe(WindowsPackageEndpoint.AdapterPipe,sid,token);
+            entry.Trace?.Mark("adapter-pipe-connected",ticket);
+            stage="verify-adapter-pipe-peer";
+            using var peer=new WindowsPackageEndpoint.Peer(pipe,false,sid);
+            stage="authenticate-adapter";
+            var key=Key(entry.Command.Key);
+            try
+            {
+                using var link=await WindowsPackageStream.Connect(pipe,ticket,key,token,peer.Attest,trace:entry.Trace);
+                stage="transfer-adapter";
+                try{await FileTransfer(link,peer,ticket.Direction=="result",token);}
+                finally{bytes=link.Sent+link.Received;}
+            }
+            finally{CryptographicOperations.ZeroMemory(key);}
+        }
+        catch(Exception error)
+        {
+            entry.Trace?.Mark(stage,ticket,bytes,error);
+            throw;
+        }
+    }
+
+    internal static async Task FileTransfer(WindowsPackageStream.Link link, WindowsPackageEndpoint.Peer peer,
+        bool receive, CancellationToken stop)
+    {
+        VerifyRoot();
+        peer.Verify();
+        string path=FileFor(link.Ticket);
+        if(!receive)
+        {
+            using var input=WorkspaceFiles.OpenVerifiedRead(path);
+            await link.Send(input,stop);
+            return;
+        }
+        await ReceiveFile(link,path,()=>{VerifyRoot();peer.Verify();},stop,()=>
+        {
+            using var file=WorkspaceFiles.OpenVerifiedRead(path);
+            if(file.Length!=link.Ticket.Size)throw new InvalidDataException("PACKAGE_STORE_SIZE");
+        });
+    }
+
+    internal static async Task ReceiveFile(WindowsPackageStream.Link link,string path,Action check,CancellationToken stop,
+        Action? sealedFile=null)
+    {
+        var volume=new DriveInfo(Path.GetPathRoot(path)??throw new InvalidDataException("PACKAGE_STORE_VOLUME"));
+        if(volume.AvailableFreeSpace<128L*1024*1024)throw new IOException("PACKAGE_SPOOL_CAPACITY");
+        string partial=path+".partial";
+        bool created=false;
+        try
+        {
+            using var output=new FileStream(partial,FileMode.CreateNew,FileAccess.Write,FileShare.None,
+                WindowsPackageStream.Chunk,FileOptions.Asynchronous|FileOptions.SequentialScan);
+            created=true;
+            await link.Receive(output,token=>
+            {
+                token.ThrowIfCancellationRequested();
+                check();
+                output.Flush(true);
+                token.ThrowIfCancellationRequested();
+                output.Dispose();
+                File.Move(partial,path);
+                created=false;
+                sealedFile?.Invoke();
+                return Task.CompletedTask;
+            },stop);
+        }
+        finally { if(created)File.Delete(partial); }
+    }
+}

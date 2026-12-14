@@ -1,0 +1,368 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID,createHash} from 'node:crypto';
+import {mkdtempSync,realpathSync,mkdirSync,readFileSync,writeFileSync,rmSync,readdirSync,copyFileSync,renameSync,lstatSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {spawnSync} from 'node:child_process';
+import {initialize} from '../deploy/initialize.mjs';
+import {archivedOutcomes,isolateArchivedRuntime} from '../deploy/windows-job-state.mjs';
+import {requestFor} from '../src/project-model.mjs';
+import {Authority,files} from '../src/service-storage.mjs';
+import {TaskStore} from '../src/task-store.mjs';
+import {Scheduler} from '../src/scheduler.mjs';
+import {windowsReadDiagnostic} from '../src/windows-business.mjs';
+import {initializeClosedWindowsAuthority,reserveWindowsSession,markWindowsSessionReady,
+  invalidateWindowsSession,windowsCanReserveSession,recordWindowsRuntimeIsolation} from '../src/windows-authority.mjs';
+
+const vmId='@@VH_GUID_1@@';
+const deployment={platform:'windows',nodeId:randomUUID(),vmId,configGeneration:1,resourcePolicyVersion:1};
+const grant={purpose:'WINDOWS_DEV',deployment};
+const sha=file=>createHash('sha256').update(readFileSync(file)).digest('hex');
+function fixture(t){
+  const base=mkdtempSync(path.join(realpathSync(tmpdir()),'wr-'));
+  t.after(()=>rmSync(base,{recursive:true,force:true}));
+  for(const dir of ['windows/config','windows/state','windows/security/ledger','case'])
+    mkdirSync(path.join(base,dir),{recursive:true});
+  return base;
+}
+
+function isolated(t){
+  let db;
+  t.after(()=>db?.close());
+  const f=archiveFixture(t),{rt,base}=f;
+  const parent='a'.repeat(64),now=Date.now(),dbFile=path.join(base,'security-test.sqlite');
+  const binding={vmId,nodeId:randomUUID(),deploymentId:randomUUID()};
+  const boot=(id,env)=>{
+    const challenge=randomUUID();
+    return {G1:'PASS',Automatic:true,Admission:'CLOSED',VmId:vmId,SessionId:id,BootAtMs:now,
+      EnvironmentId:env,ParentSha256:parent,BootChallenge:challenge,BeforeProtector:{Sha256:parent},AfterProtector:{Sha256:parent},
+      Guest:{Challenge:challenge,BootId:randomUUID(),EnvironmentId:env.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/,'$1-$2-$3-$4-$5')}};
+  };
+  db=new DatabaseSync(dbFile);
+  const pin=initializeClosedWindowsAuthority(db,binding,'S-1-5-21-111-222-333-1001',randomUUID(),
+    {Status:'COMPLETE',WindowsDevelopmentAdmission:false,VmId:vmId,PilotId:'0'.repeat(32),ParentSha256:parent});
+  const before=boot(rt.SessionId,rt.EnvironmentId);
+  reserveWindowsSession(db,pin,before,now);
+  const live=markWindowsSessionReady(db,pin,before,{vmId,sessionId:rt.SessionId,agentInstanceId:randomUUID(),
+    bootId:before.Guest.BootId,observedAt:now},now);
+  invalidateWindowsSession(db,pin,live,now);
+  const head=()=>db.prepare('SELECT s.*,h.admission FROM session s JOIN host_state h USING(generation)').get();
+  f.current=head();
+  rt.ParentSha256=parent;
+  rt.FileId='0x'+'5'.repeat(32);
+  f.dir=path.join(base,'reset-'+rt.EnvironmentId);
+  mkdirSync(f.dir);
+  const proof={VmId:vmId,EnvironmentId:rt.EnvironmentId,SessionId:rt.SessionId,FileId:rt.FileId,VhdId:rt.VhdId,
+    ParentSha256:parent,Disposition:'PRESERVED_DETACHED',Power:'Off',DiskAttached:false};
+  const next=boot('6'.repeat(32),'7'.repeat(32));
+  const reserve=(candidate=next)=>reserveWindowsSession(db,pin,candidate,now,
+    {sessionId:live.sessionId,generation:live.generation,automaticDirectory:base});
+  const blocked=()=>{
+    assert.equal(windowsCanReserveSession(db,head(),base),false);
+    assert.throws(()=>reserve(),{code:'WINDOWS_SESSION_NOT_RETIRED'});
+    assert.deepEqual(head(),f.current);
+  };
+  const put=(name,body)=>writeFileSync(path.join(f.dir,name+'.json'),JSON.stringify(body));
+  put('isolation',proof);
+  return Object.assign(f,{proof,head,blocked,reserve,next,put,pin,dbFile,connection:()=>db,
+    restart(){db.close();db=new DatabaseSync(dbFile);},
+    isolate:()=>isolateArchivedRuntime(db,pin,f.dir,rt,f.current,proof,path.join(base,'windows'))});
+}
+
+test('C4 maintenance process exits after preservation, new process must finish the same archive',t=>{
+  const f=isolated(t);
+  seal(f);
+  const worker=`
+    import {DatabaseSync} from 'node:sqlite';
+    import {isolateArchivedRuntime} from './deploy/windows-job-state.mjs';
+    const {dbFile,pin,dir,rt,current,proof,base}=JSON.parse(process.argv[1]);
+    const db=new DatabaseSync(dbFile);
+    const record=isolateArchivedRuntime(db,pin,dir,rt,current,proof,base+'/windows');
+    if(record.outcomes[0].verdict!=='INDETERMINATE')throw Error('unexpected verdict');
+    process.exit(73);
+  `;
+  const child=spawnSync(process.execPath,['--input-type=module','-e',worker,JSON.stringify(f)],
+    {cwd:path.dirname(import.meta.dirname),encoding:'utf8',timeout:15000});
+  assert.equal(child.status,73,child.stderr);
+  f.restart();
+  f.blocked();
+  const saved=f.connection().prepare('SELECT evidenceDigest FROM preserved_session').get();
+  assert.equal(f.isolate().recorded.evidenceDigest,saved.evidenceDigest);
+  f.blocked();
+});
+
+test('C4 legacy preservation before failed archive never admits a successor',t=>{
+  const f=isolated(t);
+  const row=recordWindowsRuntimeIsolation(f.connection(),f.pin,{...f.proof,Generation:f.current.generation});
+  f.blocked();
+  f.restart();
+  f.blocked();
+  assert.throws(f.isolate,/ENOENT/);
+  assert.equal(f.connection().prepare('SELECT evidenceDigest FROM preserved_session').get().evidenceDigest,row.evidenceDigest);
+});
+
+test('C4 permanent corruption with a matching file hash cannot publish preservation',t=>{
+  const f=isolated(t);
+  const corrupt=path.join(f.state,'authority.sqlite');
+  writeFileSync(corrupt,Buffer.alloc(4096,37));
+  f.hashes=f.hashes.map(([name,h])=>[name,name==='authority.sqlite'?sha(corrupt):h]);
+  seal(f);
+  assert.throws(f.isolate,/not a database|malformed|BUSINESS_STORAGE/);
+  assert.equal(f.connection().prepare("SELECT count(*) n FROM sqlite_schema WHERE name='preserved_session'").get().n,0);
+  f.blocked();
+});
+
+test('C1/C2 late unknown state and archive path substitution block commit and initialization',t=>{
+  const f=isolated(t);
+  seal(f);
+  const extra=path.join(f.state,'unexpected');
+  writeFileSync(extra,'new data');
+  assert.throws(f.isolate,/BUSINESS_STORAGE/);
+  assert.throws(()=>initialize(f.base,'windows',grant),/ALREADY_PROVISIONED/);
+  renameSync(extra,path.join(f.base,'extra'));
+  const file=path.join(f.dir,'archive-intent.json'), plan=JSON.parse(readFileSync(file));
+  plan.Files[0].Name='../jobs.sqlite';
+  writeFileSync(file,JSON.stringify(plan));
+  f.put('archive-complete',{Identity:plan.Identity,Count:plan.Files.length,IntentSha256:sha(file).toUpperCase()});
+  assert.throws(f.isolate,/BUSINESS_STORAGE/);
+  f.blocked();
+});
+
+test('C4 restart at seal, preservation, receipt and runtime move, then fresh admission',t=>{
+  const f=isolated(t);
+  seal(f);
+  f.restart();
+  f.blocked();
+  const record=f.isolate();
+  assert.deepEqual(record.outcomes.map(r=>r.verdict),['INDETERMINATE',null]);
+  f.restart();
+  f.blocked();
+  assert.deepEqual(f.isolate(),record);
+  assert.equal(f.connection().prepare('SELECT count(*) n FROM preserved_session').get().n,1);
+  const ledger={operation:'runtime-isolate',generation:f.current.generation,admission:'CLOSED',
+    environmentId:f.rt.EnvironmentId,sessionId:f.rt.SessionId,...record};
+  f.put('ledger-receipt',ledger);
+  f.restart();
+  f.blocked();
+  f.put('runtime',f.rt);
+  f.put('ledger-receipt',{...ledger,sessionId:'8'.repeat(32)});
+  f.blocked();
+  f.put('ledger-receipt',ledger);
+  f.restart();
+  const audit=path.join(f.dir,'audit',f.audit);
+  const original=readFileSync(audit);
+  writeFileSync(audit,'changed');
+  f.blocked();
+  writeFileSync(audit,original);
+  assert.throws(()=>f.reserve({...f.next,EnvironmentId:f.rt.EnvironmentId,
+    Guest:{...f.next.Guest,EnvironmentId:'11111111-1111-1111-1111-111111111111'}}),/PREDECESSOR_STALE/);
+  assert.equal(f.reserve(),f.current.generation+1);
+  assert.equal(f.head().admission,'CLOSED');
+  const live=markWindowsSessionReady(f.connection(),f.pin,f.next,{vmId,sessionId:f.next.SessionId,
+    bootId:f.next.Guest.BootId,agentInstanceId:randomUUID(),observedAt:f.next.BootAtMs},f.next.BootAtMs);
+  assert.equal(live.generation,f.current.generation+1);
+  assert.equal(f.head().admission,'WINDOWS_DEV');
+  assert.equal(archivedOutcomes(f.dir,f.rt,f.current)[0].verdict,'INDETERMINATE');
+});
+
+test('C1 hot DELETE journal rolls back only inside the verification copy',t=>{
+  const base=fixture(t),state=path.join(base,'windows/state'),dir=path.join(base,'case');
+  const file=path.join(base,'jobs.sqlite');
+  const db=new DatabaseSync(file);
+  try{
+    db.exec("PRAGMA journal_mode=DELETE;PRAGMA synchronous=FULL;PRAGMA cache_size=4;"+
+      "CREATE TABLE jobs(jobId,phase);CREATE TABLE verdicts(jobId,verdict);CREATE TABLE spill(n,data);"+
+      "INSERT INTO jobs VALUES('one','CLOSED');INSERT INTO verdicts VALUES('one','INDETERMINATE');"+
+      "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<100) INSERT INTO spill SELECT i,zeroblob(3000) FROM n;"+
+      "BEGIN IMMEDIATE; UPDATE verdicts SET verdict='UNCOMMITTED';UPDATE spill SET data=randomblob(3000)");
+    for(const ext of ['','-journal'])copyFileSync(file+ext,path.join(state,'jobs.sqlite'+ext));
+  }finally{db.exec('ROLLBACK');db.close();}
+  assert.equal(readFileSync(path.join(state,'jobs.sqlite-journal')).subarray(0,8).toString('hex'),'d9d505f920a163d7');
+  assert.ok(readFileSync(path.join(state,'jobs.sqlite')).includes('UNCOMMITTED'));
+  const hashes=readdirSync(state).map(n=>[n,sha(path.join(state,n))]);
+  const rt={EnvironmentId:'1'.repeat(32),SessionId:'2'.repeat(32),FileId:'a',VhdId:randomUUID(),ReleaseSha256:'3'.repeat(64)};
+  const current={generation:83,sessionId:rt.SessionId};
+  seal({dir,state,hashes,current,rt});
+  assert.equal(archivedOutcomes(dir,rt,current)[0].verdict,'INDETERMINATE');
+  for(const [name,h] of hashes)assert.equal(sha(path.join(dir,'business',name)),h);
+});
+
+function archiveFixture(t){
+  const base=fixture(t), dir=path.join(base,'case'), state=path.join(base,'windows/state');
+  const ledger=path.join(base,'windows/security/ledger/authority.sqlite');
+  writeFileSync(ledger,'sentinel');
+  const rt={VmId:vmId,EnvironmentId:'1'.repeat(32),SessionId:'2'.repeat(32),FileId:'f',VhdId:randomUUID(),
+    ReleaseSha256:'3'.repeat(64),Phase:'ISOLATED'};
+  const current={sessionId:rt.SessionId,generation:83};
+  writeFileSync(path.join(base,'rt.json'),JSON.stringify(rt));
+  const id=randomUUID(), audit='package-acceptance-'+id.replaceAll('-','')+'.jsonl';
+  const row={event:'case-pass',vmId,sessionId:'4'.repeat(32),runId:id,releaseDigest:'e'.repeat(64)};
+  const lines=(JSON.stringify(row)+'\n').repeat(9);
+  writeFileSync(path.join(state,audit),lines);
+  assert.throws(()=>initialize(base,'windows',grant),/ALREADY_PROVISIONED/);
+  const anchor=path.join(state,'authority.sqlite');
+  const auth=new DatabaseSync(anchor);
+  auth.exec('CREATE TABLE authority(k PRIMARY KEY)');
+  auth.close();
+  const journal=Buffer.alloc(8720);
+  journal.fill(7,28);
+  writeFileSync(anchor+'-journal',journal);
+  const jobs=new DatabaseSync(path.join(base,'jobs.sqlite'));
+  try{
+    jobs.exec("PRAGMA journal_mode=WAL; CREATE TABLE jobs(jobId,phase); CREATE TABLE verdicts(jobId,verdict); INSERT INTO jobs VALUES('a','CLOSED'),('b','OPEN'); INSERT INTO verdicts VALUES('a','INDETERMINATE')");
+    for(const ext of ['','-wal','-shm'])copyFileSync(path.join(base,'jobs.sqlite'+ext),path.join(state,'jobs.sqlite'+ext));
+  }finally{jobs.close();}
+  const hashes=readdirSync(state).map(name=>[name,sha(path.join(state,name))]);
+  return {rt,current,state,base,dir,ledger,audit,hashes};
+}
+
+test('83/84 host archive interruption and continuation',{skip:process.platform!=='win32'||process.env.WR_GUEST_NODE_ONLY==='1'},t=>{
+  const f=archiveFixture(t);
+  const ps=spawnSync(path.join(process.env.ProgramFiles,'PowerShell/7/pwsh.exe'),
+    ['-NoProfile','-NonInteractive','-File',path.join(import.meta.dirname,'windows-wr-archive.ps1'),f.base],{encoding:'utf8',timeout:30000});
+  assert.equal(ps.status,0,String(ps.error??'')+ps.stdout+ps.stderr);
+  assert.match(ps.stdout,/ARCHIVE_RESUME_PASS/);
+  verifyArchive(f);
+});
+
+test('83/84 SQLite snapshot reads only complete bound sets, preserving original WAL, journal and historical audit',t=>{
+  const f=archiveFixture(t);
+  seal(f);
+  verifyArchive(f);
+});
+
+function seal(f){
+  const {dir,state,rt,current,audit,hashes}=f;
+  const Identity={Version:1,EnvironmentId:rt.EnvironmentId,SessionId:rt.SessionId,FileId:rt.FileId,
+    VhdId:rt.VhdId,Release:rt.ReleaseSha256,LedgerSession:current.sessionId,Generation:current.generation};
+  const Files=hashes.map(([Name,hash])=>({Name,Area:Name===audit?'audit':'business',Origin:'state',Sha256:hash.toUpperCase(),
+    FileId:'0x'+lstatSync(path.join(state,Name),{bigint:true}).ino.toString(16).padStart(32,'0')}));
+  const plan=path.join(dir,'archive-intent.json');
+  writeFileSync(plan,JSON.stringify({Identity,Files}));
+  for(const area of ['business','audit'])mkdirSync(path.join(dir,area));
+  for(const entry of Files){
+    assert.throws(()=>archivedOutcomes(dir,rt,current),/ENOENT/);
+    renameSync(path.join(state,entry.Name),path.join(dir,entry.Area,entry.Name));
+  }
+  writeFileSync(path.join(dir,'archive-complete.json'),JSON.stringify({Identity,IntentSha256:sha(plan).toUpperCase(),Count:Files.length}));
+}
+
+function verifyArchive({dir,state,ledger,hashes,rt,current,audit,base}){
+  assert.deepEqual(readdirSync(state),[]);
+  const read=()=>archivedOutcomes(dir,rt,current);
+  assert.deepEqual(read().map(r=>r.verdict),['INDETERMINATE',null]);
+  assert.deepEqual(read().map(r=>r.verdict),['INDETERMINATE',null]);
+  assert.throws(()=>archivedOutcomes(dir,rt,{...current,generation:84}),/BUSINESS_STORAGE/);
+  for(const [name,hash] of hashes)assert.equal(sha(path.join(dir,name===audit?'audit':'business',name)),hash);
+  assert.equal(readFileSync(ledger,'utf8'),'sentinel');
+  assert.ok(initialize(base,'windows',grant).dbId);
+  writeFileSync(path.join(dir,'business/jobs.sqlite-wal'),'tampered');
+  assert.throws(read,/BUSINESS_STORAGE/);
+}
+
+for(const mode of ['UNRESOLVED','REFUSED','UNKNOWN','DISCONNECT','STALE','RECOVER','TIMEOUT','WRONG_BINDING','DIGEST','DEADLINE']){
+  test('scheduler records first read and fences '+mode+' without replay',async t=>{
+    const root=fixture(t),sid='S-1-5-21-100-200-300-101';
+    const {dbId,probeId}=initialize(root,'windows',grant);
+    const {config,anchor}=files(root,'windows');
+    const options={...grant,dbId,probeId,expectedCatalog:JSON.parse(readFileSync(config)).expectedCatalog};
+    const journal=new Authority(options,anchor);
+    const store=new TaskStore({...options,root,journal,checkpoint:journal.checkpoint,owner:journal.owner},s=>s===sid?sid:null);
+    let first,polls=0,run=0,queries=0,done,fail,stage=null,finalizations=0;
+    const finish=new Promise((resolve,reject)=>{done=resolve;fail=reject;});
+    const identity={agentInstanceId:randomUUID(),bootId:randomUUID()};
+    const rpc=async(op,q,timeout,end)=>{
+      if(op==='hello')return {identity,observation:{power:'RUNNING',agentHealth:'HEALTHY',offline:true,capacity:true,exclusive:true}};
+      if(op==='run'){first=q.binding;run++;return {status:'ACCEPTED'};}
+      assert.deepEqual(q.binding,first);
+      if(op==='queryResult'&&polls++===0)return {status:'IN_PROGRESS',executionPhase:'PROCESS_STARTED'};
+      if(mode==='DEADLINE'&&op==='queryExecution'){
+        queries++;
+        assert.ok(timeout>0&&timeout<=300&&end>performance.now());
+        await new Promise(r=>setTimeout(r,timeout));
+        throw Object.assign(Error('transport'),{code:'DEADLINE'});
+      }
+      if(mode==='RECOVER'||mode==='WRONG_BINDING'){
+        if(op==='queryExecution'){queries++;return {status:'FINISHED'};}
+        if(op==='queryResult'&&(queries||mode==='WRONG_BINDING')){
+          const empty={text:'',totalBytes:0,truncated:false};
+          return {status:'PRESENT',body:{targetBinding:mode==='WRONG_BINDING'?{...first,attemptId:randomUUID()}:first,execution:'SUCCEEDED',exitCode:0,reason:'SUCCEEDED',
+            stdout:empty,stderr:empty,files:[],stages:{compile:{state:'NOT_RUN',exitCode:null,elapsedMs:0},
+              run:{state:'SUCCEEDED',exitCode:0,elapsedMs:10}}}};
+        }
+        if(op==='ackArtifacts')return {status:'STORED'};
+        if(op==='finalize'){
+          finalizations++;
+          const now=Date.now();
+          return {status:'PRESENT',body:{receiptVersion:2,receiptId:q.cleanupOpId,cleanupOpId:q.cleanupOpId,
+            targetBinding:first,manifestDigest:q.manifestDigest,resultDigest:q.resultDigest,startedAt:now,endedAt:now,
+            supervisorId:first.attemptId,processesZero:true,workspaceRemoved:false,protectedRootVerified:true,
+            success:true,error:null,source:'WINDOWS_JOB_OBJECT',taskContentsCleared:true,workVolumeRetained:true}};
+        }
+      }
+      stage={attempt:first.attemptId,op,stage:'RESULT_RPC'};
+      if(op==='queryResult'){
+        if(mode==='TIMEOUT'||mode==='DIGEST')stage.stage='RESULT_TRANSFER';
+        throw Object.assign(Error('private message'),{code:mode==='TIMEOUT'?'DEADLINE':mode==='DIGEST'?'PACKAGE_DIGEST':'EPIPE'});
+      }
+      assert.equal(op,'queryExecution');
+      queries++;
+      if(mode==='DISCONNECT'&&queries===1)throw Object.assign(Error('reset'),{code:'ECONNRESET'});
+      stage.status=['TIMEOUT','DISCONNECT'].includes(mode)?'UNRESOLVED':mode;
+      stage.supervisor='PRIVATE_SECRET';
+      return {status:'UNKNOWN'};
+    };
+    Object.assign(rpc,{platform:'windows',live:true,currentOnly:true,budget:{recovery:mode==='DEADLINE'?550:4500,interval:5,rpc:600,executionGrace:1000},
+      upload:async()=>{},progress:event=>{if(['QUARANTINED','RECONCILED'].includes(event))done();},
+      readDiagnostic:(b,e)=>windowsReadDiagnostic(b,stage,e,{generation:83,sessionId:'2'.repeat(32)}),
+      reconnect:async()=>{stage=null;if(mode==='STALE')throw Object.assign(Error(),{category:'EVIDENCE',code:'WINDOWS_SESSION_CHANGED'});}});
+    const scheduler=new Scheduler(store,rpc);
+    const timer=setTimeout(()=>fail(Error('test timeout')),7500);
+    try{
+      await scheduler.start(fail);
+      const body=requestFor({platform:'windows',language:'cmd',resourceProfile:'build',entrypoint:'main.cmd',
+        idempotencyKey:'wr-first-read'},{count:1,size:5,sha256:'1'.repeat(64)});
+      const id=store.submitProject(sid,body,{uploadId:randomUUID(),requestDigest:body.requestDigest});
+      scheduler.wake();
+      await finish;
+      const {job,receipt}=store.get(sid,id);
+      assert.equal(run,1);
+      assert.equal(queries,({UNKNOWN:3,DISCONNECT:2,STALE:0,WRONG_BINDING:0,DIGEST:0})[mode]??1);
+      assert.equal(job.attemptId,first.attemptId);
+      if(mode==='RECOVER'){
+        assert.equal(job.verdict,'PASSED');
+        assert.equal(finalizations,1);
+        assert.equal(receipt.success,true);
+        assert.equal(store.inspect().slot,null);
+        return;
+      }
+      assert.equal(finalizations,0);
+      assert.equal(job.verdict,'INDETERMINATE');
+      assert.equal(store.inspect().slot.jobId,id);
+      assert.ok(!receipt&&!job.resultDigest&&!job.cleanupOpId);
+      assert.equal(job.guestExecutionPhase,'PROCESS_STARTED');
+      await scheduler.stop();
+      store.close();
+      journal.close();
+      const db=new DatabaseSync(path.join(root,'windows/state/jobs.sqlite'),{readOnly:true});
+      try{
+        const events=db.prepare("SELECT code,evidence,binding FROM state_events WHERE jobId=? AND code IN ('UNCONFIRMED','WINDOWS_READBACK_FAILED','RECONCILIATION_EXHAUSTED') ORDER BY seq").all(id);
+        if(mode==='WRONG_BINDING'){
+          assert.ok(db.prepare("SELECT 1 FROM state_events WHERE code='WRONG_BINDING'").get());
+          assert.equal(events.at(-1).code,'RECONCILIATION_EXHAUSTED');
+          return;
+        }
+        assert.equal(events[0].code,'UNCONFIRMED');
+        assert.equal(JSON.parse(events[0].evidence).code,mode==='TIMEOUT'?'DEADLINE':mode==='DIGEST'?'PACKAGE_DIGEST':'EPIPE');
+        if(mode==='TIMEOUT')assert.equal(JSON.parse(events[0].evidence).stage,'RESULT_TRANSFER');
+        assert.equal(JSON.parse(events[0].evidence).operation,'queryResult');
+        assert.equal(events.at(-1).code,'RECONCILIATION_EXHAUSTED');
+        assert.equal(events.length,2+(mode==='STALE'?1:queries));
+        assert.ok(events.every(e=>JSON.parse(e.binding).attemptId===first.attemptId));
+        assert.doesNotMatch(JSON.stringify(events),/private message|PRIVATE_SECRET/);
+      }finally{db.close();}
+    }finally{clearTimeout(timer);await scheduler.stop();store.close();if(journal.db.isOpen)journal.close();}
+  });
+}

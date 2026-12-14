@@ -1,0 +1,66 @@
+{
+  "project": "VirtualHypo",
+  "version": "3.0.1",
+  "status": "V3.0.1 — Initial Open Source Release (GitHub Source Release, DEP-01). No deployment or live qualification.",
+  "releaseModel": "AI-assisted deployment",
+  "productionDispatchable": false,
+  "components": {
+    "windows": {
+      "line": "WR",
+      "registry": "windows/source.json",
+      "registrySHA256": "D3770F65E696D3CD1FD52EB91A2567A7A105F7BE15FB8C5A74016566CBCA0ED0",
+      "bindingsSHA256": "D83186D49ECBA4177461EA059FE61A7F60C53E801809EC80532813B17D1F9EE6",
+      "assemblerSHA256": "CE8FAF375AF266599B56B50A5BA93599A1DB4CA3BEBD8DA30E0CF1BE15B0BE28",
+      "entries": 219,
+      "fields": 836,
+      "imageFiles": 45
+    },
+    "linux": {
+      "line": "Perf2",
+      "registry": "linux/source.json",
+      "guestInputsSHA256": "662DC6708D03472D86E6AA069F4B269C43392E1CA4E2DE4F997B9B3AB12132B2",
+      "registrySHA256": "88C70889AD677A0FC8A5D60584BBDC64F38F5DD53D635F0E85C31D1EBA91F553",
+      "bindingsSHA256": "4F76BF920AE7866F04764D893DC70987FD4A8391AA57CDFEBDBF686C9D040269",
+      "assemblerSHA256": "CE8FAF375AF266599B56B50A5BA93599A1DB4CA3BEBD8DA30E0CF1BE15B0BE28",
+      "entries": 293,
+      "fields": 1214,
+      "imageFiles": 37,
+      "seedMediaTool": {
+        "path": "linux/tools/New-SeedIso.ps1",
+        "sha256": "4A0BC6C179963B2C8344B79B822E786A8DD2B3771C57A5044BEF70CBA250805F",
+        "origin": "Recovered first-party helper, unchanged bytes",
+        "verification": "Historical use, static syntax and byte identity. No new media execution."
+      }
+    },
+    "client": {
+      "line": "Perf1",
+      "registry": "client/source.json",
+      "registrySHA256": "F324D11BBF219381BF55918A2BA21C8DE9EB18AD538BA6F71B766A3076F9879A",
+      "bindingsSHA256": "AF0027A2E55E84FFE90BE2096E1B67AF54BE60F3292CF490B03B4B2A6C4B1316",
+      "assemblerSHA256": "CE8FAF375AF266599B56B50A5BA93599A1DB4CA3BEBD8DA30E0CF1BE15B0BE28",
+      "entries": 86,
+      "fields": 148,
+      "imageFiles": 31
+    },
+    "common": {
+      "index": "common/shared.json",
+      "sha256": "DBFD986230C4B37ECE9BCEED77FD2DDA5E976FB2B22CE2CA74A6EBDFAECCC453",
+      "groups": 54
+    }
+  },
+  "limitations": [
+    "Daily use and freeze evidence applies to V3.0.0 only. No independent clean compile, full installation, new trust enrollment or end-to-end rebuild.",
+    "The exact original .NET SDK distribution and Framework compiler version remain unverified.",
+    "No new VM or live database inspection. Windows guest final state and 17 Linux guest final readbacks remain unverified.",
+    "Windows host reboot checkpoints and the full abnormal recovery chain remain open. A prior incident remains INDETERMINATE with G3 UNRESOLVED and initial cause UNKNOWN. A PowerShell task was rejected by guest policy.",
+    "Linux protected installation evidence is historical with a host service binding check. Later experimental optimizations are excluded.",
+    "No production qualification or off-host disaster recovery validation."
+  ],
+  "lockSHA256": "69C8EC8FA6791C7D25861FE9864153F35A815085247D6A75CF5EF163A0293A32",
+  "license": "Apache-2.0",
+  "assemblyProfiles": {
+    "index": "assembly/index.json",
+    "sha256": "F45517581AAE5888A2FE9A4B4099D1DF617A2FD32D242B57AD36AB0B166AE5F1",
+    "instructions": "assembly/README.md"
+  }
+}

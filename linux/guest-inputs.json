@@ -1,0 +1,156 @@
+[
+  {
+    "input": "c1_probe.py",
+    "kit": "base/guest/c1_probe.py",
+    "lastKnown": "guest-derived/c1_probe.py",
+    "basis": "site-rendered, no final readback",
+    "finalReadback": "UNVERIFIED"
+  },
+  {
+    "input": "d_agent.py",
+    "kit": "base/guest/d_agent.py",
+    "lastKnown": "base/guest/d_agent.py",
+    "basis": "input only",
+    "finalReadback": "UNVERIFIED"
+  },
+  {
+    "input": "d_model.py",
+    "kit": "base/guest/d_model.py",
+    "lastKnown": "base/guest/d_model.py",
+    "basis": "historical readback",
+    "finalReadback": "HISTORICAL"
+  },
+  {
+    "input": "d_supervisor.py",
+    "kit": "kit-original/d_supervisor.py",
+    "lastKnown": "guest-observed/d_supervisor.py",
+    "basis": "historical readback",
+    "finalReadback": "HISTORICAL"
+  },
+  {
+    "input": "d_runner.py",
+    "kit": "base/guest/d_runner.py",
+    "lastKnown": "base/guest/d_runner.py",
+    "basis": "input only",
+    "finalReadback": "UNVERIFIED"
+  },
+  {
+    "input": "d_checks.py",
+    "kit": "kit-original/d_checks.py",
+    "lastKnown": "base/guest/d_checks.py",
+    "basis": "source compatibility selection only, no final readback",
+    "finalReadback": "UNVERIFIED"
+  },
+  {
+    "input": "project_store.py",
+    "kit": "kit-original/project_store.py",
+    "lastKnown": "base/guest/project_store.py",
+    "basis": "historical readback",
+    "finalReadback": "HISTORICAL"
+  },
+  {
+    "input": "task_authorization.py",
+    "kit": "base/guest/task_authorization.py",
+    "lastKnown": "base/guest/task_authorization.py",
+    "basis": "input only",
+    "finalReadback": "UNVERIFIED"
+  },
+  {
+    "input": "vh3-agent.service",
+    "kit": "base/guest/vh3-agent.service",
+    "lastKnown": "base/guest/vh3-agent.service",
+    "basis": "input only",
+    "finalReadback": "UNVERIFIED"
+  },
+  {
+    "input": "vh3-supervisor.service",
+    "kit": "base/guest/vh3-supervisor.service",
+    "lastKnown": "base/guest/vh3-supervisor.service",
+    "basis": "historical readback",
+    "finalReadback": "HISTORICAL"
+  },
+  {
+    "input": "vh3-preflight.service",
+    "kit": "kit-original/vh3-preflight.service",
+    "lastKnown": "base/guest/vh3-preflight.service",
+    "basis": "source compatibility selection only, no final readback",
+    "finalReadback": "UNVERIFIED"
+  },
+  {
+    "input": "vh3-maint.service",
+    "kit": "base/guest/vh3-maint.service",
+    "lastKnown": "base/guest/vh3-maint.service",
+    "basis": "input only",
+    "finalReadback": "UNVERIFIED"
+  },
+  {
+    "input": "vh3tasks.slice",
+    "kit": "base/guest/vh3tasks.slice",
+    "lastKnown": "base/guest/vh3tasks.slice",
+    "basis": "input only",
+    "finalReadback": "UNVERIFIED"
+  },
+  {
+    "input": "var-lib-vh3work.mount",
+    "kit": "base/guest/var-lib-vh3work.mount",
+    "lastKnown": "base/guest/var-lib-vh3work.mount",
+    "basis": "input only",
+    "finalReadback": "UNVERIFIED"
+  },
+  {
+    "input": "var-lib-vh3receipts-session.mount",
+    "kit": "base/guest/var-lib-vh3receipts-session.mount",
+    "lastKnown": "base/guest/var-lib-vh3receipts-session.mount",
+    "basis": "input only",
+    "finalReadback": "UNVERIFIED"
+  },
+  {
+    "input": "maint_status.py",
+    "kit": "base/guest/maint_status.py",
+    "lastKnown": "guest-derived/maint_status.py",
+    "basis": "site-rendered, no final readback",
+    "finalReadback": "UNVERIFIED"
+  },
+  {
+    "input": "maint_permit.py",
+    "kit": "base/guest/maint_permit.py",
+    "lastKnown": "base/guest/maint_permit.py",
+    "basis": "input only",
+    "finalReadback": "UNVERIFIED"
+  },
+  {
+    "input": "permit_admin.py",
+    "kit": "base/guest/permit_admin.py",
+    "lastKnown": "base/guest/permit_admin.py",
+    "basis": "input only",
+    "finalReadback": "UNVERIFIED"
+  },
+  {
+    "input": "maint-audit.sql",
+    "kit": "base/guest/maint-audit.sql",
+    "lastKnown": "base/guest/maint-audit.sql",
+    "basis": "input only",
+    "finalReadback": "UNVERIFIED"
+  },
+  {
+    "input": "d_gate.py",
+    "kit": "base/guest/d_gate.py",
+    "lastKnown": "base/guest/d_gate.py",
+    "basis": "input only",
+    "finalReadback": "UNVERIFIED"
+  },
+  {
+    "input": "dr-session.conf",
+    "kit": "base/guest/dr-session.conf",
+    "lastKnown": "base/guest/dr-session.conf",
+    "basis": "historical readback",
+    "finalReadback": "HISTORICAL"
+  },
+  {
+    "input": "vh3-maint-permit.conf",
+    "kit": "base/guest/vh3-maint-permit.conf",
+    "lastKnown": "base/guest/vh3-maint-permit.conf",
+    "basis": "input only",
+    "finalReadback": "UNVERIFIED"
+  }
+]

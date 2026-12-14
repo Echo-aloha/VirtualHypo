@@ -1,0 +1,41 @@
+#requires -Version 7.0
+$ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot '..\deploy\windows-runtime-state.ps1')
+function Expect([string]$sddl,[string]$kind,[bool]$expected) {
+    $raw=[Security.AccessControl.RawSecurityDescriptor]::new($sddl)
+    if ((Test-WindowsRuntimeAcl $raw $kind $fixedVm) -ne $expected) {
+        throw "Unexpected ACL verdict for $kind and expected value $expected."
+    }
+}
+$fixedVm='@@VH_SID_1@@'
+$capability='@@VH_CAPABILITY_9001@@'
+$parent="O:BAG:BAD:PAI(A;;FR;;;SY)(A;;FR;;;BA)(A;;FR;;;$fixedVm)"
+$parentAfter="O:BAG:BAD:PAI(A;;FR;;;SY)(A;;FR;;;BA)(A;;FR;;;S-1-5-83-0)(A;;FR;;;$fixedVm)(A;;FR;;;$capability)"
+Expect $parent 'Parent' $true
+Expect $parentAfter 'Parent' $true
+Expect "O:BAG:BAD:P(A;;FR;;;$capability)(A;;FR;;;BA)(A;;FR;;;$fixedVm)(A;;FR;;;SY)(A;;FR;;;S-1-5-83-0)" 'Parent' $true
+foreach ($rights in 'FW','SD','WD','WO','GA') {
+    Expect ($parentAfter.Replace("A;;FR;;;$capability","A;;$rights;;;$capability")) 'Parent' $false
+}
+Expect ($parentAfter.Replace("A;;FR;;;$capability","A;IO;FR;;;$capability")) 'Parent' $false
+Expect ($parentAfter.Replace('O:BA','O:BU')) 'Parent' $false
+Expect ($parentAfter.Replace('D:PAI','D:AI')) 'Parent' $false
+$work="O:BAG:BAD:PAI(A;OICIIO;GA;;;CO)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x12008f;;;S-1-5-83-0)(A;CIIO;DCLCGR;;;S-1-5-83-0)(A;OICIIO;GA;;;$capability)(A;;FA;;;$capability)"
+Expect 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' 'WorkingDirectory' $true
+Expect $work 'WorkingDirectory' $true
+Expect ($work+'(A;;FR;;;BU)') 'WorkingDirectory' $false
+Expect ($work+'(A;;FA;;;WD)') 'WorkingDirectory' $false
+Expect ($work.Replace($capability,($capability -replace '0704$','0705'))) 'WorkingDirectory' $false
+Expect ($work.Replace('A;OICIIO;GA;;;CO','A;OICI;GA;;;CO')) 'WorkingDirectory' $false
+Expect ($work.Replace("A;OICIIO;GA;;;$capability","A;OICI;GA;;;$capability")) 'WorkingDirectory' $false
+Expect $work 'PreservedDirectory' $false
+Expect 'O:SYG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' 'PreservedDirectory' $true
+Expect 'O:NSG:NSD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' 'PreservedDirectory' $false
+$child="O:SYG:SYD:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x12019f;;;$fixedVm)"
+Expect $child 'Child' $true
+Expect ($child+"(A;;0x12019f;;;$capability)") 'Child' $true
+Expect ($child+"(A;;FA;;;$capability)") 'Child' $false
+Expect ($child+'(A;;FR;;;AU)') 'Child' $false
+Expect $child 'PreservedFile' $false
+Expect 'O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)' 'PreservedFile' $true
+'WINDOWS_RUNTIME_ACL_TEST_PASS'

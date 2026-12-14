@@ -1,0 +1,217 @@
+import assert from 'node:assert/strict';
+import {createHash,randomUUID} from 'node:crypto';
+import {mkdirSync,mkdtempSync,readFileSync,realpathSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {test} from 'node:test';
+import {initialize} from '../deploy/initialize.mjs';
+import {Authority,files} from '../src/service-storage.mjs';
+import {TaskStore} from '../src/task-store.mjs';
+import {ProjectStore,provision} from '../src/project-store.mjs';
+import {B,block} from '../src/project-model.mjs';
+import {canonical} from '../src/task-model.mjs';
+import {consumeWindowsSubmission,controlWindowsRuntime,initializeClosedWindowsAuthority,markWindowsSessionReady,
+  reserveWindowsSession,windowsReservedAcceptance,windowsAcceptanceReservationCurrent,
+  invalidateWindowsSession,recordWindowsMaintenanceRetirement} from '../src/windows-authority.mjs';
+import {checkPackageAcceptance,packageAcceptanceFixtures,openPackageAcceptance} from '../src/windows-package-acceptance.mjs';
+import {observe} from '../src/dev-policy.mjs';
+
+const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+
+test('maintenance package control requires the protected binding and a current reservation',async()=>{
+  const now=Date.now(), runId=randomUUID(), vmId=randomUUID(), release='a'.repeat(64);
+  const environmentId=randomUUID().replaceAll('-',''), sessionId=randomUUID().replaceAll('-','');
+  const proof={VmId:vmId,EnvironmentId:environmentId,SessionId:sessionId};
+  const record={RunId:runId,ReleaseDigest:release,...proof,Expires:now+60000};
+  const fixtures=packageAcceptanceFixtures();
+  assert.equal(hash(fixtures.input),fixtures.descriptor.sha256);
+  assert.equal(checkPackageAcceptance(record,proof,release,now),record);
+  for(const invalid of [{...record,Expires:now},{...record,SessionId:'6'.repeat(32)},
+    {...record,ReleaseDigest:'b'.repeat(64)},{...record,VmId:randomUUID()}]){
+    assert.throws(()=>checkPackageAcceptance(invalid,proof,release,now),/PACKAGE_ACCEPTANCE_RECORD/);
+  }
+  let live=true, cancelled, removed, cleared=0;
+  const fixture=openPackageAcceptance({record,root:'unused',current:()=>live,
+    session:{generation:8,sessionId,environmentId,bootId:randomUUID(),agentInstanceId:randomUUID()},
+    binding:{vmId,nodeId:randomUUID(),deploymentId:randomUUID()},
+    streams:{ready:true,status:()=>({state:'ready'}),register:(role,ticket)=>({role,ticket}),
+      cancel:id=>{cancelled=id;},file:id=>path.join('unused',id),remove:async id=>{removed=id;}},
+    link:{abort(){},validationClear:async()=>{cleared++;}}});
+  const send=(step,id=runId)=>fixture.handle({action:'packageAcceptance',step,...(step==='status'?{}:{runId:id})});
+  assert.throws(()=>send('open',randomUUID()),/PACKAGE_ACCEPTANCE_CONTEXT/);
+  assert.equal(send('status').state,'ready');
+  const {permit}=send('open');
+  assert.deepEqual(permit.ticket.acceptance,{runId,releaseDigest:release});
+  assert.equal(permit.ticket.generation,8);
+  assert.equal(permit.ticket.sha256,fixtures.descriptor.sha256);
+  assert.throws(()=>send('commit'),/PACKAGE_ACCEPTANCE_STEP/);
+  live=false;
+  assert.throws(()=>send('open'),/PACKAGE_ACCEPTANCE_CONTEXT/);
+  assert.equal(send('status').state,'unavailable');
+  await assert.rejects(fixture.awaitCompletion(),/PACKAGE_ACCEPTANCE_UNRESOLVED/);
+  await Promise.all([fixture.cancel(),fixture.cancel()]);
+  assert.equal(cancelled,permit.ticket.transferId);
+  assert.equal(removed,permit.ticket.transferId);
+  assert.equal(cleared,1);
+});
+
+test('sealed bytes, durable consumption, results and cleanup resume the same task',async()=>{
+  const temp=realpathSync(tmpdir());
+  const root=mkdtempSync(path.join(temp,'vh3-ab3-state-'));
+  const sid='S-1-5-21-100-200-300-112';
+  const ledgerFile=path.join(root,'isolated-authority.sqlite');
+  let ledger,store,journal,projects;
+  try{
+    for(const d of ['config','state'])mkdirSync(path.join(root,'windows',d),{recursive:true});
+    const deployment={platform:'windows',nodeId:randomUUID(),vmId:'@@VH_GUID_1@@',
+      configGeneration:1,resourcePolicyVersion:1};
+    const binding={vmId:deployment.vmId,nodeId:deployment.nodeId,deploymentId:randomUUID()};
+    const {dbId,probeId}=initialize(root,'windows',{purpose:'WINDOWS_DEV',deployment});
+    const {config,anchor}=files(root,'windows');
+    const {expectedCatalog}=JSON.parse(readFileSync(config,'utf8'));
+    const options={purpose:'WINDOWS_DEV',deployment,dbId,probeId,expectedCatalog};
+    journal=new Authority(options,anchor);
+    store=new TaskStore({...options,root,journal,checkpoint:journal.checkpoint,owner:journal.owner},s=>s===sid?sid:null);
+    assert.equal(store.takeover(true),'RECHECK');
+    const file=path.join(root,'windows','state','test-project.sqlite');
+    provision(file);
+    projects=new ProjectStore(file,store,sid);
+    ledger=new DatabaseSync(ledgerFile);
+    const now=Date.now(), digest='5'.repeat(64), grantId=randomUUID(), bootId=randomUUID(), challenge=randomUUID();
+    const pin=initializeClosedWindowsAuthority(ledger,binding,sid,dbId,{
+      Status:'COMPLETE',WindowsDevelopmentAdmission:false,VmId:binding.vmId,
+      PilotId:'1'.repeat(32),ParentSha256:digest});
+    ledger.prepare('INSERT INTO grants VALUES (?,?,?,?,?,?,NULL,NULL)').run(grantId,digest,'windows-dev',binding.deploymentId,sid,now-1);
+    const environmentId=randomUUID(),proof={G1:'PASS',Admission:'CLOSED',Automatic:true,VmId:binding.vmId,
+      EnvironmentId:environmentId.replaceAll('-',''),SessionId:'3'.repeat(32),ParentSha256:digest,
+      BeforeProtector:{Sha256:digest},AfterProtector:{Sha256:digest},BootChallenge:challenge,BootAtMs:now-1000,
+      Guest:{Challenge:challenge,EnvironmentId:environmentId,BootId:bootId}};
+    reserveWindowsSession(ledger,pin,proof,now);
+    const agent={bootId,agentInstanceId:randomUUID(),observedAt:now};
+    const reserved=windowsReservedAcceptance(ledger,pin,proof,agent,now);
+    assert.equal(windowsAcceptanceReservationCurrent(ledger,pin,reserved),true);
+    assert.equal(windowsAcceptanceReservationCurrent(ledger,pin,{...reserved,generation:reserved.generation-1}),false);
+    assert.throws(()=>windowsReservedAcceptance(ledger,pin,proof,{...agent,observedAt:now-9000},now),
+      /PACKAGE_ACCEPTANCE/);
+    const unsigned={scope:'windows-dev',...binding,generation:reserved.generation,sessionId:reserved.sessionId,bootId,
+      grantId,grantDigest:digest,requestId:randomUUID(),requestDigest:digest,expires:now+30000};
+    assert.throws(()=>consumeWindowsSubmission(ledger,binding,sid,dbId,unsigned,now,randomUUID(),true));
+    assert.equal(ledger.prepare('SELECT count(*) n FROM consumed').get().n,0);
+    const abandoned=ledger.prepare('SELECT s.*,h.admission FROM session s JOIN host_state h USING (generation)').get();
+    invalidateWindowsSession(ledger,pin,abandoned,now);
+    assert.equal(windowsAcceptanceReservationCurrent(ledger,pin,reserved),false);
+    proof.ChildFileId='0x'+'a'.repeat(32);
+    proof.ChildDiskId=randomUUID();
+    const maintenance={kind:'MAINTENANCE_UNUSED',vmId:binding.vmId,environmentId:proof.EnvironmentId,
+      generation:reserved.generation,sessionId:reserved.sessionId,bootId,invocation:'e'.repeat(32),runId:randomUUID(),
+      fileId:proof.ChildFileId,vhdId:proof.ChildDiskId,parentDigest:digest,g1Digest:digest,releaseDigest:digest,
+      stopDigest:digest,startDigest:digest,shutdownDigest:digest};
+    recordWindowsMaintenanceRetirement(ledger,pin,maintenance,{now});
+    const nextChallenge=randomUUID();
+    const retryProof={...proof,SessionId:'4'.repeat(32),BootChallenge:nextChallenge,
+      Guest:{...proof.Guest,Challenge:nextChallenge,BootId:randomUUID()}};
+    reserveWindowsSession(ledger,pin,retryProof,now,{maintenance:{receipt:proof,digest}});
+    const second=windowsReservedAcceptance(ledger,pin,retryProof,{...agent,bootId:retryProof.Guest.BootId},now);
+    assert.equal(second.generation,reserved.generation+1);
+    assert.equal(windowsAcceptanceReservationCurrent(ledger,pin,reserved),false);
+    const verifiedBoot=retryProof.Guest.BootId;
+    const live=markWindowsSessionReady(ledger,pin,retryProof,{vmId:binding.vmId,sessionId:retryProof.SessionId,bootId:verifiedBoot,
+      observedAt:now,agentInstanceId:randomUUID()},now);
+    assert.equal(windowsAcceptanceReservationCurrent(ledger,pin,second),false);
+    projects.bindBoot(verifiedBoot);
+    const content=Buffer.from('fixture\r\n');
+    const meta=Buffer.from(canonical([{path:'main.cmd',size:content.length,sha256:hash(content)}]));
+    const prefix=Buffer.alloc(4);
+    prefix.writeUInt32BE(meta.length);
+    const packet=Buffer.concat([prefix,meta,content]);
+    const begin={action:'begin',task:{platform:'windows',language:'cmd',resourceProfile:'dev',entrypoint:'main.cmd',
+      idempotencyKey:'ab3-isolated',artifacts:['artifact.bin']},project:{count:1,size:packet.length,sha256:hash(packet)}};
+    const stream={requestId:randomUUID()};
+    const pending=projects.local(begin,true,stream);
+    const uploadId=pending.uploadId;
+    const commit={action:'commit',uploadId};
+    const consume=(requestId,expires=now+30000)=>consumeWindowsSubmission(ledger,binding,sid,dbId,
+      {scope:'windows-dev',...binding,generation:live.generation,sessionId:live.sessionId,bootId:verifiedBoot,grantId,grantDigest:digest,
+        requestId,requestDigest:pending.requestDigest,expires},now,uploadId,true);
+    const count=()=>ledger.prepare('SELECT count(*) n FROM consumed').get().n;
+    assert.throws(()=>projects.prepareCommit(uploadId),/INCOMPLETE/);
+    assert.equal(count(),0);
+    projects.local({action:'put',uploadId,block:block(0,packet,B.local)},true);
+    assert.equal(projects.prepareCommit(uploadId).phase,'SEALED');
+    assert.equal(count(),0);
+    assert.throws(()=>projects.local({action:'put',uploadId,block:block(0,packet,B.local)},true),/UPLOAD_EXPIRED/);
+    const old=consume(randomUUID());
+    assert.equal(count(),1);
+    assert.equal(store.lookup(sid,begin.task.idempotencyKey),null);
+    projects.close();
+    ledger.close();
+    projects=new ProjectStore(file,store,sid);
+    ledger=new DatabaseSync(ledgerFile);
+    const resumed=consume(randomUUID());
+    assert.equal(resumed.recovered,true);
+    assert.equal(resumed.requestId,old.requestId);
+    assert.equal(count(),1);
+
+    const original=projects.packageInput(uploadId);
+    const actual=store.submitProject(sid,original,{uploadId,requestDigest:pending.requestDigest},uploadId);
+    assert.equal(actual,uploadId);
+    assert.equal(projects.row(uploadId).phase,'SEALED');
+    assert.equal(projects.local(begin,true,stream).jobId,actual);
+    assert.equal(projects.local(commit,true,true).jobId,actual);
+    assert.equal(store.inspect().queued.length,1);
+    store.observeWindows({power:'RUNNING',agentHealth:'HEALTHY',offline:true,capacity:true,exclusive:true});
+    const claim=store.claim();
+    store.prepare(claim);
+    const {token,binding:attempt}=store.intent(claim,{bootId:verifiedBoot,agentInstanceId:live.agentInstanceId});
+    assert.equal(store.get(sid,actual).job.execution,'UNKNOWN');
+    assert.equal(store.get(sid,actual).job.attemptId,attempt.attemptId);
+    assert.equal(store.claim(),null);
+    assert.equal(projects.local(begin,true,stream).jobId,actual);
+    assert.equal(store.get(sid,actual).job.attemptId,attempt.attemptId);
+    const data=Buffer.alloc(B.chunk+721,13);
+    const output={path:'artifact.bin',sha256:hash(data),size:data.length};
+    async function* interrupted(){
+      for(let at=0;at<B.chunk;at+=65536)yield data.subarray(at,at+65536);
+      throw Error('LAB_RESULT_INTERRUPTED');
+    }
+    await assert.rejects(projects.storePackageArtifact(attempt,output,interrupted(),()=>true),/LAB_RESULT_INTERRUPTED/);
+    const continued=async function*(){
+      for(let at=0;at<data.length;at+=65536)yield data.subarray(at,at+65536);
+    };
+    await projects.storePackageArtifact(attempt,output,continued(),()=>true);
+    const complete={targetBinding:attempt,execution:'SUCCEEDED',exitCode:0,reason:'SUCCEEDED',
+      stdout:{text:'',totalBytes:0,truncated:false},stderr:{text:'',totalBytes:0,truncated:false},
+      files:[{...output,external:true}],stages:{compile:{state:'NOT_RUN',exitCode:null,elapsedMs:0},
+        run:{state:'SUCCEEDED',exitCode:0,elapsedMs:10}}};
+    const saved=store.result(token,complete);
+    // A lost result acknowledgement reads back the original sealed attempt and digest.
+    assert.equal(store.result(token,complete).resultDigest,saved.resultDigest);
+    assert.throws(()=>projects.local({action:'stat',id:actual,name:output.path},true),/ARTIFACT_NOT_READY/);
+    const cleanup=store.cleanupIntent(token);
+    const cleanupAt=Date.now();
+    const evidence={receiptVersion:2,receiptId:cleanup.cleanupOpId,cleanupOpId:cleanup.cleanupOpId,
+      targetBinding:attempt,manifestDigest:cleanup.manifestDigest,resultDigest:cleanup.resultDigest,
+      startedAt:cleanupAt,endedAt:cleanupAt,supervisorId:attempt.attemptId,processesZero:true,workspaceRemoved:false,
+      protectedRootVerified:true,success:true,error:null,source:'WINDOWS_JOB_OBJECT',taskContentsCleared:true,workVolumeRetained:true};
+    assert.equal(store.receipt(token,evidence).phase,'CLOSED');
+    assert.equal(store.receipt(token,evidence).receiptDigest,store.get(sid,actual).job.receiptDigest);
+    assert.deepEqual(Buffer.concat([...projects.packageArtifactBytes(attempt,{...output,external:true})]),data);
+    controlWindowsRuntime(ledger,pin,live,'RELEASE',now);
+    assert.throws(()=>consume(randomUUID()),{code:'WINDOWS_RUNTIME_CLOSING'});
+    assert.equal(count(),1);
+  }finally{
+    projects?.close();store?.close();journal?.close();ledger?.close();
+    assert.equal(path.dirname(realpathSync(root)),temp);
+    rmSync(root,{recursive:true});
+  }
+});
+
+test('only Windows stream observations reuse health from the nonterminal reply',async()=>{
+  const blocked={phase:'AWAIT_RESULT',projectStream:1,health:{state:'BLOCKED'}};
+  assert.equal((await observe(async()=>blocked,()=>assert.fail('duplicate status request'),1)).observation,'BLOCKED');
+  let requests=0;
+  const linux=await observe(async()=>({phase:'AWAIT_RESULT'}),async()=>{requests++;return {state:'BLOCKED'};},1);
+  assert.equal(linux.observation,'BLOCKED');
+  assert.equal(requests,1);
+});

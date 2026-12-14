@@ -1,0 +1,150 @@
+#requires -Version 5.1
+#requires -RunAsAdministrator
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$Child,
+    [Parameter(Mandatory)][guid]$Session,
+    [Parameter(Mandatory)][guid]$Challenge,
+    [Parameter(Mandatory)][string]$EvidenceRoot,
+    [switch]$Persistent,
+    [IO.FileStream]$HeldRuntimeLock
+)
+
+$ErrorActionPreference='Stop'
+$app='@@VH_HOST_ROOT_1@@\VirtualHypoV3-Windows03\Controller'
+$root='@@VH_HOST_ROOT_2@@\VirtualHypoV3-Windows03\windows'
+$vmId=[guid]'@@VH_GUID_3@@'
+$vmRoot='@@VH_LOCATION_4@@\@@VH_HOSTNAME_5@@'
+$parent=Join-Path $vmRoot 'recovery\windows-base.vhdx'
+$name=$Session.ToString('N')
+$expected=Join-Path $vmRoot ("session-disks\run-" + $name + '.vhdx')
+if($Persistent){
+    if (-not [Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) { throw 'WINDOWS_RUNTIME_IDENTITY' }
+    . (Join-Path $PSScriptRoot 'windows-runtime-state.ps1')
+    $runtimeDir=Join-Path $root 'security\automatic'
+    Assert-WindowsRuntimeLock $HeldRuntimeLock $runtimeDir
+    $budget=Get-WindowsRuntimeBudget (Read-WindowsRuntimePolicy $runtimeDir)
+    $runtime=Read-WindowsRuntimeState $runtimeDir
+    if($runtime.EnvironmentId -cne $name -or $runtime.Phase -cne 'STAGED' -or $runtime.BudgetPin -cne $budget.Pin){
+        throw 'WINDOWS_RUNTIME_DISK_IDENTITY'
+    }
+    $expected=Get-WindowsRuntimeDiskPath $budget.Root $runtime
+}
+$mount=Join-Path $EvidenceRoot 'guest-mount'
+$alias="VHWindowsSession_$name"
+$reg=Join-Path $env:SystemRoot 'System32\reg.exe'
+$hive="HKLM\$alias"
+$mounted=$false
+$accessAdded=$false
+$hiveLoaded=$false
+if ($PSScriptRoot -ine (Join-Path $app 'deploy') -or $Child -ine $expected -or
+    $Session -eq [guid]::Empty -or $Challenge -eq [guid]::Empty -or
+    (Get-VM -Id $vmId).State -ne 'Off' -or @(Get-VMHardDiskDrive -VMName '@@VH_HOSTNAME_6@@').Count -or
+    (Test-Path -LiteralPath "Registry::HKEY_LOCAL_MACHINE\$alias") -or (Test-Path -LiteralPath $mount)) { throw 'The new Windows offline target is unavailable.' }
+$target=Get-VHD -Path $expected
+if ($target.ParentPath -ine $parent -or $target.VhdType -ne 'Differencing' -or $target.Attached -or $target.Size -ne 96GB) {
+    throw 'Unexpected Windows session image.'
+}
+$manifest=Get-Content -LiteralPath (Join-Path $app 'deploy\windows-release.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$null=New-Item -ItemType Directory -Path $mount
+try {
+    $image=Mount-VHD -Path $expected -NoDriveLetter -PassThru
+    $mounted=$true
+    $disks=@($image | Get-Disk)
+    if ($disks.Count -ne 1 -or $disks[0].IsBoot -or $disks[0].IsSystem -or
+        $disks[0].Size -ne 96GB -or $disks[0].PartitionStyle -ne 'GPT') { throw 'Unexpected mounted disk.' }
+    $parts=@(Get-Partition -DiskNumber $disks[0].Number | Where-Object {
+        $_.GptType -ieq '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}' -and $_.Size -gt 64GB
+    })
+    if ($parts.Count -ne 1 -or ($parts[0] | Get-Volume).FileSystem -ne 'NTFS') { throw 'Unexpected mounted Windows volume.' }
+    Add-PartitionAccessPath -InputObject $parts[0] -AccessPath "$mount\"
+    $accessAdded=$true
+    $guestApp=Join-Path $mount 'Program Files\VirtualHypoV3-Windows\Agent'
+    $programData=Join-Path $mount 'ProgramData\VirtualHypoV3-Windows'
+    $settingsFile=Join-Path $mount 'Windows\System32\config\SYSTEM'
+    $supervisor=Join-Path $programData 'supervisor'
+    foreach ($path in $guestApp,$programData,$settingsFile) {
+        $plain=Get-Item -LiteralPath $path -Force
+        while ($plain.FullName.TrimEnd('\') -ine $mount) {
+            if ($plain.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected offline Guest reparse point.' }
+            $plain=if($plain -is [IO.FileInfo]){$plain.Directory}else{$plain.Parent}
+        }
+    }
+    if (Test-Path -LiteralPath $supervisor) { throw 'The new session already contains Supervisor state.' }
+    $guestChannel=Join-Path $guestApp 'channel.json'
+    foreach($file in $guestChannel,(Join-Path $guestApp 'channel.key')){
+        $entry=Get-Item -LiteralPath $file -Force
+        if ($entry -isnot [IO.FileInfo] -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            (Get-FileHash -LiteralPath $file).Hash -cne
+            (Get-FileHash -LiteralPath (Join-Path $root ('config\'+$entry.Name))).Hash) { throw 'The sealed Guest channel baseline differs.' }
+    }
+    $channel=Get-Content -LiteralPath $guestChannel -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($channel.binding.vmId -ine "$vmId" -or $channel.accountSid -cnotmatch '^S-1-5-80-(?:[0-9]+-){4}[0-9]+$') {
+        throw 'The sealed Guest channel identity differs.'
+    }
+    $null=New-Item -ItemType Directory -Path $supervisor
+    $acl=Get-Acl -LiteralPath $supervisor
+    $acl.SetSecurityDescriptorSddlForm("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;$($channel.accountSid))",
+        [Security.AccessControl.AccessControlSections]::Access)
+    Set-Acl -LiteralPath $supervisor -AclObject $acl
+    $guestConfig = [ordered]@{generation="$Session"; bootId="$Challenge"; agentSid=$channel.accountSid}
+    if ($Persistent) {
+        $guestConfig.bootId = [guid]::Empty.ToString('D')
+        $guestConfig.persistent = $true
+    }
+    [IO.File]::WriteAllText((Join-Path $supervisor 'session.json'),($guestConfig | ConvertTo-Json -Compress))
+    foreach ($leaf in 'VirtualHypo.Windows.dll','VirtualHypo.Windows.runtimeconfig.json','VirtualHypo.Windows.deps.json') {
+        $relative='adapter\'+$leaf
+        $pin=@($manifest.Files | Where-Object RelativePath -CEQ $relative)
+        $from=Join-Path $app $relative
+        $to=Join-Path $guestApp $leaf
+        $old=Get-Item -LiteralPath $to -Force
+        if ($pin.Count -ne 1 -or $old -isnot [IO.FileInfo] -or ($old.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            (Get-FileHash -LiteralPath $from).Hash -cne $pin[0].Sha256) { throw 'Guest release file could not be pinned.' }
+        Copy-Item -LiteralPath $from -Destination $to -Force
+        if ((Get-FileHash -LiteralPath $to).Hash -cne $pin[0].Sha256) { throw 'Guest release readback failed.' }
+    }
+    & $reg load $hive $settingsFile | Out-Null
+    if ($LASTEXITCODE) { throw 'The private session hive did not load.' }
+    $hiveLoaded=$true
+    $loaded=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($alias,$true)
+    try {
+        $select=$loaded.OpenSubKey('Select')
+        try { $default=$select.GetValue('Default') }
+        finally { $select.Dispose() }
+        if ($default -isnot [int] -or $default -lt 1 -or $default -gt 999) { throw 'Unexpected Guest default control set.' }
+        $control=('ControlSet{0:000}\Services' -f $default)
+        $services=$loaded.OpenSubKey($control,$true)
+        try {
+            $prefix='"@@VH_HOST_ROOT_7@@\VirtualHypoV3-Windows\Tools\dotnet\dotnet.exe" "@@VH_HOST_ROOT_8@@\VirtualHypoV3-Windows\Agent\VirtualHypo.Windows.dll"'
+            $agent=$services.OpenSubKey('vh3agent',$true)
+            $serviceName='VirtualHypoV3-WindowsSupervisor'
+            try {
+                if ($serviceName -in $services.GetSubKeyNames() -or $agent.GetValue('Start') -ne 3 -or
+                    $agent.GetValue('ObjectName') -ine 'NT SERVICE\vh3agent' -or
+                    $agent.GetValue('ImagePath') -cne ($prefix+' agent-service "@@VH_HOST_ROOT_9@@\VirtualHypoV3-Windows\Agent\channel.json"') -or
+                    @($agent.GetValue('DependOnService') | Where-Object { $_ }).Count) { throw 'The sealed Guest service registration differs.' }
+                $new=$services.CreateSubKey($serviceName)
+                try {
+                    $new.SetValue('Type',16,'DWord')
+                    $new.SetValue('Start',2,'DWord')
+                    $new.SetValue('ErrorControl',1,'DWord')
+                    $new.SetValue('ObjectName','LocalSystem','String')
+                    $new.SetValue('ImagePath',
+                        ($prefix+' supervisor-auto "@@VH_HOST_ROOT_10@@\VirtualHypoV3-Windows\supervisor\session.json"'),'ExpandString')
+                    $agent.SetValue('DependOnService',[string[]]@($serviceName),'MultiString')
+                    $agent.SetValue('Start',2,'DWord')
+                } finally { $new.Dispose() }
+            } finally { $agent.Dispose() }
+        } finally { $services.Dispose() }
+    } finally { $loaded.Dispose() }
+} finally {
+    if ($hiveLoaded) {
+        & $reg unload $hive | Out-Null
+        if ($LASTEXITCODE) { throw 'The offline session hive was retained for operator review.' }
+    }
+    if($accessAdded){Remove-PartitionAccessPath -InputObject $parts[0] -AccessPath "$mount\"}
+    if($mounted){Dismount-VHD -Path $expected}
+    if($mounted -and (Get-VHD -Path $expected).Attached){throw 'The offline session disk remains mounted.'}
+    Remove-Item -LiteralPath $mount
+}

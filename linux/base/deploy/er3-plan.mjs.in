@@ -1,0 +1,29 @@
+// Exact non-production window. No caller-selected task or source.
+import {createHash} from 'node:crypto';
+import {bytes} from './e-plan.mjs';
+import {reviewPlan} from './er-plan.mjs';
+import {normalizeTask} from '../src/task-model.mjs';
+import {target} from '../src/e-profile.mjs';
+const hash=b=>createHash('sha256').update(b).digest('hex');
+export const workload=Buffer.from(bytes.toString().replace('Path("proof.txt")','(Path(os.environ["VH_OUT"]) / "proof.txt")'));
+const base=reviewPlan(bytes);
+const file={path:'main.py',size:workload.length,content:workload.toString('base64'),sha256:hash(workload)};
+const key='er-@@VH_GUID_1@@-2';
+const task={...base[0].task,idempotencyKey:key,arguments:[key,'2']};
+const hold={task,requestDigest:normalizeTask(target,task,[file]).requestDigest,proof:hash(key+'-2')};
+export const cases=[base[0],base[1],base[2],hold,base[3]];
+// Run this check under the actual E03 task token, without reading any secret.
+export const checked=Buffer.concat([workload,Buffer.from(`
+import socket, errno
+assert not os.access('/etc/vh3-maint/channel.key', os.R_OK)
+try:
+    socket.socket(socket.AF_VSOCK, socket.SOCK_STREAM).close()
+except OSError as exc:
+    assert exc.errno in (errno.EPERM, errno.EACCES, errno.EAFNOSUPPORT)
+    print('MAINT_DENIED', exc.errno, flush=True)
+else:
+    raise RuntimeError('unexpected vsock access')
+`)]);
+cases[0].requestDigest=normalizeTask(target,cases[0].task,
+  [{...file,content:checked.toString('base64'),size:checked.length,sha256:hash(checked)}]).requestDigest;
+export const permits=cases.map(({task,requestDigest,proof})=>({key:task.idempotencyKey,requestDigest,proof}));

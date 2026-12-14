@@ -1,0 +1,72 @@
+import {createHmac, randomUUID, timingSafeEqual} from 'node:crypto';
+import {lstatSync, readFileSync, realpathSync} from 'node:fs';
+import path from 'node:path';
+import {requireThat as need, shape, uuid} from './task-model.mjs';
+import {windowsSecurityStatus} from './windows-authority.mjs';
+import {createRequire} from 'node:module';
+
+const root = '@@VH_HOST_ROOT_1@@\\VirtualHypoV3-Windows03\\windows';
+export const windowsServiceSource = '@@VH_HOST_ROOT_2@@\\VirtualHypoV3-Windows03\\Controller\\src';
+const nativeClientFile = '@@VH_HOST_ROOT_3@@\\VirtualHypoV3-A2-R1\\windows\\config\\client.sid';
+const vmId = '@@VH_GUID_4@@';
+const serviceId = '0000c304-facb-11e6-bd58-64006a7986d3';
+const sid = /^S-1-\d+(?:-\d+)+$/;
+
+function read(relative, size) {
+  const file = path.isAbsolute(relative) ? relative : path.join(root, relative);
+  const stat = lstatSync(file);
+  need(stat.isFile() && stat.nlink === 1 && stat.size > 0 && stat.size <= size &&
+    realpathSync(file).toLowerCase() === file.toLowerCase(), 'WINDOWS_SERVICE_FILE');
+  return readFileSync(file);
+}
+
+export function openWindowsService() {
+  need(process.platform === 'win32' && import.meta.dirname.toLowerCase() === windowsServiceSource.toLowerCase(),
+    'WINDOWS_INSTALLATION');
+  const clientSid = read(nativeClientFile, 160).toString('ascii').trim();
+  need(read('config/client.sid', 160).toString('ascii').trim() === clientSid, 'WINDOWS_CLIENT_BINDING');
+  const config = JSON.parse(read('config/channel.json', 2048));
+  const key = read('config/status.key', 32);
+  need(sid.test(clientSid) && sid.test(config.accountSid) && config.binding.vmId === vmId &&
+    uuid(config.binding.nodeId) && uuid(config.binding.deploymentId) && key.length === 32, 'WINDOWS_IDENTITY');
+
+  function observe() {
+    const state = {state:'WAITING_FOR_GUEST', acceptsDevelopmentJobs:false, ...windowsSecurityStatus(config.binding,clientSid)};
+    try {
+      const outer = JSON.parse(read('status/guest.json', 16384));
+      shape(outer, ['body','mac']);
+      need(typeof outer.body === 'string' && /^[0-9a-f]{64}$/i.test(outer.mac), 'WINDOWS_ADAPTER_AUTH');
+      const expected = createHmac('sha256', key).update('VH3-C1/host/'+outer.body,'ascii').digest();
+      need(timingSafeEqual(expected, Buffer.from(outer.mac,'hex')), 'WINDOWS_ADAPTER_AUTH');
+      const bytes = Buffer.from(outer.body, 'base64');
+      need(bytes.toString('base64') === outer.body, 'WINDOWS_ADAPTER_AUTH');
+      const payload = JSON.parse(bytes);
+      shape(payload, ['state','observedAt','guest']);
+      const age = Date.now() - payload.observedAt;
+      need(Number.isSafeInteger(age) && age >= 0 && age <= 8000, 'WINDOWS_ADAPTER_STALE');
+      if (payload.state !== 'AUTHENTICATED') return state;
+      const proof = payload.guest;
+      shape(proof, ['vmId','serviceId','agentInstanceId','accountSid','acceptingTasks','requestId']);
+      need(proof.vmId === vmId && proof.serviceId === serviceId && proof.accountSid === config.accountSid &&
+        uuid(proof.agentInstanceId) && uuid(proof.requestId) && proof.acceptingTasks === false, 'WINDOWS_GUEST_BINDING');
+      return {...state, state:'GUEST_AUTHENTICATED', vmId, serviceId,
+        agentInstanceId:proof.agentInstanceId, guestRequestId:proof.requestId, observedAt:payload.observedAt};
+    } catch (error) {
+      if (error.code === 'ENOENT') return state;
+      return {...state, state:'ADAPTER_EVIDENCE_UNAVAILABLE'};
+    }
+  }
+
+  let backend=null;
+  try {
+    read('security/business.json',4096);
+    const {openWindowsBusiness} = createRequire(import.meta.url)('./windows-business.mjs');
+    backend = openWindowsBusiness({root,key,binding:config.binding,clientSid,read,observe});
+  } catch(error) {
+    if(error.code!=='ENOENT'){key.fill(0);throw error;}
+  }
+  return {scope:'windows-dev',clientSid,instanceId:randomUUID(),
+    status:()=>({...observe(),...backend?.status()}),
+    ...(backend?{begin:()=>backend.begin(),handle:(op,payload,request)=>backend.handle(op,payload,request)}:{}),
+    async close(){try{await backend?.close();}finally{key.fill(0);}}};
+}

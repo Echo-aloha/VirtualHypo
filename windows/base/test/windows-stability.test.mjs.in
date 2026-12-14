@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
+import {test} from 'node:test';
+import {maintenanceEvidence} from '../deploy/windows-job-state.mjs';
+import {windowsControlAvailable,requireWindowsControlRunning} from '../src/windows-demand.mjs';
+import {initializeClosedWindowsAuthority,reserveWindowsSession,recordWindowsMaintenanceRetirement,
+  invalidateWindowsSession,windowsCanReserveSession,markWindowsSessionReady,recordWindowsSessionRetired,
+  recordWindowsRuntimeIsolation,controlWindowsRuntime,windowsSessionActive} from '../src/windows-authority.mjs';
+
+const vmId='@@VH_GUID_1@@';
+const now=100_000, sum='c'.repeat(64);
+const environmentId=randomUUID(), sessionId='b'.repeat(32), invocation='d'.repeat(32);
+const fileId='0x'+'f'.repeat(32), vhdId=randomUUID(), runId=randomUUID();
+const binding={vmId,nodeId:randomUUID(),deploymentId:randomUUID()};
+const sid='S-1-5-21-101-202-303-404';
+
+function boot(id=sessionId,bootId=randomUUID()){
+  const challenge=randomUUID();
+  return {G1:'PASS',Admission:'CLOSED',VmId:vmId,Automatic:true,SessionId:id,
+    EnvironmentId:environmentId.replaceAll('-',''),BeforeProtector:{Sha256:sum},AfterProtector:{Sha256:sum},
+    ChildFileId:fileId,ChildDiskId:vhdId,ParentSha256:sum.toUpperCase(),BootAtMs:now-1000,BootChallenge:challenge,
+    Guest:{Challenge:challenge,BootId:bootId,EnvironmentId:environmentId}};
+}
+function fixture(){
+  const db=new DatabaseSync(':memory:');
+  const pin=initializeClosedWindowsAuthority(db,binding,sid,randomUUID(),{
+    Status:'COMPLETE',WindowsDevelopmentAdmission:false,VmId:vmId,PilotId:'a'.repeat(32),ParentSha256:sum});
+  const before=boot();
+  reserveWindowsSession(db,pin,before,now);
+  const head=()=>db.prepare('SELECT s.*,h.admission FROM session s JOIN host_state h USING (generation)').get();
+  const generation=head().generation;
+  const state={Phase:'ACTIVE',VmId:vmId,EnvironmentId:before.EnvironmentId,SessionId:sessionId,FileId:fileId,VhdId:vhdId,ParentSha256:before.ParentSha256,ReleaseSha256:sum.toUpperCase()};
+  const active={Invocation:invocation,PersistentRuntime:true};
+  const window={RunId:runId,ReleaseDigest:sum,VmId:vmId,FileId:fileId,VhdId:vhdId,EnvironmentId:before.EnvironmentId};
+  const claim={...active,...window};
+  const stop={...window,Invocation:invocation,Generation:generation,SessionId:sessionId,
+    Power:'Off',Admission:'CLOSED',Controller:'Stopped',Adapter:'Stopped',ReservedUnused:true,G3:'UNRESOLVED',Disposition:'BLOCKED'};
+  const power='security/automatic/power-'+before.EnvironmentId+'-'+sessionId+'-';
+  const readbacks=new Map([['security/g1.json',before],['security/automatic/'+invocation+'/package-acceptance-failure.json',stop],
+    ...['START','GRACEFUL'].map((operation,index)=>[power+operation+'.json',{
+      Status:'SUCCEEDED',Operation:operation,VmId:vmId,EnvironmentId:before.EnvironmentId,SessionId:sessionId,
+      RequestedAt:new Date(now+index*5000).toISOString(),ReturnValue:index?0:4096,JobState:7,JobError:0}])]);
+  const prove=(copies=readbacks)=>maintenanceEvidence(file=>({body:copies.get(file),digest:sum}),
+    binding,invocation,state,active,claim,window);
+  return {db,pin,before,head,generation,state,stop,readbacks,prove,proof:prove(),
+    next:boot('e'.repeat(32)),handoff:{maintenance:{receipt:before,digest:sum}}};
+}
+
+test('protected maintenance stop requires real settled power, stopped roles and exact G1 identity',()=>{
+  const f=fixture();
+  try {
+    for(const changes of [{Power:'UNCONFIRMED'},{Adapter:'Running'},{FileId:'0x'+'3'.repeat(32)},
+      {ReservedUnused:false},{SessionId:'e'.repeat(32)}]){
+      const copy=new Map(f.readbacks);
+      copy.set('security/automatic/'+invocation+'/package-acceptance-failure.json',{...f.stop,...changes});
+      assert.throws(()=>f.prove(copy),{code:'WINDOWS_PACKAGE_ACCEPTANCE_RETIRE_PROOF'});
+    }
+    const copy=new Map(f.readbacks);
+    const file=[...copy.keys()].find(name=>name.endsWith('-GRACEFUL.json'));
+    copy.set(file,{...copy.get(file),Status:'JOB'});
+    assert.throws(()=>f.prove(copy),{code:'WINDOWS_PACKAGE_ACCEPTANCE_RETIRE_PROOF'});
+  } finally {f.db.close();}
+});
+
+test('unused retirement is atomic, repeatable and bound to the actual retired generation',()=>{
+  const {db,pin,head,proof,next,handoff}=fixture();
+  try {
+    const reserved=head();
+    assert.throws(()=>recordWindowsMaintenanceRetirement(db,pin,proof),{code:'WINDOWS_SESSION_NOT_INVALIDATED'});
+    assert.equal(windowsSessionActive(db,pin,reserved),false);
+    invalidateWindowsSession(db,pin,reserved,now);
+    const approved=recordWindowsMaintenanceRetirement(db,pin,proof,{now});
+    assert.deepEqual(recordWindowsMaintenanceRetirement(db,pin,proof,{now:now+1}),approved);
+    assert.equal(head().changedAt,now);
+    assert.throws(()=>db.exec('DELETE FROM maintenance_retirement'),/immutable maintenance retirement/);
+    for(const altered of [{...proof,bootId:randomUUID()},{...proof,generation:proof.generation+1},
+      {...proof,stopDigest:'f'.repeat(64)}]){
+      assert.throws(()=>recordWindowsMaintenanceRetirement(db,pin,altered),
+        /WINDOWS_MAINTENANCE_RETIRE_(AUTHORITY|CONFLICT)/);
+    }
+    assert.throws(()=>reserveWindowsSession(db,pin,next,now),{code:'WINDOWS_MAINTENANCE_HANDOFF_MISSING'});
+    assert.throws(()=>reserveWindowsSession(db,pin,next,now,{maintenance:{...handoff.maintenance,digest:'1'.repeat(64)}}),
+      {code:'WINDOWS_MAINTENANCE_HANDOFF_INVALID'});
+    assert.throws(()=>reserveWindowsSession(db,pin,{...next,ChildDiskId:randomUUID()},now,handoff),
+      {code:'WINDOWS_MAINTENANCE_HANDOFF_INVALID'});
+    assert.throws(()=>reserveWindowsSession(db,pin,next,now,{...handoff,sessionId:'1'.repeat(32),generation:proof.generation}),
+      {code:'WINDOWS_PREDECESSOR_STALE'});
+    assert.throws(()=>reserveWindowsSession(db,pin,{...next,Guest:{...next.Guest,BootId:proof.bootId}},now,handoff),
+      {code:'WINDOWS_MAINTENANCE_HANDOFF_INVALID'});
+    assert.equal(reserveWindowsSession(db,pin,next,now,handoff),proof.generation+1);
+    assert.throws(()=>reserveWindowsSession(db,pin,boot('9'.repeat(32)),now,handoff),{code:'WINDOWS_SESSION_NOT_RETIRED'});
+    assert.equal(db.prepare('SELECT count(*) n FROM consumed').get().n,0);
+  } finally {db.close();}
+});
+
+test('historical sealed recovery cannot re-retire, and a partially failed write leaves the original generation intact',()=>{
+  const {db,pin,head,proof,next,handoff}=fixture();
+  try{
+    invalidateWindowsSession(db,pin,head(),now);
+    assert.throws(()=>recordWindowsMaintenanceRetirement(db,pin,proof,{recover:true}),{code:'WINDOWS_SESSION_NOT_INVALIDATED'});
+    recordWindowsSessionRetired(db,pin,head(),now);
+    assert.equal(windowsCanReserveSession(db,head()),false);
+    assert.throws(()=>reserveWindowsSession(db,pin,next,now,handoff),{code:'WINDOWS_SESSION_NOT_RETIRED'});
+    db.exec("CREATE TABLE maintenance_retirement(generation INTEGER PRIMARY KEY,sessionId TEXT,body TEXT,evidenceDigest TEXT); "+
+      "CREATE TRIGGER test_abort_handoff BEFORE INSERT ON maintenance_retirement BEGIN SELECT RAISE(ABORT,'test interruption'); END;");
+    assert.throws(()=>recordWindowsMaintenanceRetirement(db,pin,proof,{recover:true}),/test interruption/);
+    assert.equal(head().state,'RETIRED');
+    assert.equal(db.prepare('SELECT count(*) n FROM maintenance_retirement').get().n,0);
+    db.exec('DROP TRIGGER test_abort_handoff');
+    const handoffRecord=recordWindowsMaintenanceRetirement(db,pin,proof,{recover:true});
+    assert.deepEqual(recordWindowsMaintenanceRetirement(db,pin,proof,{recover:true}),handoffRecord);
+    assert.equal(reserveWindowsSession(db,pin,next,now,handoff),proof.generation+1);
+    assert.equal(db.prepare('SELECT count(*) n FROM consumed').get().n,0);
+  }finally{db.close();}
+});
+
+test('authenticated release and isolation keep their prior continuity',()=>{
+  for(const isolated of [false,true]){
+    const {db,pin,before,head,next}=fixture();
+    try{
+      const live=markWindowsSessionReady(db,pin,before,{vmId,sessionId,bootId:before.Guest.BootId,
+        agentInstanceId:randomUUID(),observedAt:now},now);
+      controlWindowsRuntime(db,pin,live,isolated?'RESET':'RELEASE',now);
+      invalidateWindowsSession(db,pin,head(),now);
+      if(isolated)recordWindowsRuntimeIsolation(db,pin,{Disposition:'PRESERVED_DETACHED',Power:'Off',DiskAttached:false,
+        VmId:vmId,EnvironmentId:before.EnvironmentId,SessionId:sessionId,Generation:live.generation,FileId:fileId,VhdId:vhdId,ParentSha256:sum});
+      else recordWindowsSessionRetired(db,pin,head(),now);
+      const replacement=isolated?randomUUID():null;
+      const candidate=replacement?{...next,EnvironmentId:replacement.replaceAll('-',''),ChildDiskId:randomUUID(),
+        ChildFileId:'0x'+'3'.repeat(32),Guest:{...next.Guest,EnvironmentId:replacement}}:next;
+      const reserve=()=>reserveWindowsSession(db,pin,candidate,now,{sessionId,generation:live.generation});
+      if(isolated)assert.throws(reserve,{code:'WINDOWS_SESSION_NOT_RETIRED'});
+      else assert.equal(reserve(),live.generation+1);
+    }finally{db.close();}
+  }
+});
+
+test('service pending, closed failure and cancelled startup never permit a control connection',()=>{
+  for(const phase of ['RECOVERY_PENDING','RECOVERING','BLOCKED','RECOVERED']){
+    assert.equal(windowsControlAvailable({Phase:phase,ControlState:'RUNNING'}),false);
+  }
+  assert.equal(windowsControlAvailable({Phase:'BOOTING',ControlState:'START_PENDING'}),false);
+  assert.equal(windowsControlAvailable({Phase:'BOOTING',EnvironmentState:'GUEST_AUTHENTICATED'}),false);
+  assert.equal(windowsControlAvailable({Phase:'BOOTING',ControlState:'RUNNING',Admission:'CLOSED'}),true);
+  assert.equal(windowsControlAvailable({Phase:'READY'}),true);
+});
+
+test('stale READY cannot connect to a restarted Controller and SCM receives no domain credential',async()=>{
+  let queries=0;
+  const envName='VH3_WINDOWS_DOMAIN_TOKEN';
+  const before=process.env[envName];
+  process.env[envName]='synthetic-not-a-credential';
+  const query=state=>async (exe,args,options)=>{
+    queries++;
+    assert.match(exe,/\\sc\.exe$/i);
+    assert.deepEqual(args,['query','VirtualHypoV3-A2-Windows']);
+    assert.equal(options.timeout,1500);
+    assert.equal(Object.keys(options.env).some(key=>key.toUpperCase()===envName),false);
+    if(state===null)throw Error('query failed');
+    return {stdout:'        STATE : '+state+'\r\n'};
+  };
+  try{
+    await assert.rejects(requireWindowsControlRunning({Phase:'BOOTING'},query('4 RUNNING')),{code:'SCM_NOT_RUNNING'});
+    assert.equal(queries,0);
+    await assert.rejects(requireWindowsControlRunning({Phase:'READY'},query('2 START_PENDING')),{code:'SCM_NOT_RUNNING'});
+    await assert.rejects(requireWindowsControlRunning({Phase:'READY'},query(null)),{code:'SCM_STATUS_UNAVAILABLE'});
+    await requireWindowsControlRunning({Phase:'BOOTING',ControlState:'RUNNING',Admission:'CLOSED'},query('4 RUNNING'));
+    assert.equal(queries,3);
+  }finally{if(before===undefined)delete process.env[envName];else process.env[envName]=before;}
+});

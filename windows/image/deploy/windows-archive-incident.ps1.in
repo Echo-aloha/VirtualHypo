@@ -1,0 +1,73 @@
+#requires -Version 5.1
+#requires -RunAsAdministrator
+[CmdletBinding()]
+param([Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{32}$')][string]$SessionId)
+
+$ErrorActionPreference='Stop'
+$localRelease=Join-Path $PSScriptRoot 'windows-release.json'
+if ((Test-Path -LiteralPath $localRelease) -and
+    (Get-Content -LiteralPath $localRelease -Raw | ConvertFrom-Json).PersistentRuntime -eq $true) {
+    throw 'Use the locked automatic reset for a persistent runtime.'
+}
+$root='@@VH_HOST_ROOT_1@@\VirtualHypoV3-Windows03\windows'
+$application='@@VH_HOST_ROOT_2@@\VirtualHypoV3-Windows03\Controller'
+$vmId=[guid]'@@VH_GUID_3@@'
+$file=Join-Path $root 'security\quarantine.json'
+$proof=Get-Content -LiteralPath $file -Encoding UTF8 -Raw | ConvertFrom-Json
+$vm=Get-VM -Id $vmId
+if($proof.VmId -ine "$vmId" -or $proof.SessionId -cne $SessionId -or
+    $proof.Disposition -cne 'PRESERVED_DETACHED' -or $proof.G3 -cne 'UNRESOLVED' -or
+    $vm.State -ne 'Off' -or @(Get-VMHardDiskDrive -VM $vm).Count -or @(Get-VMSnapshot -VM $vm).Count -or
+    (Get-Service -Name 'VirtualHypoV3-A2-Windows').Status -ne 'Stopped'){
+    throw 'An independently detached and fenced session is required.'
+}
+$cases=Join-Path $root 'incidents'
+if(-not (Test-Path -LiteralPath $cases)){
+    $null=New-Item -Path $cases -ItemType Directory
+    $acl=Get-Acl -LiteralPath $cases
+    $acl.SetSecurityDescriptorSddlForm('D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)',[Security.AccessControl.AccessControlSections]::Access)
+    Set-Acl -LiteralPath $cases -AclObject $acl
+}
+$archive=Join-Path $cases $SessionId
+if(Test-Path -LiteralPath $archive){throw 'An incident archive already exists. Reconcile it before a new operation.'}
+foreach($name in $root,$cases,(Join-Path $root 'state'),(Join-Path $root 'config'),(Join-Path $root 'security')){
+    $entry=Get-Item -LiteralPath $name -Force
+    if(($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $entry.FullName -ine $name){
+        throw 'Incident archive path is redirected.'
+    }
+}
+$paths=@('state\authority.sqlite','state\jobs.sqlite','state\project-v2.sqlite','config\service.json','security\business.json')
+$state=Get-ChildItem -LiteralPath (Join-Path $root 'state') -Force
+if((@($state.Name | Sort-Object)-join ',') -cne 'authority.sqlite,jobs.sqlite,project-v2.sqlite'){
+    throw 'Unexpected artifacts in the stopped Windows business state directory.'
+}
+foreach($relative in $paths){
+    $source=Join-Path $root $relative
+    $object=Get-Item -LiteralPath $source -Force
+    if($object -isnot [IO.FileInfo] -or ($object.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $object.FullName -ine $source){
+        throw 'An archived object is redirected.'
+    }
+    $stream=[IO.File]::Open($source,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::None)
+    $stream.Dispose()
+}
+$null=New-Item -Path $archive -ItemType Directory
+Copy-Item -LiteralPath $file -Destination (Join-Path $archive 'disposition.json')
+Copy-Item -LiteralPath (Join-Path $root 'security\g1.json') -Destination (Join-Path $archive 'g1.json')
+foreach($relative in $paths){
+    $source=Join-Path $root $relative
+    $target=Join-Path $archive (Split-Path -Leaf $source)
+    $digest=(Get-FileHash -LiteralPath $source).Hash
+    Move-Item -LiteralPath $source -Destination $target
+    $acl=Get-Acl -LiteralPath $target
+    $acl.SetSecurityDescriptorSddlForm('D:P(A;;FA;;;SY)(A;;FA;;;BA)',[Security.AccessControl.AccessControlSections]::Access)
+    Set-Acl -LiteralPath $target -AclObject $acl
+    if((Get-FileHash -LiteralPath $target).Hash -cne $digest -or (Test-Path -LiteralPath $source)){
+        throw 'A preserved incident file did not verify after transfer.'
+    }
+}
+$node=Join-Path $application 'build\node.exe'
+$jobState=Join-Path $application 'deploy\windows-job-state.mjs'
+$ledger=& $node --disable-warning=ExperimentalWarning $jobState preserve-incident $SessionId
+if($LASTEXITCODE -ne 0 -or -not $ledger){throw 'The Windows security ledger did not accept the incident disposition.'}
+[IO.File]::WriteAllText((Join-Path $archive 'ledger-receipt.json'),$ledger)
+$ledger

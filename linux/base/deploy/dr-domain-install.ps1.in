@@ -1,0 +1,101 @@
+#requires -Version 7.5
+#requires -RunAsAdministrator
+param(
+ [Parameter(Mandatory)][ValidatePattern('^[0-9a-f-]{36}$')][string]$Operation,
+ [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}$')][string]$Approval,
+ [Parameter(Mandatory)][ValidatePattern('^[A-F0-9]{64}$')][string]$IndexSha256
+)
+$ErrorActionPreference='Stop'
+$common='@@VH_HOST_ROOT_1@@\VirtualHypoV3-Dev\A1\Adapter\dev-common.ps1'
+if((Get-FileHash -LiteralPath $common).Hash -cne '@@VH_HEX_2@@'){throw 'COMMON'}
+. $common
+$logName='domain-install.log';$op="$drKit\domain-$Operation";$payload="$op\payload"
+Need ($PSCommandPath -ieq "$payload\Bootstrap\dr-domain-install.ps1") 'DOMAIN_LOCATION'
+foreach($f in $drKit,$op,$payload,"$op\operator.lock","$op\plan.json","$op\install-authorization.json","$payload\release-index.json"){Private $f}
+Need ((Digest "$payload\release-index.json") -ceq $IndexSha256 -and (Digest "$app\build\node.exe") -ceq $nodeHash -and
+ (Digest "$app\build\VhController-R1.exe") -ceq $hostHash) 'DOMAIN_RELEASE'
+$index=Json "$payload\release-index.json"
+$indexPlan=Json "$op\plan.json"
+$actor=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+Need ($index.scope -ceq 'linux-dev' -and $index.dispatchable -eq $false -and $indexPlan.operationId -ceq $Operation -and
+ $index.activeManifestSha256.ToLowerInvariant() -ceq $indexPlan.release) 'DOMAIN_RELEASE'
+foreach($entry in $index.files){
+ Need ($entry.file -cmatch '^(Controller/src|A1C/Adapter|protected|Maintenance|Guest|Bootstrap)/[a-zA-Z0-9_.-]+$') 'DOMAIN_PACKAGE_PATH'
+ Private "$payload\$($entry.file)"
+ Need ((Digest "$payload\$($entry.file)") -ceq $entry.sha256) 'DOMAIN_PACKAGE_HASH'
+}
+function Guard {
+ $b=& "$app\build\node.exe" "$payload\Bootstrap\dr-domain-install.mjs" "$op\plan.json" "$op\install-authorization.json" $Approval $IndexSha256 $actor "$vmId"
+ Need (!$LASTEXITCODE -and $b) 'DOMAIN_INSTALL_AUTHORITY'
+ $x=$b|Out-String|ConvertFrom-Json -AsHashtable
+ Need ((NowMs) -lt $x.expires -and (Digest "$op\install-authorization.json") -ceq $script:authHash) 'DOMAIN_EXPIRED'
+ $x
+}
+function Put($f,$dest,$old,$digest){
+ $dir=Split-Path -Parent $dest; Plain $dir
+ if(Test-Path -LiteralPath $dest){
+  Plain $dest
+  $actual=Digest $dest
+  if($actual -ceq $digest){return}
+  Need ($old -and $actual -ceq $old) 'DOMAIN_INSTALL_DRIFT'
+  $back="$op\install-original-$([IO.Path]::GetFileName($dest))"
+  if(!(Test-Path $back)){$null=Guard;SaveBytes $back ([IO.File]::ReadAllBytes($dest))}
+  Private $back;Need ((Digest $back) -ceq $old) 'DOMAIN_INSTALL_BACKUP'
+ }else{Need (!$old) 'DOMAIN_INSTALL_MISSING'}
+ $tmp="$dir\.vh-domain-$Operation-$([IO.Path]::GetFileName($dest))"
+ if(!(Test-Path -LiteralPath $tmp)){$null=Guard;SaveBytes $tmp ([IO.File]::ReadAllBytes($f))}
+ Plain $tmp;Need ((Digest $tmp) -ceq $digest) 'DOMAIN_INSTALL_STAGE'
+ $null=Guard
+ if(Test-Path -LiteralPath $dest){[IO.File]::Replace($tmp,$dest,[NullString]::Value,$false)}else{[IO.File]::Move($tmp,$dest,$false)}
+ Need ((Digest $dest) -ceq $digest) 'DOMAIN_INSTALL_READBACK'
+}
+$lock=[IO.File]::Open("$op\operator.lock",'Open','Read','None')
+try{
+ $script:authHash=Digest "$op\install-authorization.json"
+ $grant=Guard
+ $latest=Get-ChildItem -LiteralPath $op -File -Filter 'install-*.receipt'|Sort-Object {[long]($_.BaseName.Substring(8))} -Descending|Select-Object -First 1
+ if(!$latest){Protection}else{
+  # Resume a partial overlay only under the same protected installation receipt.
+  # The inactive files may temporarily mix the two exact manifests.
+  Private $latest.FullName
+  $life=-1;$hr=[WscHealthC1]::WscGetSecurityProviderHealth(4,[ref]$life)
+  $sac=(Get-MpComputerStatus).SmartAppControlState
+  $fw=@(Get-NetFirewallProfile -PolicyStore ActiveStore)
+  Need ($hr -eq 0 -and $life -eq 0 -and $sac -cin 'Off','On' -and $fw.Count -eq 3 -and
+    !@($fw|Where-Object Enabled -NE 'True').Count) 'PROTECTION'
+  foreach($leaf in 'active.sha256','tools.adapter.sha256','personal-host-release.json'){
+   Private "$root\$leaf"
+   $next=@($index.files|Where-Object file -CEQ "protected/$leaf");Need ($next.Count -eq 1) 'DOMAIN_RELEASE'
+   Need ((Digest "$root\$leaf") -cin $index.oldProtected[$leaf],$next[0].sha256) 'DOMAIN_RELEASE'
+  }
+ }
+ OwnVm
+ $v=Offline;$service=FixedRegistration Linux;$task=Get-ScheduledTask -TaskPath '\' -TaskName $taskName
+ $sched=New-Object -ComObject 'Schedule.Service';$sched.Connect()
+ Need ($v.State -eq 'Off' -and $service.State -eq 'Stopped' -and $service.StartMode -eq 'Disabled' -and $service.ProcessId -eq 0 -and
+  $task.State -eq 'Disabled' -and $sched.GetFolder('\').GetTask($taskName).GetInstances(0).Count -eq 0 -and
+  (Test-Path "$root\stop") -and (Test-Path "$linux\config\dev.pause") -and !(Test-Path "$root\power.pending") -and
+  !(Test-Path "$root\domain.current.json") -and !(Test-Path "$root\domain-recovery.active.json")) 'DOMAIN_INSTALL_FENCE'
+ $priorIndex=Join-Path $payload 'Bootstrap\@@VH_HISTORY_9001@@-active.sha256'
+ Need ((Digest $priorIndex) -ceq '@@VH_HEX_3@@') 'DOMAIN_INSTALL_BASELINE'
+ $baseline=@{}
+ foreach($row in Get-Content -LiteralPath $priorIndex){if($row -cmatch '^([A-F0-9]{64})  (.+)$'){$baseline[$Matches[2]]=$Matches[1]}}
+ $stamp="$op\install-$($grant.sequence).receipt"
+ if($latest){Need ($grant.sequence -ge [long]($latest.BaseName.Substring(8))) 'DOMAIN_INSTALL_REPLAY'}
+ if(!(Test-Path -LiteralPath $stamp)){$null=Guard;SaveText $stamp $grant.ticket}
+ Private $stamp;Need ([IO.File]::ReadAllText($stamp) -ceq $grant.ticket) 'DOMAIN_INSTALL_REPLAY'
+ foreach($entry in $index.files){
+  $f=$entry.file;$leaf=Split-Path -Leaf $f
+  if($f.StartsWith('Controller/src/')){Put "$payload\$f" "$app\src\$leaf" $baseline[$f] $entry.sha256}
+  if($f.StartsWith('Maintenance/')){Put "$payload\$f" "$drKit\$leaf" $null $entry.sha256}
+  if($f -ceq 'A1C/Adapter/dev-adapter.ps1'){Put "$payload\$f" "$base\A1C\Adapter\$leaf" $index.oldAdapterSha256 $entry.sha256}
+ }
+ foreach($leaf in 'active.sha256','tools.adapter.sha256','personal-host-release.json'){
+  $entry=@($index.files|Where-Object file -CEQ "protected/$leaf")
+  Need ($entry.Count -eq 1) 'DOMAIN_RELEASE'
+  Put "$payload\protected\$leaf" "$root\$leaf" $index.oldProtected[$leaf] $entry[0].sha256
+ }
+ $null=PersonalHostRelease
+ VerifyFiles
+ 'DOMAIN_RELEASE_INSTALLED_CLOSED'
+}finally{if($lease){$lease.Dispose()};$lock.Dispose()}

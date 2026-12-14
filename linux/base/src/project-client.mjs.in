@@ -1,0 +1,288 @@
+// Only the submitting user traverses the source tree. Never transmit an absolute path.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+import {execFile} from 'node:child_process';
+import {canonical,digest,requireThat as need,uuid} from './task-model.mjs';
+import {B,excluded,safeNames,requestFor,block,unframe,batch,packet} from './project-model.mjs';
+
+async function attributes(paths){
+  if(process.platform!=='win32')return;
+  // Node lstat doesn't expose every Windows reparse tag. No user text in command line.
+  const code="$ErrorActionPreference='Stop';$a=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))|ConvertFrom-Json;foreach($p in $a){if(([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint) -ne 0){exit 2}}";
+  await new Promise((ok,bad)=>{
+    const child=execFile('@@VH_HOST_ROOT_1@@\\PowerShell\\7\\pwsh.exe',['-NoProfile','-NonInteractive','-Command',code],
+      {windowsHide:true,timeout:20000},err=>err?bad(Error('REPARSE_OR_UNAVAILABLE')):ok());
+    child.stdin.on('error',bad);child.stdin.end(Buffer.from(JSON.stringify(paths)).toString('base64'));
+  });
+}
+const signature=s=>[s.dev,s.ino,s.size,s.nlink,s.ctimeNs,s.mtimeNs].join('/');
+async function inspect(p,directory){
+  const st=await fs.lstat(p,{bigint:true});
+  need((directory?st.isDirectory():st.isFile()&&st.nlink===1n)&&!st.isSymbolicLink()&&
+    st.ino!==0n&&await fs.realpath(p)===p,'UNSAFE_OBJECT');
+  return st;
+}
+export async function captureProject(input){
+  const started=performance.now();
+  const {source,include,project,...task}=input;
+  need(project===true&&typeof source==='string'&&path.isAbsolute(source)&&
+    !/^(\\\\|\/\/)/.test(source)&&!source.split(/[\\/]/).includes('..'),'SOURCE_REQUIRED');
+  const root=path.resolve(source),drive=path.parse(root).root;
+  need(root!==drive,'DRIVE_ROOT');
+  if(include!==undefined){
+    need(Array.isArray(include)&&include.length>0&&include.length<=B.files,'INCLUDE');
+    safeNames(include);
+  }
+  const dirs=new Map(),files=[],list=[];
+  const directorySignature=(p,s)=>p===root||p.startsWith(root+path.sep)?signature(s):[s.dev,s.ino].join('/');
+  async function directory(p){
+    if(!dirs.has(p))dirs.set(p,directorySignature(p,await inspect(p,true)));
+  }
+  const ancestors=[];
+  for(let p=root;p!==drive;p=path.dirname(p))ancestors.unshift(p);
+  await attributes(ancestors);
+  for(const p of ancestors)await directory(p);
+  let total=0,visited=0;
+  async function visit(rel){
+    const parts=rel.split('/');
+    safeNames([rel]);
+    for(let i=1;i<parts.length;i++)await directory(path.join(root,...parts.slice(0,i)));
+    const p=path.join(root,rel),st=await inspect(p,false);
+    total+=Number(st.size);
+    need(total<=B.input&&files.length<B.files,'PROJECT_LIMIT');
+    files.push({p,rel,sig:signature(st),size:Number(st.size)});
+  }
+  async function walk(p,base){
+    const dir=await fs.opendir(p);
+    for await(const ent of dir){
+      need(++visited<=4096,'TREE_LIMIT');
+      if(excluded(ent.name))continue;
+      const rel=base+ent.name;safeNames([rel]);
+      const file=path.join(p,ent.name);
+      if(ent.isDirectory()){await directory(file);await walk(file,rel+'/');}
+      else await visit(rel);
+    }
+  }
+  if(include)for(const rel of include)await visit(rel);else await walk(root,'');
+  files.sort((a,b)=>a.rel<b.rel?-1:a.rel>b.rel?1:0);
+  safeNames(files.map(x=>x.rel));
+  need(files.some(f=>f.rel===task.entrypoint),'ENTRY');
+  const all=[...dirs.keys(),...files.map(f=>f.p)];
+  await attributes(all);
+  const scanned=performance.now();
+  async function* bytes(f){
+    need(signature(await inspect(f.p,false))===f.sig,'SOURCE_CHANGED');
+    const fd=await fs.open(f.p,'r');
+    try{
+      need(signature(await fd.stat({bigint:true}))===f.sig,'SOURCE_CHANGED');
+      for(let i=0;i<f.size;i+=B.local){
+        const b=Buffer.alloc(Math.min(f.size-i,B.local));
+        need((await fd.read(b,0,b.length,i)).bytesRead===b.length,'SHORT_READ');yield b;
+      }
+      need(signature(await fd.stat({bigint:true}))===f.sig&&signature(await inspect(f.p,false))===f.sig,'SOURCE_CHANGED');
+    }finally{await fd.close();}
+  }
+  for(const f of files){
+    const h=createHash('sha256');for await(const part of bytes(f))h.update(part);
+    list.push({path:f.rel,size:f.size,sha256:h.digest('hex')});
+  }
+  const meta=Buffer.from(canonical(list));need(meta.length<=B.header,'HEADER_SIZE');
+  const prefix=Buffer.alloc(4);prefix.writeUInt32BE(meta.length);
+  async function* stream(){
+    yield prefix;yield meta;
+    for(const [i,f] of files.entries()){
+      const h=createHash('sha256');
+      for await(const part of bytes(f)){h.update(part);yield part;}
+      need(h.digest('hex')===list[i].sha256,'SOURCE_CHANGED');
+    }
+    for(const [p,s] of dirs)need(directorySignature(p,await inspect(p,true))===s,'SOURCE_CHANGED');
+    for(const f of files)need(signature(await inspect(f.p,false))===f.sig,'SOURCE_CHANGED');
+    await attributes(all);
+  }
+  const h=createHash('sha256');
+  for await(const b of stream())h.update(b);
+  const descriptor={count:list.length,size:4+meta.length+total,sha256:h.digest('hex')};
+  const {requestDigest}=requestFor(task,descriptor);
+  async function* chunks(resume=0,adapt=false){
+    let rem=Buffer.alloc(0),at=0;
+    for await(const b of stream()){
+      rem=Buffer.concat([rem,b]);
+      while(rem.length>=(adapt&&at>=resume&&at>0?batch:1)*B.local){
+        const frame=packet(at,rem.subarray(0,(adapt&&at>=resume?batch:1)*B.local),B.local);
+        yield frame;at+=frame.length;rem=rem.subarray(frame.length);
+      }
+    }
+    while(rem.length){
+      const frame=packet(at,rem.subarray(0,(adapt&&at>=resume?batch:1)*B.local),B.local);
+      yield frame;at+=frame.length;rem=rem.subarray(frame.length);
+    }
+  }
+  return {task,descriptor,requestDigest,chunks,scanMs:Math.round(scanned-started)};
+}
+export async function uploadProject(input,send,ready){
+  const start=performance.now();
+  const {task,descriptor,requestDigest,chunks,scanMs}=await captureProject(input);
+  const captured=performance.now();
+  await ready?.();
+  const opened=performance.now();
+  const metrics={scanMs,sendMs:0,captureMs:Math.round(captured-start),
+    readyMs:Math.round(opened-captured),blocks:0,wirePayload:0,bytes:0};
+  const initial=await send({action:'begin',task,project:descriptor});
+  metrics.beginMs=Math.round(performance.now()-opened);
+  need(initial.requestDigest===requestDigest,'BINDING');
+  if(initial.jobId)return initial;
+  const {uploadId}=initial;
+  let at=initial.offset;
+  for await(const b of chunks(at,true)){
+    if(b.offset<at)continue;
+    need(b.offset===at,'CURSOR');
+    const before=performance.now();
+    const ack=await send({action:'put',uploadId,block:b});
+    metrics.sendMs+=Math.round(performance.now()-before);
+    metrics.blocks++;metrics.wirePayload+=b.data.length;metrics.bytes+=b.length;
+    at+=b.length;need(ack.offset===at,'CURSOR');
+  }
+  need(at===descriptor.size,'INCOMPLETE');
+  const beforeCommit=performance.now();
+  const receipt=await send({action:'commit',uploadId});
+  metrics.commitMs=Math.round(performance.now()-beforeCommit);
+  need(receipt.requestDigest===requestDigest&&receipt.jobId,'JOB_BINDING');
+  return {...receipt,transfer:{...metrics,totalMs:Math.round(performance.now()-start),peakKiB:process.resourceUsage().maxRSS}};
+}
+// Collect to an existing caller-owned directory. Never overwrite a destination or
+// acknowledge before all output files have been persisted and checked.
+export async function collect(job,dir,save,send){
+  need(job.phase==='CLOSED'&&!job.disputed&&(job.lateCleanup?.receipt?.success===true||
+    (['PASSED','FAILED','CANCELLED','TIMED_OUT'].includes(job.verdict)&&job.cleanupSucceeded===true))&&
+    path.isAbsolute(dir)&&path.resolve(dir)===dir&&!/^(\\\\|\/\/)/.test(dir),'DELIVERY_REQUIRED');
+  const names=job.result.files.filter(f=>!f.missing).map(f=>f.path);
+  safeNames(names);
+  need(job.result.files.every(f=>f.external===true||f.missing===true),'DELIVERY_REQUIRED');
+  for(const name of names)await save(job.jobId,name,path.join(dir,name));
+  const ack=await deliveryAck(job,dir);
+  return {job,delivery:await send(ack)};
+}
+export async function deliveryAck(job,dir){
+  need(job.phase==='CLOSED'&&!job.disputed&&(job.lateCleanup?.receipt?.success===true||
+    (['PASSED','FAILED','CANCELLED','TIMED_OUT'].includes(job.verdict)&&job.cleanupSucceeded===true))&&
+    path.isAbsolute(dir)&&path.resolve(dir)===dir&&!/^(\\\\|\/\/)/.test(dir),'DELIVERY_REQUIRED');
+  const delivered=[];
+  safeNames(job.result.files.map(f=>f.path));
+  for(const f of job.result.files){
+    if(f.missing===true)continue;
+    const p=path.join(dir,f.path),chain=[];
+    for(let d=path.dirname(p);d!==path.parse(d).root;d=path.dirname(d))chain.push(d);
+    await attributes([...chain,p]);
+    const st=await inspect(p,false);
+    need(f.external===true&&Number(st.size)===f.size&&f.size<=B.output,'DELIVERY_REQUIRED');
+    const fd=await fs.open(p,'r');
+    try{
+      need(signature(await fd.stat({bigint:true}))===signature(st),'SOURCE_CHANGED');
+      const sha256=createHash('sha256').update(await fd.readFile()).digest('hex');
+      need(sha256===f.sha256&&signature(await inspect(p,false))===signature(st),'DELIVERY_REQUIRED');
+      delivered.push({path:f.path,size:f.size,sha256});
+    }finally{await fd.close();}
+  }
+  return {action:'release',id:job.jobId,resultDigest:job.resultDigest,receiptDigest:job.receiptDigest??job.lateCleanup?.receiptDigest,delivered};
+}
+
+export async function download(id,name,out,send){
+  safeNames([name]);need(uuid(id)&&path.isAbsolute(out),'OUTPUT_PATH');
+  const parent=path.dirname(out);
+  need(path.resolve(out)===out&&/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,119}$/.test(path.basename(out))&&
+    !/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(path.basename(out))&&!out.endsWith('.')&&
+    !/^(\\\\|\/\/)/.test(out),'OUTPUT_PATH');
+  const chain=[];
+  for(let p=parent;p!==path.parse(p).root;p=path.dirname(p))chain.push(p);
+  for(const p of chain)await inspect(p,true);
+  if(chain.length)await attributes(chain);
+  const temp=out+'.'+id+'.part';
+  const {size,sha256}=await send({action:'stat',id,name});
+  need(Number.isInteger(size)&&size>=0&&size<=B.output,'SIZE');
+  const h=createHash('sha256');
+  let f,at=0;
+  try{
+    try{f=await fs.open(temp,'wx+');}
+    catch(e){
+      if(e.code!=='EEXIST')throw e;
+      const st=await inspect(temp,false);
+      f=await fs.open(temp,'r+');need(signature(await f.stat({bigint:true}))===signature(st),'PART_CHANGED');
+      at=Number(st.size);need(at<=size&&(at===size||at%B.local===0),'PARTIAL');
+      for(let i=0;i<at;i+=B.local){
+        const b=Buffer.alloc(Math.min(at-i,B.local));
+        need((await f.read(b,0,b.length,i)).bytesRead===b.length,'SHORT_READ');h.update(b);
+      }
+    }
+    while(at<size){
+      const r=await send({action:'get',id,name,offset:at,adaptive:true});
+      need(r.block.offset===at&&r.sha256===sha256&&r.size===size,'BINDING');
+      const b=unframe(r.block,size,B.local);
+      need((await f.write(b,0,b.length,at)).bytesWritten===b.length,'SHORT_WRITE');
+      h.update(b);at+=b.length;await f.sync();
+    }
+    need(h.digest('hex')===sha256,'ARTIFACT_DIGEST');await f.sync();
+    need(signature(await f.stat({bigint:true}))===signature(await inspect(temp,false)),'PART_CHANGED');
+  }finally{await f?.close();}
+  await fs.link(temp,out);await fs.unlink(temp);
+  return {id,name,out,size,sha256};
+}
+
+// Caller-side only. The service never receives a local path or reads .vh.
+export async function saveResult(job,root,save,send){
+  if(job.phase!=='CLOSED')return job;
+  need(typeof root==='string'&&path.isAbsolute(root)&&!root.split(/[\\/]/).includes('..'),'PROJECT_DIRECTORY');
+  root=path.resolve(root);
+  need(uuid(job.jobId)&&job.temporaryProject&&path.isAbsolute(root)&&!/^(\\\\|\/\/)/.test(root)
+    &&path.resolve(root)===root&&root!==path.parse(root).root,'PROJECT_DIRECTORY');
+  const id=job.jobId, receipt=job.receipt??job.lateCleanup?.receipt;
+  if(job.result)need(digest(job.result)===job.resultDigest&&job.result.targetBinding.jobId===id,'RESULT_DIGEST');
+  if(receipt)need(digest(receipt)===(job.receiptDigest??job.lateCleanup?.receiptDigest)&&
+    receipt.targetBinding.jobId===id&&receipt.resultDigest===job.resultDigest,'RECEIPT_DIGEST');
+  const parents=[];
+  for(let d=root;d!==path.parse(root).root;d=path.dirname(d))parents.unshift(d);
+  await attributes(parents);
+  for(const d of parents)await inspect(d,true);
+  const made=new Set();
+  async function directory(...parts){
+    let p=root;
+    for(const part of ['.vh',...parts]){
+      p=path.join(p,part);
+      if(made.has(p))continue;
+      try{await fs.mkdir(p,{mode:0o700});}catch(e){if(e.code!=='EEXIST')throw e;}
+      await inspect(p,true);await attributes([p]);made.add(p);
+    }
+    return p;
+  }
+  async function record(folder,value){
+    const p=path.join(await directory(folder),id+'.json'),raw=Buffer.from(JSON.stringify(value)+'\n');
+    let fd;
+    try{fd=await fs.open(p,'wx',0o600);}catch(e){if(e.code!=='EEXIST')throw e;}
+    if(fd)try{await fd.writeFile(raw);await fd.sync();}finally{await fd.close();}
+    const st=await inspect(p,false);
+    need(st.size===BigInt(raw.length)&&(await fs.readFile(p)).equals(raw),'RECEIPT_CONFLICT');
+    return p;
+  }
+  const {delivery,deliveryMs,saved,events,timingMs,...facts}=job;
+  const result=job.result;
+  const logs=await record('logs',{jobId:id,stdout:result?.stdout??null,stderr:result?.stderr??null});
+  const file=await record('receipts',facts);
+  const local={receipt:file,logs};
+  if(!result||job.disputed||!receipt?.success)return {...job,saved:local};
+  safeNames(result.files.map(f=>f.path));
+  let dir=root;
+  for(const f of result.files){
+    if(f.missing)continue;
+    need(f.external===true,'EXTERNAL_REQUIRED');
+    dir=await directory('artifacts',id);
+    await directory('artifacts',id,...f.path.split('/').slice(0,-1));
+    const p=path.join(dir,f.path);
+    try{await inspect(p,false);}catch(e){
+      if(e.code!=='ENOENT')throw e;
+      await save(id,f.path,p);
+    }
+    local.artifacts=dir;
+  }
+  const ack=await deliveryAck(job,dir);
+  return {...job,saved:local,delivery:await send(ack)};
+}

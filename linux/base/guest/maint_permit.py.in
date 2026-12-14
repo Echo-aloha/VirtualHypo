@@ -1,0 +1,225 @@
+"""Local, one-use policy for authenticated 49922 queries. No signing material."""
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import sqlite3
+import stat
+import time
+import uuid
+
+POLICY = Path('/etc/vh3-maint-policy')
+STATE = Path('/var/lib/vh3-maint-audit/decisions.sqlite')
+PRINCIPAL = 'vh3-maint-host'
+PROTOCOL = 'VH3-MAINT-2'
+FIELDS = {'protocol', 'target', 'op', 'requestId', 'permitId', 'principal', 'expectedBoot'}
+ACTIONS = ('maintenanceStatus', 'verifyInstallation')
+
+
+def valid(value):
+    try:
+        return type(value) is str and str(uuid.UUID(value)) == value and uuid.UUID(value).int != 0
+    except ValueError:
+        return False
+
+
+def decision(q, p, target, boot, now, revoked, consumed):
+    if type(q) is not dict or set(q) != FIELDS | {'deadlineUtc'} or q['protocol'] != PROTOCOL:
+        return 'FORMAT'
+    if q['target'] != target or q['expectedBoot'] != boot or not valid(boot):
+        return 'TARGET'
+    if q['principal'] != PRINCIPAL or not valid(q['requestId']) or not valid(q['permitId']):
+        return 'IDENTITY'
+    if q['op'] not in ACTIONS:
+        return 'OPERATION'
+    if type(p) is not dict or set(p) != FIELDS | {'issued', 'expires'}:
+        return 'POLICY'
+    if q['requestId'] == q['permitId'] or any(q[k] != p[k] for k in FIELDS):
+        return 'BINDING'
+    if revoked:
+        return 'REVOKED'
+    if consumed:
+        return 'CONSUMED'
+    if any(type(t) is not int for t in (p['issued'], p['expires'], q['deadlineUtc'])):
+        return 'TIME'
+    if not p['issued'] <= now < p['expires'] <= p['issued'] + 900000:
+        return 'WINDOW'
+    if not now < q['deadlineUtc'] <= min(p['expires'], now + 10000):
+        return 'DEADLINE'
+    return 'ALLOW'
+
+
+def protected(p, directory=False):
+    s = p.lstat()
+    if s.st_uid or s.st_mode & 0o022 or not (
+            stat.S_ISDIR(s.st_mode) if directory else
+            stat.S_ISREG(s.st_mode) and s.st_nlink == 1 and 0 < s.st_size <= 4096):
+        raise ValueError('POLICY_FILE')
+
+
+def check_schema(db):
+    schema = Path(__file__).with_name('maint-audit.sql').read_bytes()
+    if hashlib.sha256(schema).hexdigest() != '@@VH_HEX_1@@':
+        raise ValueError('AUDIT_SCHEMA')
+    expected = sqlite3.connect(':memory:')
+    try:
+        expected.executescript(schema.decode('ascii'))
+        query = 'SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name'
+        if db.execute(query).fetchall() != expected.execute(query).fetchall():
+            raise ValueError('AUDIT_SCHEMA')
+    finally:
+        expected.close()
+    if db.execute('PRAGMA integrity_check(1)').fetchall() != [('ok',)]:
+        raise ValueError('AUDIT')
+
+
+def inspect_store(permit=None):
+    info = STATE.lstat()
+    if not (stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and not info.st_mode & 0o077
+            and 0 < info.st_size <= 16777216 and (os.geteuid() == 0 or info.st_uid == os.geteuid())):
+        raise ValueError('AUDIT_FILE')
+    c = sqlite3.connect(STATE.as_uri() + '?mode=ro', uri=True, timeout=1)
+    try:
+        c.execute('PRAGMA trusted_schema=OFF')
+        c.execute('PRAGMA query_only=ON')
+        c.execute('BEGIN')
+        check_schema(c)
+        total, last = c.execute('SELECT count(*),coalesce(max(rowid),0) FROM decisions').fetchone()
+        if total != last:
+            raise ValueError('AUDIT_GAP')
+        if permit is None:
+            return total
+        return c.execute("SELECT request_id,boot,operation FROM decisions WHERE grant_id=? AND reason='ALLOW'",
+                         (permit,)).fetchone()
+    finally:
+        c.close()
+
+
+def authorize(q, target, boot, decode):
+    # Issue and revoke take the same directory lock exclusively on the local console.
+    protected(POLICY, True)
+    fd = os.open(POLICY, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        s = STATE.lstat()
+        if not (stat.S_ISREG(s.st_mode) and s.st_uid == os.geteuid() and
+                s.st_nlink == 1 and not s.st_mode & 0o077 and 0 < s.st_size <= 16777216):
+            raise ValueError('AUDIT_FILE')
+        db = sqlite3.connect(STATE.as_uri() + '?mode=rw', uri=True, timeout=0)
+        try:
+            db.execute('PRAGMA trusted_schema=OFF')
+            db.execute('PRAGMA synchronous=FULL')
+            db.execute('BEGIN IMMEDIATE')
+            check_schema(db)
+            grant = q.get('permitId') if isinstance(q, dict) else None
+            request = q.get('requestId') if isinstance(q, dict) else None
+            grant = grant if valid(grant) else None
+            request = request if valid(request) else None
+            used = db.execute("SELECT 1 FROM decisions WHERE reason='ALLOW' AND "
+                              "(grant_id=? OR request_id=?)", (grant, request)).fetchone()
+            policy = None
+            revoked = True
+            try:
+                if grant:
+                    file = POLICY / (grant + '.json')
+                    protected(file)
+                    policy = decode(file.read_bytes())
+                    try:
+                        (POLICY / (grant + '.revoked')).lstat()
+                    except FileNotFoundError:
+                        revoked = False
+            except (OSError, ValueError, RecursionError):
+                policy = None
+            now = time.time_ns() // 1000000
+            result = decision(q, policy, target, boot, now, revoked, used)
+            op = q.get('op') if isinstance(q, dict) else None
+            db.execute('INSERT INTO decisions VALUES(?,?,?,?,?,?)',
+                       (now, boot, grant, request, op if op in ACTIONS else None, result))
+            db.commit()
+            if result != 'ALLOW' or time.time_ns() // 1000000 >= q['deadlineUtc']:
+                raise ValueError('DENIED')
+        finally:
+            db.close()
+    finally:
+        os.close(fd)
+
+
+def publish(record, revoke=False):
+    """Guest-local administrator only. No wire operation calls this function."""
+    if os.geteuid() != 0 or not valid(record.get('permitId')):
+        raise ValueError('ADMIN')
+    protected(POLICY, True)
+    fd = os.open(POLICY, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        name = record['permitId'] + ('.revoked' if revoke else '.json')
+        payload = json.dumps({'revoked': True} if revoke else record).encode('ascii')
+        if len(payload) > 4096:
+            raise ValueError('LIMIT')
+        with (POLICY / name).open('xb') as f:
+            os.fchmod(f.fileno(), 0o644)
+            f.write(payload)
+            f.flush()
+            os.fsync(f.fileno())
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+def issue(target, boot, operation, ticket):
+    """Publish only a fresh, locally approved grant for one supported query."""
+    if os.geteuid() != 0 or type(ticket) is not dict or set(ticket) != {
+            'permitId','requestId','issued','expires'}:
+        raise ValueError('TICKET')
+    at = time.time_ns() // 1000000
+    record = dict(ticket, protocol=PROTOCOL, principal=PRINCIPAL, target=target,
+                  expectedBoot=boot, op=operation)
+    if not (type(target) is dict and set(target) == {'vmId','deploymentId','nodeId','serviceId'}
+            and all(valid(v) for v in target.values()) and
+            type(ticket['expires']) is int and ticket['expires'] > at + 10000 and
+            decision({k:record[k] for k in FIELDS} | {'deadlineUtc':at+10000},
+                     record, target, boot, at, False, False) == 'ALLOW'):
+        raise ValueError('SCOPE')
+    if inspect_store(ticket['permitId']) is not None:
+        raise ValueError('USED')
+    publish(record)
+    return record
+
+
+def local_status(key, target, boot, decode):
+    if os.geteuid() != 0 or not valid(key):
+        raise ValueError('ADMIN')
+    protected(POLICY, True)
+    fd = os.open(POLICY, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        f = POLICY / (key + '.json')
+        protected(f)
+        p = decode(f.read_bytes())
+        if (set(p) != FIELDS | {'issued','expires'} or p['permitId'] != key
+                or p['target'] != target or type(p['issued']) is not int or
+                decision({k:p[k] for k in FIELDS} | {'deadlineUtc':p['issued']+1}, p, target,
+                         p['expectedBoot'], p['issued'], False, False) != 'ALLOW'):
+            raise ValueError('POLICY')
+        try:
+            (POLICY / (key + '.revoked')).lstat()
+            revoked = True
+        except FileNotFoundError:
+            revoked = False
+        row = inspect_store(key)
+        if row is not None and row != (p['requestId'],p['expectedBoot'],p['op']):
+            raise ValueError('AUDIT_BINDING')
+        at = time.time_ns() // 1000000
+        return dict(permitId=key, requestId=p['requestId'], operation=p['op'],
+                    consumed=row is not None, revoked=revoked, expires=p['expires'],
+                    active=not revoked and row is None and p['expectedBoot'] == boot and
+                    p['issued'] <= at < p['expires'])
+    finally:
+        os.close(fd)
+
+
+def revoke(key, target, boot, decode):
+    state = local_status(key, target, boot, decode)
+    if not state['revoked']:
+        publish({'permitId':key}, revoke=True)
+    return local_status(key, target, boot, decode)

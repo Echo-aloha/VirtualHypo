@@ -1,0 +1,200 @@
+// The fixed administrator window supplies measured platform facts under the VM lease.
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {lstatSync,readFileSync,realpathSync,renameSync,writeFileSync} from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+
+export function withWriter(rt,plan,approval,ticket,fn){
+  assert.ok(Date.now()<ticket.expires,'DOMAIN_EXPIRED');
+  const {cfg,base,authority,Authority,TaskStore,digest}=rt;
+  assert.equal(cfg.dbId,plan.dbId);
+  assert.equal(cfg.purpose,'E1_LINUX');
+  const journal=new Authority(cfg,authority,{operationId:plan.operationId,approval,expected:plan.expected});
+  let store,permit;
+  try{
+    store=new TaskStore({...cfg,root:base,journal,owner:journal.owner,checkpoint:journal.checkpoint,currentOnly:true},
+      x=>x===permit?plan.operatorSid:null,(x,op)=>x===permit&&op==='DR_RESET'?permit:null);
+    return fn({journal,store,grant(proof){
+      assert.ok(Date.now()<ticket.expires,'DOMAIN_EXPIRED');
+      const h=digest(proof);
+      return permit=Object.freeze({action:'DR_RESET',dbId:plan.dbId,writer:journal.owner,operationId:plan.operationId,
+        expires:Math.min(ticket.expires,Date.now()+900000),proof,proofDigest:h,approvedDigest:h});
+    }});
+  }finally{store?.close();journal.close();}
+}
+
+export function domainProof(plan,stage,reg,digest){
+  return {...plan.proof,operationId:plan.operationId,vmId:plan.vmId,dbId:plan.dbId,storeId:plan.old.storeId,offline:true,
+    isolated:true,floorEpoch:reg.floorEpoch,high:plan.old.high,image:stage.image,baseline:plan.parent,policy:plan.old.permitHash,
+    oldDeploymentId:plan.old.deploymentId,
+    newDomain:{storeId:reg.storeId,deploymentId:reg.deploymentId,high:reg.initialHigh,chain:reg.chain,registrationDigest:digest(reg)}};
+}
+
+export function commitDomain(rt,state,plan,approval,ticket,stage){
+  const {digest,D}=rt;
+  return withWriter(rt,plan,approval,ticket,({journal,store,grant})=>{
+    const reg=D.registrationFrom(plan,approval,journal.owner,stage,rt.cfg);
+    const proof=domainProof(plan,stage,reg,digest);
+    const permit=grant(proof), before=store.inspect();
+    const had=store.get(permit,plan.proof.jobId).reset;
+    if(had)assert.ok(digest(had)===digest(proof)&&before.slot===null,'DOMAIN_CONFLICT');
+    else{
+      assert.ok(before.slot?.attemptId===plan.proof.attemptId&&!before.queued.length,'DOMAIN_HELD');
+      if(before.node.controllerEpoch===plan.expected.controllerEpoch)assert.equal(store.takeover(true),'MAINTENANCE_REQUIRED');
+      else assert.deepEqual({controllerEpoch:before.node.controllerEpoch,controllerInstanceId:before.node.controllerInstanceId},journal.owner);
+      store.retireReset(permit);
+    }
+    const done=store.inspect();
+    assert.ok(done.slot===null&&done.node.reason==='RESET_RECHECK'&&done.node.eligibility==='CLOSED','DOMAIN_RETIREMENT');
+    assert.ok(Date.now()<ticket.expires,'DOMAIN_EXPIRED');
+    D.publishRegistration(journal,reg);
+    return state.record('DOMAIN_SWITCH_COMMITTED',{registration:reg,retirement:done.checkpoint,proofDigest:digest(proof)},ticket);
+  });
+}
+
+function bytes(file){
+  const s=lstatSync(file);
+  assert.ok(s.isFile()&&s.nlink===1&&s.size>0&&s.size<=4194304&&realpathSync(file).toLowerCase()===file.toLowerCase(),'DOMAIN_FILE');
+  return readFileSync(file);
+}
+const read=file=>JSON.parse(bytes(file));
+const sha=file=>createHash('sha256').update(bytes(file)).digest('hex');
+
+async function main(){
+  const base=String.raw`@@VH_HOST_ROOT_1@@\VirtualHypoV3-E1`, kit=path.join(base,'admin','dr-02');
+  const app=String.raw`@@VH_HOST_ROOT_2@@\VirtualHypoV3-Dev\A1\Controller\src`;
+  assert.equal(fileURLToPath(import.meta.url),path.join(kit,'dr-domain.mjs'));
+  const [operation,approval,actor,action,command,encoded]=process.argv.slice(2);
+  assert.match(operation,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+  const imported=n=>import(pathToFileURL(path.join(app,n+'.mjs')).href);
+  const [{files,Authority},{TaskStore},{digest},{authorize,dbId},{recoveryReservation},D]=await Promise.all(
+    ['service-storage','task-store','task-model','dev-policy','linux-recovery','linux-domain'].map(imported));
+  const {config,anchor:authority}=files(base,'linux'),cfg=read(config);
+  const op=path.join(kit,'domain-'+operation),at=n=>path.join(op,n),file=at('stages.sqlite');
+  const plan=D.domainPlan(read(at('plan.json')),approval);
+  assert.ok(plan.operationId===operation&&plan.operatorSid===actor&&plan.dbId===dbId&&cfg.dbId===dbId,'DOMAIN_SCOPE');
+  const src=path.join(base,'linux','config'),admin=path.join(base,'admin','dev-a1');
+  const rt={cfg,base,authority,Authority,TaskStore,digest,D};
+  const snapshot=()=>D.DomainJournal.observe(file,plan,approval);
+  if(action==='Observe'){
+    const s=snapshot();return {...s,phaseDigest:digest(s.current)};
+  }
+  const envelope=read(at('authorization.json'));
+  const signed=D.signedDomain(plan,envelope);
+  const before=snapshot();
+  if(action==='Open'&&command==='Publish'){
+    const ready=before.stages.READY_CLOSED,reg=before.stages.ARCHIVED?.registration;
+    assert.ok(reg&&ready&&before.stages.OPEN?.readyDigest===digest(ready)&&before.ticket===digest(signed)&&
+      signed.action==='Open'&&signed.facts?.readyDigest===digest(ready)&&Date.now()<signed.expires,'DOMAIN_OPEN');
+    const live=await (await imported('access')).runningLinuxStatus();
+    assert.equal(live.identity,'OS_PIPE');
+    D.openDomain(reg,ready,live,signed.facts.readyDigest);
+    const f=path.join(src,'dev.open.json'),tmp=path.join(src,`dev.open-${operation}.pending`);
+    const record={authorization:envelope,ready,openedAt:Date.now()};
+    D.openReceipt(reg,record);
+    if(lstatSync(f,{throwIfNoEntry:false}))D.openReceipt(reg,read(f));
+    else{
+      if(lstatSync(tmp,{throwIfNoEntry:false}))D.openReceipt(reg,read(tmp));
+      else writeFileSync(tmp,JSON.stringify(record),{flag:'wx',flush:true});
+      assert.ok(Date.now()<signed.expires,'DOMAIN_EXPIRED');
+      renameSync(tmp,f);
+    }
+    assert.ok(Date.now()<signed.expires,'DOMAIN_EXPIRED');
+    renameSync(path.join(src,'dev.pause'),at('dev.pause.released'));
+    return before.stages.OPEN;
+  }
+  const t=D.matchDomain(plan,signed,approval,before.current,Date.now());
+  assert.equal(t.action,action);
+  for(const marker of [path.join(admin,'revoked'),path.join(admin,'power.pending'),path.join(src,'dev.revoked')])
+    assert.equal(lstatSync(marker,{throwIfNoEntry:false}),undefined,'DOMAIN_FENCE');
+  const state=new D.DomainJournal(file,plan,approval);
+  const facts=JSON.parse(Buffer.from(encoded,'base64').toString('utf8'));
+  try{
+    const ticket=state.authorize(envelope,action);
+    const s=state.snapshot();
+    const permits=()=>{
+      const old=path.join(src,'dev.json'), next=at('dev.json');
+      const a=read(old),n=read(next);
+      if(sha(old)===plan.old.permitHash){
+        authorize(a,a.owner);
+        assert.ok(a.id===plan.old.permitId&&a.revision===plan.old.revision&&a.type==='PERMANENT','DOMAIN_OLD_PERMIT');
+      }else assert.ok(s.stages.DOMAIN_SWITCH_COMMITTED&&sha(old)===plan.next.permitHash,'DOMAIN_OLD_PERMIT');
+      authorize(n,a.owner,Date.now(),plan.next);
+      assert.ok(sha(next)===plan.next.permitHash&&sha(at('dev-tools.json'))===plan.next.tools&&
+        ['owner','installation','dbId','vmId','nodeId','configGeneration','profile','scope','production','idleSeconds','historyDigest']
+          .every(k=>a[k]===n[k]),'DOMAIN_PERMIT');
+    };
+    if(command==='Guard'){
+      if(!['StartClosed','ProbeMaintenance','ReadyClosed','Open'].includes(action))permits();
+      return {expires:ticket.expires,sequence:ticket.sequence,facts:ticket.facts,stages:s.stages};
+    }
+    const stage=s.stages.NEW_DOMAIN_STAGED;
+    if(command==='Live'){
+      assert.ok(['ProbeMaintenance','ReadyClosed','Open'].includes(action),'DOMAIN_ACTION');
+      const v=await (await imported('access')).runningLinuxStatus();
+      assert.equal(v.identity,'OS_PIPE');
+      return v;
+    }
+    switch(action){
+    case 'Fence':
+      assert.ok(facts.vmId===plan.vmId&&facts.off===true&&facts.controller==='DISABLED'&&facts.adapter==='DISABLED'&&
+        facts.workers===0&&facts.exclusive===true&&facts.paused===true&&facts.powerPending===false,'DOMAIN_FENCE');
+      assert.equal(sha(path.join(admin,'pending.json')),plan.proof.pendingHash);
+      return state.record('FENCED',facts,ticket);
+    case 'Isolate':
+      assert.ok(facts.file===plan.old.file&&facts.image===plan.old.image&&facts.parent===plan.parent&&
+        facts.detached===true&&facts.references===0&&facts.retained===true,'DOMAIN_OLD_DISK');
+      return state.record('OLD_ISOLATED',facts,ticket);
+    case 'Prepare':
+      return withWriter(rt,plan,approval,ticket,({journal,store})=>{
+        assert.ok(digest(store.inspect().checkpoint)===digest(plan.expected)&&store.inspect().slot?.attemptId===plan.proof.attemptId,'DOMAIN_HELD');
+        return journal.owner;
+      });
+    case 'Stage': {
+      assert.equal(digest(ticket.facts),digest(facts),'DOMAIN_TARGET_SIGNATURE');
+      const r=recoveryReservation(authority,plan.operationId);
+      assert.ok(r&&r.approval===approval&&!r.released,'DOMAIN_RESERVATION');
+      D.registrationFrom(plan,approval,{controllerEpoch:r.epoch,controllerInstanceId:r.writer},facts,cfg);
+      return state.record('NEW_DOMAIN_STAGED',facts,ticket);
+    }
+    case 'Commit':
+      assert.equal(sha(path.join(admin,'pending.json')),plan.proof.pendingHash);
+      assert.ok(facts.file===stage.file&&facts.pair===stage.pair&&facts.bound===true&&facts.oldDetached===true,'DOMAIN_TARGET');
+      return commitDomain(rt,state,plan,approval,ticket,stage);
+    case 'Archive': {
+      const committed=s.stages.DOMAIN_SWITCH_COMMITTED, reg=committed.registration;
+      assert.ok(digest(facts.registration)===digest(reg)&&facts.published===true&&
+        sha(at('pending.original.json'))===plan.proof.pendingHash&&!lstatSync(path.join(admin,'pending.json'),{throwIfNoEntry:false}),'DOMAIN_ARCHIVE');
+      const from=recoveryReservation(authority,operation);
+      if(from?.released===1){
+        assert.equal(from.approval,approval);
+        return state.record('ARCHIVED',facts,ticket);
+      }
+      return withWriter(rt,plan,approval,ticket,({journal,store,grant})=>{
+        assert.equal(digest(D.readRegistration(journal.db,cfg)),digest(reg));
+        const permit=grant(domainProof(plan,stage,reg,digest));
+        store.archiveResetInput(permit,path.join(base,'linux','state','project-v2.sqlite'));
+        assert.ok(Date.now()<ticket.expires,'DOMAIN_EXPIRED');
+        journal.releaseRecovery(operation,approval);
+        return state.record('ARCHIVED',facts,ticket);
+      });
+    }
+    case 'ReadyClosed': {
+      const reg=s.stages.ARCHIVED.registration;
+      const ready=D.readyDomain(reg,ticket.facts);
+      D.openDomain(reg,ready,facts,digest(ready));
+      return state.record('READY_CLOSED',ready,ticket);
+    }
+    case 'Open': {
+      const reg=s.stages.ARCHIVED.registration, ready=s.stages.READY_CLOSED;
+      D.openDomain(reg,ready,facts,ticket.facts.readyDigest);
+      if(s.stages.OPEN)return s.stages.OPEN;
+      return state.record('OPEN',{readyDigest:digest(ready),boot:ready.boot,writer:ready.writer,storeId:reg.storeId},ticket);
+    }
+    default: throw Error('DOMAIN_ACTION');
+    }
+  }finally{state.close();}
+}
+
+if(import.meta.main) console.log(JSON.stringify(await main()));

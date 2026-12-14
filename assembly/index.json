@@ -1,0 +1,136 @@
+{
+  "version": "3.0.1",
+  "scope": "Private source build only. No authority, grant, installation or service transition.",
+  "profiles": [
+    {
+      "mode": "first-build",
+      "role": "windows",
+      "source": "VirtualHypo-3.0.1-windows-first-build",
+      "masterSHA256": "D3770F65E696D3CD1FD52EB91A2567A7A105F7BE15FB8C5A74016566CBCA0ED0",
+      "file": "assembly/first-build/windows.json",
+      "sha256": "64DFFBAA08C944C579CA83B9C2BCB15C596885A7C4529707A50D81FAFAC43BA6",
+      "entries": 77,
+      "tokens": 274,
+      "unresolvedHistory": []
+    },
+    {
+      "mode": "maintenance-build",
+      "role": "windows",
+      "source": "VirtualHypo-3.0.1-windows-maintenance-build",
+      "masterSHA256": "D3770F65E696D3CD1FD52EB91A2567A7A105F7BE15FB8C5A74016566CBCA0ED0",
+      "file": "assembly/maintenance-build/windows.json",
+      "sha256": "215240CE35078CCAB63A7686316F184F1E62DED6A9D7ACF5E4D4674949C3249D",
+      "entries": 77,
+      "tokens": 274,
+      "unresolvedHistory": []
+    },
+    {
+      "mode": "replay",
+      "role": "windows",
+      "source": "VirtualHypo-3.0.1-windows",
+      "masterSHA256": "D3770F65E696D3CD1FD52EB91A2567A7A105F7BE15FB8C5A74016566CBCA0ED0",
+      "file": "windows/source.json",
+      "sha256": "D3770F65E696D3CD1FD52EB91A2567A7A105F7BE15FB8C5A74016566CBCA0ED0",
+      "entries": 219,
+      "tokens": 836,
+      "unresolvedHistory": [
+        "maintenance/resume-runtime.ps1",
+        "maintenance/finish-verify.ps1"
+      ]
+    },
+    {
+      "mode": "first-build",
+      "role": "linux",
+      "source": "VirtualHypo-3.0.1-linux-first-build",
+      "masterSHA256": "88C70889AD677A0FC8A5D60584BBDC64F38F5DD53D635F0E85C31D1EBA91F553",
+      "file": "assembly/first-build/linux.json",
+      "sha256": "12AEF37E43CA4D80F26F1B16BBDAD844A7CAC4CB6FB9DA541F82EE018F1F12EC",
+      "entries": 64,
+      "tokens": 101,
+      "unresolvedHistory": [
+        "image/Controller/src/linux-fresh-runtime.mjs"
+      ]
+    },
+    {
+      "mode": "maintenance-build",
+      "role": "linux",
+      "source": "VirtualHypo-3.0.1-linux-maintenance-build",
+      "masterSHA256": "88C70889AD677A0FC8A5D60584BBDC64F38F5DD53D635F0E85C31D1EBA91F553",
+      "file": "assembly/maintenance-build/linux.json",
+      "sha256": "5755EE808B0EF4752D163C6AA9C1B7A5A4672D16E67C9C8CF1156DBC87E8D69A",
+      "entries": 64,
+      "tokens": 101,
+      "unresolvedHistory": [
+        "image/Controller/src/linux-fresh-runtime.mjs"
+      ]
+    },
+    {
+      "mode": "replay",
+      "role": "linux",
+      "source": "VirtualHypo-3.0.1-linux",
+      "masterSHA256": "88C70889AD677A0FC8A5D60584BBDC64F38F5DD53D635F0E85C31D1EBA91F553",
+      "file": "linux/source.json",
+      "sha256": "88C70889AD677A0FC8A5D60584BBDC64F38F5DD53D635F0E85C31D1EBA91F553",
+      "entries": 293,
+      "tokens": 1214,
+      "unresolvedHistory": [
+        "base/deploy/dr-domain-install.ps1",
+        "base/deploy/freeze-r1.ps1",
+        "base/deploy/fresh-host-init.mjs",
+        "base/guest/c1_prepare.py",
+        "image/Controller/src/linux-fresh-runtime.mjs",
+        "maintenance/finish-registered-workstation.ps1",
+        "maintenance/finish-workstation-install.ps1",
+        "maintenance/install-workstation-guest.py",
+        "maintenance/probe-workstation-live-closed.mjs",
+        "maintenance/protect-workstation-boundary.ps1",
+        "maintenance/provision-workstation-project-store.ps1",
+        "maintenance/publish-workstation-open-closed.ps1",
+        "maintenance/publish-workstation-registration.mjs",
+        "maintenance/register-workstation-runtime-closed.ps1",
+        "maintenance/seal-registered-workstation.ps1",
+        "maintenance/seal-workstation-disks.ps1",
+        "maintenance/workstation-host-init.mjs",
+        "maintenance/workstation-identity.ps1",
+        "maintenance/stage-binding.ps1",
+        "maintenance/vh.py"
+      ]
+    },
+    {
+      "mode": "first-build",
+      "role": "client",
+      "source": "VirtualHypo-3.0.1-client-first-build",
+      "masterSHA256": "F324D11BBF219381BF55918A2BA21C8DE9EB18AD538BA6F71B766A3076F9879A",
+      "file": "assembly/first-build/client.json",
+      "sha256": "DFED1770AF7D7A39D3BD6BC35A71B7FB1C30C9BCE04C8986A4706F7F8D84CC39",
+      "entries": 31,
+      "tokens": 54,
+      "unresolvedHistory": []
+    },
+    {
+      "mode": "maintenance-build",
+      "role": "client",
+      "source": "VirtualHypo-3.0.1-client-maintenance-build",
+      "masterSHA256": "F324D11BBF219381BF55918A2BA21C8DE9EB18AD538BA6F71B766A3076F9879A",
+      "file": "assembly/maintenance-build/client.json",
+      "sha256": "ED64E377862C04AFB2A92D9665A72037FDB294E454AA24290F1AAE8F9B7AD13F",
+      "entries": 31,
+      "tokens": 54,
+      "unresolvedHistory": []
+    },
+    {
+      "mode": "replay",
+      "role": "client",
+      "source": "VirtualHypo-3.0.1-client",
+      "masterSHA256": "F324D11BBF219381BF55918A2BA21C8DE9EB18AD538BA6F71B766A3076F9879A",
+      "file": "client/source.json",
+      "sha256": "F324D11BBF219381BF55918A2BA21C8DE9EB18AD538BA6F71B766A3076F9879A",
+      "entries": 86,
+      "tokens": 148,
+      "unresolvedHistory": [
+        "base/test/path-checks.mjs",
+        "maintenance/build.ps1"
+      ]
+    }
+  ]
+}

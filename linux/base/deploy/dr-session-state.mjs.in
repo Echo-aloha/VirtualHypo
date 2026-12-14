@@ -1,0 +1,59 @@
+// Read-only gate. Never construct Authority here (its constructor takes ownership).
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {digest} from 'file:///@@VH_PROGRAM_ROOT_1@@/VirtualHypoV3-Dev/A1/Controller/src/task-model.mjs';
+const root='@@VH_HOST_ROOT_2@@/VirtualHypoV3-E1/linux/';
+const cfg=JSON.parse(readFileSync(root+'config/service.json'));
+const held=process.argv[2]==='held';
+assert.ok(held||process.argv[2]==='live');
+const open=n=>new DatabaseSync(root+'state/'+n+'.sqlite',{readOnly:true});
+const j=open('jobs'),p=open('project-v2'),a=held?open('authority'):null;
+try {
+  for(const db of [j,a,p].filter(Boolean)){
+    db.exec('PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; BEGIN');
+    assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
+    assert.equal(db.prepare('PRAGMA foreign_key_check').get(),undefined);
+  }
+  const last=j.prepare('SELECT seq,eventId FROM state_events ORDER BY seq DESC LIMIT 1').get();
+  const node=j.prepare('SELECT * FROM node_state').get();
+  assert.equal(cfg.dbId,'@@VH_GUID_3@@');
+  assert.ok(node.controllerEpoch===33&&node.eligibility==='CLOSED'&&node.reason==='RESTART'&&
+    last.seq===417&&last.eventId==='@@VH_GUID_4@@');
+  // Cold inspect took writer 34 but never reached takeover. Accept exactly this gap here only.
+  if(held){
+    const row=a.prepare('SELECT * FROM authority WHERE k=1').get();
+    const {data,checksum}=JSON.parse(row.stable);
+    const head=a.prepare('SELECT instance,high FROM guest_head WHERE k=1').get();
+    assert.equal(checksum,digest({config:cfg,data}));
+    assert.ok(!row.pending&&row.epoch===34&&data.controllerEpoch===33&&data.dbId===cfg.dbId&&
+      data.seq===last.seq&&data.eventId===last.eventId&&head.high===321&&head.instance==='@@VH_GUID_5@@');
+  }
+  for(const k of ['dr-02-session-1','dr-02-session-1r','dr-02-session-2']){
+    assert.equal(j.prepare('SELECT 1 FROM idempotency_index WHERE idempotencyKey=?').get(k),undefined);
+    assert.equal(p.prepare('SELECT 1 FROM uploads WHERE k=?').get(k),undefined);
+  }
+  assert.equal(digest(j.prepare('SELECT type,name,sql FROM sqlite_schema ORDER BY type,name').all()),cfg.expectedCatalog);
+  assert.ok(!j.prepare('SELECT 1 FROM active_slot').get());
+  const jobs=j.prepare('SELECT jobId,phase FROM jobs ORDER BY seq').all();
+  assert.ok(jobs.length && jobs.every(r=>r.phase==='CLOSED'));
+  assert.equal(j.prepare('SELECT count(*) n FROM jobs JOIN verdicts USING(jobId)').get().n,jobs.length);
+  assert.ok(!p.prepare("SELECT 1 FROM uploads WHERE phase NOT IN ('GUEST_SEALED','RELEASED') OR json_type(meta,'$.session') IS NOT NULL").get());
+  assert.ok(!p.prepare('SELECT 1 FROM outputs WHERE sealed<>1').get());
+  const ids=new Set(jobs.map(j=>j.jobId)), hash=createHash('sha256');
+  for(const r of p.prepare("SELECT job FROM uploads WHERE sid<>'RETIRED'").iterate())assert.ok(ids.has(r.job));
+  for(const r of p.prepare('SELECT job FROM outputs').iterate())assert.ok(ids.has(r.job));
+  for(const [db,q] of [[j,'jobs ORDER BY seq'],[j,'verdicts ORDER BY jobId'],
+    [p,"uploads WHERE sid<>'RETIRED' ORDER BY id"],[p,'outputs ORDER BY id'],
+    [p,'parts ORDER BY id,pos'],[p,'intents ORDER BY id,epoch']]){
+    for(const r of db.prepare('SELECT * FROM '+q).iterate()){
+      if(r.body instanceof Uint8Array){hash.update(r.body);delete r.body;}
+      hash.update(JSON.stringify(r));
+    }
+  }
+  const retired=p.prepare("SELECT count(*) n FROM uploads WHERE sid='RETIRED'").get().n;
+  const history=hash.digest('hex');
+  assert.ok(jobs.length===38&&!retired&&history==='@@VH_HEX_6@@');
+  console.log(JSON.stringify({...last,history,jobs:jobs.length,retired,held,epoch:held?34:null,high:held?321:null}));
+}finally{for(const db of [j,a,p])db?.close();}

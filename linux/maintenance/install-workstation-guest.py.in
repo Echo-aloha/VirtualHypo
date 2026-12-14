@@ -1,0 +1,201 @@
+"""Commission the new offline Ubuntu VM from a pinned, read-only installation kit."""
+import grp
+import hashlib
+import json
+import os
+from pathlib import Path
+import pwd
+import re
+import sqlite3
+import stat
+import subprocess
+import sys
+import uuid
+
+
+AGENT, TASK = 38101, 38102
+KIT = Path('/mnt/vh-fresh')
+APP = Path('/usr/local/lib/vh3d')
+CONF = Path('/etc/vh3d')
+ROOT = Path('/var/lib/vh3receipts')
+MAINT = Path('/usr/local/lib/vh3-maint')
+UNIT = Path('/etc/systemd/system')
+OLD_VM = '@@VH_GUID_1@@'
+WIN_VM = '@@VH_GUID_2@@'
+OLD_STORE = '@@VH_GUID_3@@'
+TASK_SERVICE = '0000c351-facb-11e6-bd58-64006a7986d3'
+MAINT_SERVICE = '0000c352-facb-11e6-bd58-64006a7986d3'
+
+AGENT_FILES = ('c1_probe.py', 'd_agent.py', 'd_model.py')
+SUPERVISOR_FILES = ('d_supervisor.py', 'd_runner.py', 'd_checks.py', 'project_store.py', 'task_authorization.py')
+SERVICES = ('vh3-agent.service', 'vh3-supervisor.service', 'vh3-preflight.service', 'vh3-maint.service',
+            'vh3tasks.slice', 'var-lib-vh3work.mount', 'var-lib-vh3receipts-session.mount')
+MAINT_FILES = ('c1_probe.py', 'maint_status.py', 'maint_permit.py', 'permit_admin.py', 'maint-audit.sql')
+
+
+def require(condition, code):
+    if not condition:
+        raise RuntimeError(code)
+
+
+def run(*args):
+    return subprocess.check_output(args, text=True).strip()
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def encode(value):
+    return json.dumps(value, sort_keys=True, separators=(',', ':')).encode()
+
+
+def uid(value):
+    return str(uuid.UUID(value)) == value and uuid.UUID(value).int != 0
+
+
+def plain(file, limit):
+    info = file.lstat()
+    require(file.resolve() == file and stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and
+            0 < info.st_size <= limit, 'FRESH_INPUT_FILE')
+    return file.read_bytes()
+
+
+def ensure_dir(path, mode, gid=0):
+    if not path.exists():
+        require(path.parent.resolve() == path.parent, 'FRESH_DESTINATION')
+        path.mkdir(mode=mode)
+        os.chown(path, 0, gid)
+        path.chmod(mode)
+    info = path.lstat()
+    require(path.resolve() == path and stat.S_ISDIR(info.st_mode) and
+            (info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)) == (0, gid, mode), 'FRESH_DIRECTORY')
+
+
+def create(path, data, mode, gid=0):
+    require(path.parent.resolve() == path.parent, 'FRESH_DESTINATION')
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_EXCL | os.O_CREAT | os.O_NOFOLLOW, mode), 'wb') as out:
+        os.fchmod(out.fileno(), mode)
+        os.fchown(out.fileno(), 0, gid)
+        out.write(data)
+        out.flush()
+        os.fsync(out.fileno())
+
+
+def validate_target(ticket):
+    require(os.getuid() == 0 and run('systemd-detect-virt') == 'microsoft' and os.listdir('/sys/class/net') == ['lo'],
+            'FRESH_OFFLINE_HYPERV')
+    dmi = uuid.UUID(Path('/sys/class/dmi/id/product_uuid').read_text().strip())
+    vm = ticket['binding']['vmId']
+    firmware = ticket['firmwareId']
+    require(vm not in (OLD_VM, WIN_VM, '@@VH_GUID_4@@') and uid(firmware) and
+            firmware in (str(dmi), str(uuid.UUID(bytes_le=dmi.bytes))), 'FRESH_VM_BINDING')
+    require(KIT.is_mount() and 'ro' in run('findmnt', '-n', '-o', 'OPTIONS', '--mountpoint', str(KIT)).split(','),
+            'FRESH_READ_ONLY_KIT')
+    require('VERSION_ID="24.04"' in Path('/etc/os-release').read_text().splitlines(), 'FRESH_UBUNTU')
+    for item in (APP, CONF, ROOT, MAINT, UNIT/'vh3-agent.service', Path('/var/lib/vh3work')):
+        require(not os.path.lexists(item), 'FRESH_ALREADY_PROVISIONED')
+
+
+def initialize(ticket, approved):
+    pin, permit = ticket['binding'], ticket['permitRef']
+    require(ticket['action'] == 'InitializeFreshLinux' and ticket['dispatchable'] is False and
+            set(pin) == {'vmId', 'nodeId', 'deploymentId', 'serviceId', 'configGeneration', 'controllerEpoch', 'controllerInstanceId'} and
+            all(uid(x) for x in (ticket['operationId'], ticket['storeId'], pin['vmId'], pin['nodeId'], pin['deploymentId'],
+                                 pin['controllerInstanceId'], permit['id'])) and
+            ticket['storeId'] != OLD_STORE and pin['serviceId'] == TASK_SERVICE and pin['configGeneration'] == 2 and
+            ticket['initialHigh'] >= @@VH_HISTORIC_5@@ and pin['controllerEpoch'] == @@VH_HISTORIC_6@@ and
+            permit['type'] == 'PERMANENT' and permit['scope'] == 'linux-dev' and permit['revision'] >= 2 and
+            re.fullmatch('[a-f0-9]{64}', permit['sha256']), 'FRESH_TICKET')
+    require(uid(ticket['policyId']), 'FRESH_TASK_POLICY')
+    validate_target(ticket)
+    source_names = {'guest/'+n for n in AGENT_FILES+SUPERVISOR_FILES+SERVICES+MAINT_FILES +
+                    ('d_gate.py', 'dr-session.conf', 'vh3-maint-permit.conf')}
+    required = source_names | {'keys/task', 'keys/maintenance', 'tools.json'}
+    require(set(ticket['files']) == required, 'FRESH_FILE_SET')
+    contents = {name: plain(KIT/name, 524288) for name in required}
+    require(all(sha(value) == ticket['files'][name] for name, value in contents.items()), 'FRESH_INPUT_DIGEST')
+    task_key, maint_key = contents['keys/task'], contents['keys/maintenance']
+    require(task_key != maint_key and all(len(key) == 32 and any(key) and sha(key) not in ticket['retiredKeys']
+            for key in (task_key, maint_key)), 'FRESH_KEYS')
+    tools = json.loads(contents['tools.json'])
+    require(tools['vmId'] == pin['vmId'] and tools['deploymentId'] == pin['deploymentId'] and
+            tools['permit'] == permit['id'] and tools['revision'] == permit['revision'], 'FRESH_TOOLS')
+    versions = dict(python=run('/usr/bin/python3', '-c', 'import platform; print(platform.python_version())'),
+                    node=run('/opt/node/bin/node', '--version').removeprefix('v'),
+                    bash=run('/usr/bin/bash', '-c', 'printf %s "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}.${BASH_VERSINFO[2]}"'),
+                    gcc=run('/usr/bin/gcc', '-dumpfullversion'), make=run('/opt/vh3-make-4.4.1/bin/make', '--version').splitlines()[0].split()[-1])
+    versions['g++'] = run('/usr/bin/g++', '-dumpfullversion')
+    require(versions == tools['versions'], 'FRESH_TOOL_VERSION')
+    for user, number in (('vh3agent', AGENT), ('vh3task', TASK)):
+        require(all(pw.pw_name != user and pw.pw_uid != number and pw.pw_gid != number for pw in pwd.getpwall()) and
+                all(gr.gr_name != user and gr.gr_gid != number and user not in gr.gr_mem for gr in grp.getgrall()),
+                'FRESH_ACCOUNT_CONFLICT')
+    for user, number in (('vh3agent', AGENT), ('vh3task', TASK)):
+        run('/usr/sbin/groupadd', '--gid', str(number), user)
+        run('/usr/sbin/useradd', '--system', '--no-log-init', '--no-create-home', '--no-user-group', '--uid', str(number),
+            '--gid', user, '--home-dir', '/nonexistent', '--shell', '/usr/sbin/nologin', user)
+    for d, mode, gid in ((APP, 0o755, 0), (CONF, 0o750, AGENT), (ROOT, 0o700, 0),
+                         (Path('/var/lib/vh3work'), 0o711, 0), (MAINT, 0o755, 0),
+                         (Path('/etc/vh3-maint'), 0o700, 0), (Path('/etc/vh3-maint-policy'), 0o755, 0),
+                         (UNIT/'vh3-supervisor.service.d', 0o755, 0), (UNIT/'vh3-maint.service.d', 0o755, 0)):
+        ensure_dir(d, mode, gid)
+    for file in AGENT_FILES:
+        create(APP/file, contents['guest/'+file], 0o640, AGENT)
+    for file in SUPERVISOR_FILES:
+        create(APP/file, contents['guest/'+file], 0o640)
+    create(APP/'d_gate.py', contents['guest/d_gate.py'], 0o444)
+    for file in SERVICES:
+        create(UNIT/file, contents['guest/'+file], 0o644)
+    for service, file in (('vh3-supervisor', 'dr-session.conf'), ('vh3-maint', 'vh3-maint-permit.conf')):
+        create(UNIT/(service+'.service.d')/file, contents['guest/'+file], 0o644)
+    for file in MAINT_FILES:
+        target = 'domain-permit-admin.py' if file == 'permit_admin.py' else file
+        create(MAINT/target, contents['guest/'+file], 0o644)
+    create(CONF/'binding.json', encode(pin), 0o640, AGENT)
+    create(CONF/'store.id', ticket['storeId'].encode(), 0o600)
+    create(CONF/'dev-permit.json', encode(permit), 0o600)
+    create(CONF/'task-admission.json', encode(dict(version=2, policyId=ticket['policyId'],
+           deploymentId=pin['deploymentId'], storeId=ticket['storeId'], scopes={})), 0o600)
+    create(CONF/'channel.key', task_key, 0o600)
+    create(CONF/'tools.json', contents['tools.json'], 0o600)
+    create(Path('/etc/vh3-maint/channel.key'), maint_key, 0o600)
+    identity = {k:pin[k] for k in ('vmId', 'nodeId', 'deploymentId')}
+    create(Path('/etc/vh3-maint-policy/domain.json'), encode(dict(identity, serviceId=MAINT_SERVICE)), 0o644)
+    chain = sha(encode(dict(version=1, kind='FRESH_LINUX_ENROLLMENT', operationId=ticket['operationId'],
+                            storeId=ticket['storeId'], deploymentId=pin['deploymentId'], floor=ticket['initialHigh'])))
+    create(ROOT/'session.head', encode([ticket['storeId'], ticket['initialHigh'], chain, None]), 0o600)
+    create(ROOT/'writer.json', encode(pin), 0o600)
+    ensure_dir(Path('/var/lib/private'), 0o700)
+    audit = Path('/var/lib/private/vh3-maint-audit')
+    ensure_dir(audit, 0o700)
+    conn = sqlite3.connect(':memory:')
+    try:
+        conn.executescript(contents['guest/maint-audit.sql'].decode())
+        require(conn.execute('PRAGMA integrity_check').fetchall() == [('ok',)], 'FRESH_MAINT_AUDIT')
+        create(audit/'decisions.sqlite', conn.serialize(), 0o600)
+    finally:
+        conn.close()
+    require(not os.path.lexists(UNIT/'virtualhypo-agent.service'), 'LEGACY_AGENT_PRESENT')
+    (UNIT/'virtualhypo-agent.service').symlink_to('/dev/null')
+    ensure_dir(Path('/var/lib/virtualhypo'), 0o755)
+    ensure_dir(Path('/var/lib/virtualhypo/work'), 0o755)
+    run('/usr/bin/systemctl', 'enable', 'vh3-agent.service', 'vh3-maint.service')
+    os.sync()
+    maint_image = sha(b''.join(hashlib.sha256(contents['guest/'+name]).digest() for name in
+                               ('maint_status.py', 'c1_probe.py', 'maint_permit.py')))
+    return dict(vmId=pin['vmId'], storeId=ticket['storeId'], chain=chain, high=ticket['initialHigh'],
+                operationId=ticket['operationId'], kitSha256=approved, dispatchable=False,
+                machineDigest=sha(Path('/etc/machine-id').read_bytes().strip()), maintImage=maint_image,
+                toolsSha256=sha(contents['tools.json']), versions=versions)
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    approved, = sys.argv[1:]
+    require(re.fullmatch('[a-f0-9]{64}', approved), 'FRESH_KIT_APPROVAL')
+    raw = plain(KIT/'enrollment.json', 262144)
+    require(sha(raw) == approved, 'FRESH_KIT_APPROVAL')
+    ticket = json.loads(raw)
+    require(ticket['program'] == sha(plain(Path(__file__).resolve(), 131072)), 'FRESH_PROGRAM')
+    print(encode(initialize(ticket, approved)).decode(), flush=True)

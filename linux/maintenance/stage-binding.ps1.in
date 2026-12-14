@@ -1,0 +1,145 @@
+#requires -Version 7.5
+#requires -RunAsAdministrator
+# Read the approved Linux release only. No install, service, signing or task operations.
+$ErrorActionPreference='Stop'
+$inputDir='@@VH_ARCHIVE_1@@'
+$stage='@@VH_HOST_ROOT_2@@\VirtualHypoV3-Reliability1B-@@VH_HISTORY_9001@@'
+$install='@@VH_HOST_ROOT_3@@\@@VH_NAMESPACE_4@@'
+$linuxData='@@VH_HOST_ROOT_5@@\@@VH_NAMESPACE_6@@'
+$admin="$linuxData\admin"
+$control="$admin\dev-a1"
+$cfg="$linuxData\linux\config"
+$source='@@VH_HEX_7@@'
+$baseHash='@@VH_HEX_8@@'
+$encoding=[Text.UTF8Encoding]::new($false,$true)
+$report=[ordered]@{source=$source;active=$baseHash;stage=$stage;changed=@();metadata=@();installed=$false;dispatchable=$false}
+function Assert-Ready($ok,$code){if(!$ok){throw $code}}
+function Get-BytesHash([byte[]]$bytes){[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))}
+function Get-PlainDigest($file){
+ $stream=[IO.File]::OpenRead($file)
+ try{[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream))}finally{$stream.Dispose()}
+}
+function Read-Checked($path,$expected){
+ $bytes=[IO.File]::ReadAllBytes($path)
+ Assert-Ready ((Get-BytesHash $bytes) -ceq $expected) 'PREIMAGE'
+ $text=$encoding.GetString($bytes)
+ Assert-Ready ((Get-BytesHash $encoding.GetBytes($text)) -ceq $expected) 'ENCODING'
+ return $text
+}
+function Replace-Single([string]$value,[string]$old,[string]$new){
+ $p=$value.IndexOf($old,[StringComparison]::Ordinal)
+ Assert-Ready ($p -ge 0 -and $p -eq $value.LastIndexOf($old,[StringComparison]::Ordinal)) 'MATCH_ONCE'
+ return $value.Replace($old,$new)
+}
+function Save-Bytes($file,[byte[]]$bytes){
+ $s=[IO.File]::Open($file,'CreateNew','Write','None')
+ try{$s.Write($bytes,0,$bytes.Length);$s.Flush($true)}finally{$s.Dispose()}
+ Assert-Ready ((Get-PlainDigest $file) -ceq (Get-BytesHash $bytes)) 'READBACK'
+}
+function Record-Binding($leaf,$oldFile,$newText){
+ $next=$encoding.GetBytes($newText)
+ Save-Bytes "$stage\metadata\$leaf" $next
+ $report.metadata+=@{file=$leaf;before=Get-PlainDigest $oldFile;after=Get-BytesHash $next}
+}
+try{
+ foreach($path in $inputDir,$control,$install,$cfg,'@@VH_PROGRAM_ROOT_9@@'){
+  for($dir=[IO.DirectoryInfo]::new($path);$dir;$dir=$dir.Parent){
+   Assert-Ready (!($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'REDIRECTED'
+  }
+ }
+ Assert-Ready (!(Test-Path $stage)) 'STAGE_EXISTS'
+ $index=Read-Checked "$control\active.sha256" $baseHash
+ $verified=0
+ foreach($line in $index -split '\r?\n'){
+  if(!$line -or $line.StartsWith('#')){continue}
+  Assert-Ready ($line -cmatch '^([0-9A-F]{64})  ((Controller|Adapter|A1C)/[a-zA-Z0-9_.@+/-]+)$' -and !$line.Contains('..')) 'ROW'
+  $path=Join-Path $install $line.Substring(66)
+  Assert-Ready ((Get-PlainDigest $path) -ceq $line.Substring(0,64)) 'ACTIVE_DRIFT'
+  $verified++
+ }
+ Assert-Ready ($verified -eq 3695) 'COUNT'
+ $report.verified=$verified
+ $pins=[ordered]@{
+ 'Controller/src/scheduler.mjs'=@('@@VH_HEX_10@@','@@VH_HEX_11@@')
+ 'Controller/src/task-store.mjs'=@('@@VH_HEX_12@@','@@VH_HEX_13@@')
+ 'Controller/src/project-store.mjs'=@('@@VH_HEX_14@@','@@VH_HEX_15@@')
+ 'Controller/src/e-transport.mjs'=@('@@VH_HEX_16@@','@@VH_HEX_17@@')
+ 'Controller/src/dev-service.mjs'=@('@@VH_HEX_18@@','@@VH_HEX_19@@')
+ 'A1C/Adapter/dev-adapter.ps1'=@('@@VH_HEX_20@@','@@VH_HEX_21@@')
+ }
+ $pending=[ordered]@{}
+ foreach($rel in $pins.Keys){
+  $prior,$next=$pins[$rel]
+  $before=Read-Checked "$install\$rel" $prior
+  $leaf=[IO.Path]::GetFileName($rel)
+  if($leaf -eq 'dev-adapter.ps1'){
+   $null=Read-Checked "$inputDir\deploy\$leaf" $next
+   $from='$payload.action -cin ''open'',''put'',''seal'' -and $idle'
+   $to='$payload.action -cin ''open'',''put'',''seal'',''discard'' -and $idle'
+   $text=Replace-Single $before $from $to
+   Assert-Ready ($text.Replace($to,$from) -ceq $before) 'ADAPTER_ROUNDTRIP'
+   $tokens=$null;$errors=$null
+   $null=[Management.Automation.Language.Parser]::ParseInput($text,[ref]$tokens,[ref]$errors)
+   Assert-Ready (!$errors.Count) 'ADAPTER_SYNTAX'
+   $adapterHash=Get-BytesHash $encoding.GetBytes($text)
+  }else{
+   $text=Read-Checked "$inputDir\src\$leaf" $next
+   if($leaf -eq 'dev-service.mjs'){
+    $orig=Read-Checked "$inputDir\binding\dev-service.original" '@@VH_HEX_22@@'
+    $start='    if(current()&&!store.inspect().slot)projects.sweep();'
+    $end='  return {scope,clientSid,instanceId,begin:life.begin'
+    $oldPart=$orig.Substring($orig.IndexOf($start),$orig.IndexOf($end)-$orig.IndexOf($start))
+    $newStart=$text.IndexOf('    const pending=current()&&!store.inspect().slot?projects.sweep():[];')
+    $newPart=$text.Substring($newStart,$text.IndexOf($end)-$newStart)
+    $extra=$text.Substring($text.IndexOf('export function cancelDevelopment('))
+    $merged=Replace-Single $before $oldPart $newPart
+    Assert-Ready ($merged.Replace($newPart,$oldPart) -ceq $before -and $merged.Contains('dev.gui-hold') -and $merged.Contains('@@VH_NAMESPACE_23@@-@@VH_PERIOD_24@@') -and $merged.Contains('recheckToolPolicyClosed') -and !$merged.Contains('export function cancelDevelopment(')) 'SERVICE_ROUNDTRIP'
+    $text=$merged+"`n"+$extra
+   }
+  }
+  $pending.Add($rel,$encoding.GetBytes($text))
+  $after=Get-BytesHash $pending[$rel]
+  $index=Replace-Single $index "$prior  $rel" "$after  $rel"
+  $report.changed+=@{file=$rel;before=$prior;after=$after;sourceHash=$next}
+ }
+ $report.next=Get-BytesHash $encoding.GetBytes($index)
+ $priorRelease=$baseHash.ToLowerInvariant();$newRelease=$report.next.ToLowerInvariant()
+ $live=Get-Content "$control\personal-host-release.json" -Raw|ConvertFrom-Json
+ $plan=[IO.File]::ReadAllText("$admin\workstation-registration-input.json")
+ $reg=[IO.File]::ReadAllText("$cfg\fresh-registration.json")
+ $planHash=(Get-BytesHash $encoding.GetBytes($plan)).ToLowerInvariant()
+ $regHash=(Get-BytesHash $encoding.GetBytes($reg)).ToLowerInvariant()
+ $info=$reg|ConvertFrom-Json
+ Assert-Ready ($live.manifestSha256 -ceq $baseHash -and $live.allowSacOff -and !$live.production -and $live.vmId -ceq '@@VH_GUID_25@@' -and $live.sourceCommit -ceq '@@VH_HEX_26@@' -and $live.adapterSha256 -ceq $pins['A1C/Adapter/dev-adapter.ps1'][0] -and $live.adapterSha256 -ceq [IO.File]::ReadAllText("$control\tools.adapter.sha256")) 'HOST_BINDING'
+ Assert-Ready ($reg -ceq [IO.File]::ReadAllText("$control\domain.current.json") -and $regHash -ceq [IO.File]::ReadAllText("$cfg\fresh-registration.sha256") -and $info.release -ceq $priorRelease -and $info.planDigest -ceq $planHash -and $info.vmId -ceq $live.vmId -and $info.tools -eq (Get-PlainDigest "$cfg\dev-tools.json") -and $info.kind -ceq 'FRESH_LINUX_ENROLLMENT') 'DOMAIN'
+ $newPlan=Replace-Single $plan $priorRelease $newRelease
+ $newPlanHash=(Get-BytesHash $encoding.GetBytes($newPlan)).ToLowerInvariant()
+ $newReg=Replace-Single (Replace-Single $reg $priorRelease $newRelease) $planHash $newPlanHash
+ $newRegHash=(Get-BytesHash $encoding.GetBytes($newReg)).ToLowerInvariant()
+ $newHost=Replace-Single ([IO.File]::ReadAllText("$control\personal-host-release.json")) $baseHash $report.next
+ $newHost=Replace-Single (Replace-Single $newHost $live.sourceCommit $source) $live.adapterSha256 $adapterHash
+ Assert-Ready (($newReg|ConvertFrom-Json).tools -ceq $info.tools -and ($newReg|ConvertFrom-Json).planDigest -ceq $newPlanHash -and ($newHost|ConvertFrom-Json).sourceCommit -ceq $source) 'DERIVED'
+ $report.vm=$live.vmId;$report.toolPolicy=$info.tools
+ $acl=[Security.AccessControl.DirectorySecurity]::new()
+ $acl.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
+ [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($stage),$acl)
+ Assert-Ready ((Get-Acl -LiteralPath $stage).AreAccessRulesProtected) 'STAGE_ACL'
+ foreach($rel in $pending.Keys){
+  $dest=Join-Path $stage $rel
+  $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))
+  Save-Bytes $dest $pending[$rel]
+ }
+ $null=[IO.Directory]::CreateDirectory("$stage\metadata")
+ Record-Binding 'active.sha256' "$control\active.sha256" $index
+ Record-Binding 'workstation-registration-input.json' "$admin\workstation-registration-input.json" $newPlan
+ Record-Binding 'fresh-registration.json' "$cfg\fresh-registration.json" $newReg
+ Record-Binding 'fresh-registration.sha256' "$cfg\fresh-registration.sha256" $newRegHash
+ Record-Binding 'domain.current.json' "$control\domain.current.json" $newReg
+ Record-Binding 'tools.adapter.sha256' "$control\tools.adapter.sha256" $adapterHash
+ Record-Binding 'personal-host-release.json' "$control\personal-host-release.json" $newHost
+ Assert-Ready ((Get-PlainDigest "$control\active.sha256") -ceq $baseHash) 'LIVE_DRIFT'
+ $report.status='REVIEW_ONLY'
+}catch{$report.status='BLOCKED';$report.reason=$_.Exception.Message;$report.line=$_.InvocationInfo.ScriptLineNumber;$report.where=$_.ScriptStackTrace}
+$report.at=[datetimeoffset]::Now
+Save-Bytes "$inputDir\binding\host-$PID.json" $encoding.GetBytes(($report|ConvertTo-Json -Depth 8))
+if($report.status -ne 'REVIEW_ONLY'){exit 1}

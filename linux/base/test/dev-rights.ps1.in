@@ -1,0 +1,22 @@
+# Pure SDDL transformation tests. No calls to SCM, Task Scheduler or a live ACL.
+$ErrorActionPreference='Stop'
+function Need($condition,[string]$code){if(!$condition){throw $code}}
+. "$PSScriptRoot\..\deploy\dev-rights.ps1"
+$userSid=[Security.Principal.SecurityIdentifier]::new('S-1-5-21-1-2-3-1001')
+$linuxSid='@@VH_SID_1@@'
+$self=[Security.Principal.SecurityIdentifier]::new($linuxSid)
+function Parse([string]$s){[Security.AccessControl.RawSecurityDescriptor]::new($s)}
+function Refuse([scriptblock]$fn,[string]$code){
+ try{&$fn;throw 'UNEXPECTED_ACCEPT'}catch{if($_.Exception.Message -cne $code){throw}}
+}
+$original='D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;LC;;;IU)'
+$next=DemandDacl (Parse $original) $userSid $self
+CheckDemandDacl (Parse $next) $userSid $self
+Need ($next.StartsWith($original)) 'PRIOR_CHANGED'
+Refuse {DemandDacl (Parse $next) $userSid $self} 'DACL_CONFLICT'
+Refuse {CheckDemandDacl (Parse ($next.Replace('LCRP','LCRPWP'))) $userSid $self} 'SCM_ACCESS'
+$task="D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;$linuxSid)"
+CheckTaskDacl (Parse $task)
+Refuse {CheckTaskDacl (Parse ($task.Replace('FRFX','FA')))} 'TASK_ACCESS'
+Refuse {CheckTaskDacl (Parse ($task+'(A;;FRFX;;;IU)'))} 'TASK_ACCESS'
+'DEMAND_ACL_PASS client=0x14 self=0x24 task=0x1200a9 rejected=duplicate,stop,write,extra'

@@ -1,0 +1,206 @@
+import {performance} from 'node:perf_hooks';
+import {setTimeout as wait} from 'node:timers/promises';
+import {randomUUID} from 'node:crypto';
+import {checkResult,digest,requireThat as need} from './task-model.mjs';
+import {openLinuxGuest} from './d-transport.mjs';
+import {resources} from './project-model.mjs';
+import {budget,limits,target,storeId,deploymentId,wireBudget} from './e-profile.mjs';
+
+export function linuxTransport({pin,prior,history,exchange,audit,journal,er3,development:dev,domain}){
+  let guestStorage=null;
+  let admitted=false,total=0,stage='COLD',waiting=false;
+  let historyChecked=false, blocked=null,session,historyCount=0;
+  const split=dev?.splitDeadlines===true;
+  const liveBudget=split?Object.freeze({...budget,rpc:budget.rpc+15000}):budget;
+  const expectedStore=domain?.storeId??storeId;
+  const opts={splitDeadlines:split,projects:!!dev?.projects,storeId:expectedStore,priorEpoch:prior.controllerEpoch,
+    deploymentId:domain?.deploymentId??deploymentId,nodeId:target.nodeId,
+    observe(id,high){
+      need(id===expectedStore && Number.isSafeInteger(high),'WRONG_GUEST','EVIDENCE');
+      journal.update('UPDATE guest_head SET high=? WHERE k=1 AND high<=? AND instance=?',high,high,id);
+    }};
+  const call=openLinuxGuest(pin,exchange,audit,opts);
+  const remaining=end=>Math.floor(end-performance.now());
+  async function read(op,data,end){
+    const response=await call(op,data,Math.min(remaining(end),liveBudget.rpc));
+    if(op==='health')guestStorage=response.selftest?.storage??null;
+    return response;
+  }
+  function witness(r,b){
+    const s=r.start, cap=resources[dev?.profileFor?.(b)??'project'];
+    need(r.status==='FINISHED' && r.starts===1 && r.decisions===1 && s?.uid===38102 && s.gid===38102 &&
+      s.boot===b.bootId && s.pid>1 && s.startTicks>0 && s.noNewPrivileges===true && s.capEff===0 &&
+      /^[0-9a-f]{32}$/.test(s.invocation) && s.group==='/sys/fs/cgroup/vh3tasks.slice/vh3job'+b.attemptId+'.service' &&
+      cap && s.limits['cpu.max']===cap.cpu*100000+' 100000' && s.limits['pids.max']===String(cap.pids) &&
+      s.limits['memory.max']===String(cap.memoryMiB*1048576) &&
+      digest(s)===r.launchDigest,'INVALID_LAUNCH','EVIDENCE');
+  }
+  // Only the original commissioning windows require their frozen evidence sets.
+  async function verifyHistory(end){
+    const count=er3?.closeOnly?16:er3?12:9;
+    total=count;historyCount=0;stage='HISTORY';
+    need(history.length===count && new Set(history.map(v=>v.binding.attemptId)).size===count,'HISTORY','EVIDENCE');
+    for(const h of history){
+      const {binding,cleanupOpId}=h;
+      if(history.indexOf(h)<9)need(binding.controllerInstanceId===prior.controllerInstanceId &&
+        binding.controllerEpoch===prior.controllerEpoch,'HISTORY_OWNER','EVIDENCE');
+      else need(er3 && binding.vmId===pin.vmId && (history.indexOf(h)<12?[4,5]:[8,9]).includes(binding.controllerEpoch) &&
+        binding.nodeId===pin.nodeId && binding.controllerEpoch<pin.controllerEpoch,'HISTORY_OWNER','EVIDENCE');
+      const q={binding};
+      need(h.retired===undefined,'RETIREMENT_SCOPE','EVIDENCE');
+      const r=await read('queryResult',q,end);
+      const c=await read('queryCleanupReceipt',{binding,cleanupOpId},end);
+      const e=await read('queryExecution',q,end);
+      witness(e,binding);
+      if(history.indexOf(h)>=12 && history.indexOf(h)<16)need(er3.closeOnly && e.originalRequest===h.originalRequest &&
+        r.zero===true && r.body.exitCode===0 && c.body.resultDigest===h.resultDigest &&
+        c.body.manifestDigest===r.manifestDigest && e.highWater===125,'CLOSE_HISTORY','EVIDENCE');
+      need(r.status==='PRESENT' && c.status==='PRESENT' && c.body.source==='LINUX_CGROUP_V2' &&
+        digest(r.body)===h.resultDigest && digest(c.body)===h.receiptDigest && e.launchDigest===h.launchDigest &&
+        c.body.cleanupOpId===cleanupOpId && c.body.success===true && c.body.processesZero && c.body.workspaceRemoved &&
+        c.body.protectedRootVerified && digest(c.body.targetBinding)===digest(binding),'HISTORY_CHANGED','EVIDENCE');
+      historyCount++;
+      audit({event:'HISTORY',attemptId:binding.attemptId,receiptDigest:h.receiptDigest,launchDigest:e.launchDigest});
+    }
+    if(er3){
+      const binding=er3.incident;
+      const e=await read('queryExecution',{binding},end), r=await read('queryResult',{binding},end);
+      witness(e,binding);
+      need(binding.attemptId==='@@VH_GUID_1@@' &&
+        e.originalRequest==='@@VH_GUID_2@@' &&
+        e.launchDigest==='@@VH_HEX_3@@' &&
+        digest(r.body)==='@@VH_HEX_4@@','INCIDENT_DRIFT','EVIDENCE');
+      audit({event:'INCIDENT_VERIFIED',attemptId:binding.attemptId,starts:e.starts});
+    }
+    historyChecked=true;historyCount=history.length;stage='VERIFIED';
+  }
+  async function connect(original,end,inspectOnly=false){
+    // A failed preflight or a recovery connection cannot authorize another run.
+    admitted=false;
+    need(remaining(end)>((er3||dev) && original ? 2*liveBudget.rpc : 150),'GUEST_DEADLINE','PEER');
+    const requestId=randomUUID();
+    stage=original||inspectOnly?'RECOVERY':'ENSURE';
+    const ensureAt=performance.now();
+    const inventory=await exchange({op:original||inspectOnly?'inspect':'ensure',binding:pin,requestId,
+      deadlineUtc:Date.now()+Math.min(remaining(end),45000)});
+    waiting=!!dev && inventory.capacity===false;
+    if(waiting)need(false,'CAPACITY_WAIT','PEER');
+    need(inventory.ok && inventory.requestId===requestId && inventory.power==='RUNNING' && inventory.offline===true &&
+      inventory.exclusive===true && inventory.capacity===true,'HOST_PREFLIGHT','PEER');
+    stage='HANDSHAKE';
+    const handshakeAt=performance.now();
+    for(let i=0;i<(dev?120:18) && remaining(end)>150;i++){
+      try{
+        const hello=await read('hello',{},end);
+        need(hello.cgroupV2 && hello.selftest.oldAgentMasked && hello.selftest.c1Disabled &&
+          hello.selftest.sudoCheck==='EXPLICIT_DENIAL' && hello.writerConfirmed===true &&
+          (!original ? !hello.active && !hello.fenced && hello.zero && hello.workEmpty :
+            hello.active===null || hello.active===original.attemptId),'GUEST_NOT_READY','EVIDENCE');
+        session=hello.currentSession;
+        if(dev)need(hello.highWater>=125,'GUEST_ROLLBACK','EVIDENCE');
+        if(er3)need(er3.bootId===session.bootId && hello.highWater>=97,'ER3_SESSION','EVIDENCE');
+        const helloAt=performance.now();
+        audit({event:'BOUND',session,high:hello.highWater,active:hello.active,network:hello.network});
+        if(!dev && !historyChecked && !original)await verifyHistory(end);
+        const health=await read('health',{},end);
+        need(health.writerConfirmed && (original || (!health.active&&!health.fenced&&health.zero&&health.workEmpty)),
+          'BUSY','PEER');
+        if(dev?.projects){
+          const v=health.selftest?.storage;
+          need(v?.sessionBoot===session.bootId&&Number.isSafeInteger(v.sessionRows)&&v.sessionRows>=0,'SESSION_STORAGE','EVIDENCE');
+          if(!dev.projects.boot)audit({event:'SESSION_OPEN',boot:session.bootId,rows:v.sessionRows,
+            powerRequestMs:Math.round(handshakeAt-ensureAt),guestHelloMs:Math.round(helloAt-handshakeAt),
+            admissionEvidenceMs:Math.round(performance.now()-helloAt),
+            sealed:v.sealed,incomplete:v.incomplete,artifacts:v.artifactBytes});
+          dev.projects.bindBoot(session.bootId);
+        }
+        admitted=!original&&!inspectOnly&&(!!dev||historyChecked);
+        stage=original||inspectOnly?'RECOVERY':'READY';
+        return {identity:{agentInstanceId:session.agentInstanceId,bootId:session.bootId},
+          observation:{power:inventory.power,offline:health.network.offline,capacity:inventory.capacity,
+            exclusive:inventory.exclusive,agentHealth:'HEALTHY'}};
+      }catch(e){
+        if(e.transport?.stage!=='connect'||e.transport.sent!==0)throw e;
+        await wait(Math.max(0,Math.min(800,remaining(end))));
+      }
+    }
+    throw Object.assign(Error('GUEST_DEADLINE'),{code:'GUEST_DEADLINE'});
+  }
+  async function transfer(value){
+    need(dev?.projects&&session&&!blocked,'TRANSFER_UNAVAILABLE');
+    const start=performance.now();
+    const r=await read('projectV2',{...value,development:dev.permit},start+liveBudget.rpc);
+    const {storeUs,...meta}=r.meta;
+    need(Number.isSafeInteger(storeUs)&&storeUs>=0&&storeUs<10000000,'TRANSFER_TIMING');
+    audit({event:'BLOCK',id:r.requestId,op:value.action,storeUs,totalMs:Math.round(performance.now()-start),
+      bytes:(meta.block??value.block)?.length??0,peakKiB:process.resourceUsage().maxRSS});
+    return {...r,meta};
+  }
+  async function upload(jobId,input,active){
+    const end=performance.now()+300000;
+    for(let i=0;i<3;i++){
+      try{
+        await dev.projects.upload(jobId,input,session,transfer,()=>active()&&performance.now()<end);
+        return;
+      }catch(e){
+        if(!active()||i===2||performance.now()>=end||!['TRANSPORT_FAILURE','ADAPTER_CLOSED','EPIPE','ECONNRESET','DEADLINE'].includes(e.code??e.message))throw e;
+        const old=session;
+        await connect(null,end);
+        need(digest(old)===digest(session),'SESSION_CHANGED','EVIDENCE');
+      }
+    }
+  }
+  async function rpc(op,data={},ms){
+    if(op==='hello')return connect(null,performance.now()+budget.boot);
+    const binding=data.binding;
+    if(op==='run'){
+      need(admitted && !blocked && binding.controllerEpoch===pin.controllerEpoch &&
+        binding.controllerInstanceId===pin.controllerInstanceId && binding.bootId===session.bootId &&
+        binding.agentInstanceId===session.agentInstanceId,'STALE_GRANT','AUTH');
+      admitted=false;
+      wireBudget(pin,binding,data.input,dev?.permit);
+      if(dev?.permit)data={...data,development:dev.permit};
+    }
+    const followup=split&&['queryResult','finalize','queryCleanupReceipt'].includes(op);
+    const end=performance.now()+(ms??liveBudget.rpc*(followup?2:1));
+    const r=await read(op,data,end);
+    if(op==='run' && split && r.status==='NOT_SENT')return r;
+    if(op==='run')need(r.status==='ACCEPTED' && r.duplicate===false,'RUN_UNCERTAIN','PEER');
+    if(op==='queryExecution'&&r.status==='FINISHED')witness(r,binding);
+    if(op==='queryResult'&&r.status==='PRESENT'){
+      const j=r.body;
+      const external=j.files.some(f=>f.external===true) ||
+        (j.files.length>limits.artifacts&&j.files.every(f=>f.missing===true));
+      const v=checkResult(j,j.files.map(f=>f.path),external);
+      need(digest(j.targetBinding)===digest(binding) && r.resultDigest===v.resultDigest &&
+        r.manifestDigest===v.manifestDigest && r.zero===true && v.artifacts!=='INVALID' &&
+        j.files.reduce((n,f)=>n+(f.size??0),0)<=(external?4194304:limits.artifactBytes) && j.files.length<=(external?8:2) &&
+        [j.stdout,j.stderr].every(x=>Buffer.byteLength(x.text)<=1024),'RESULT_INTEGRITY','EVIDENCE');
+      const e=await read('queryExecution',{binding},end);
+      witness(e,binding);
+      let artifactTransferMs;
+      if(external){
+        need(dev?.projects&&e.starts===1,'PROJECT_SCOPE');
+        const transferAt=performance.now();
+        await dev.projects.receive(binding,j.files,transfer);
+        artifactTransferMs=Math.round(performance.now()-transferAt);
+      }
+      audit({event:'WITNESS',attemptId:binding.attemptId,start:e.start,launchDigest:e.launchDigest,
+        starts:e.starts,peak:r.peak,zero:r.zero,originalRequest:e.originalRequest});
+      if(artifactTransferMs!==undefined)return {...r,artifactTransferMs};
+    }
+    if(['finalize','queryCleanupReceipt'].includes(op)&&r.status==='PRESENT'){
+      need(r.receiptDigest===digest(r.body),'RECEIPT_DIGEST','EVIDENCE');
+      const h=await read('health',{},end);
+      need(!r.body.success || (!h.active && h.zero && h.workEmpty && !h.fenced),'NOT_RELEASED','EVIDENCE');
+      audit({event:'CLEAN',attemptId:binding.attemptId,receiptDigest:r.receiptDigest,high:h.highWater});
+    }
+    return r;
+  }
+  return Object.assign(rpc,{live:true,currentOnly:!!dev,runNotSent:split,upload,budget:liveBudget,reconnect:connect,block:code=>{blocked=code;},
+    probeRunning:()=>connect(null,performance.now()+budget.boot,true),
+    progress:(step,reason,attempt)=>audit({event:'RECOVERY',step,reason,attempt}),
+    resetPower:()=>{historyChecked=false;admitted=false;session=null;stage='OFF';},
+    status:()=>({blocked,guestStorage,historyCount,guestBoot:session?.bootId??null,
+      ...(domain?{guestAgent:session?.agentInstanceId??null}:{}),...(dev?{stage,total,waiting}: {})})});
+}

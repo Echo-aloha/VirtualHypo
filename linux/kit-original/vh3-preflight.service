@@ -1,0 +1,13 @@
+[Unit]
+Description=VirtualHypo local admission checks
+Requires=vh3tasks.slice var-lib-vh3work.mount
+After=vh3tasks.slice var-lib-vh3work.mount
+ConditionVirtualization=microsoft
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+UMask=0077
+User=root
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/vh3d/d_checks.py
+TimeoutStartSec=25

@@ -1,0 +1,245 @@
+#nullable enable
+using System.ComponentModel;
+using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Win32.SafeHandles;
+
+namespace VirtualHypo.Windows;
+
+internal static class TaskProbe
+{
+    private const string Workspace = @"@@VH_WORKDIR_1@@\job";
+    private const string Probe = @"@@VH_HOST_ROOT_2@@\VirtualHypoV3-Windows\probe\native\fixed-probe.exe";
+    private const string Receipt = @"@@VH_HOST_ROOT_3@@\VirtualHypoV3-Windows\probe\isolated-task.json";
+
+    internal static async Task Verify(bool vmSession)
+    {
+        using var caller = WindowsIdentity.GetCurrent();
+        if (!caller.IsSystem || !string.Equals(Environment.MachineName, "@@VH_HOSTNAME_4@@", StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException("TASK_SUPERVISOR");
+        var observations = new List<object>();
+        try
+        {
+            await Diagnose(observations, vmSession);
+            WriteReceipt(new {scope = "GUEST_SUPERVISOR_ONLY", vmSession, observations, harnessBusinessProcessExitCode = (int?)null});
+        }
+        catch (Exception error)
+        {
+            WriteReceipt(new
+            {
+                scope = "GUEST_SUPERVISOR_ONLY", vmSession, observations, harnessBusinessProcessExitCode = (int?)null,
+                error = error.GetType().Name, reason = error.Message,
+                native = error is Win32Exception win32 ? (int?)win32.NativeErrorCode : null
+            });
+            throw;
+        }
+    }
+
+    private static void WriteReceipt(object value) => File.WriteAllText(Receipt, JsonSerializer.Serialize(value));
+
+    private sealed record FixedCase(string Name, BoundedProcess.Restriction Restriction, bool DropPrivileges,
+        SecurityIdentifier? AppContainer = null);
+
+    private static async Task Diagnose(List<object> observations, bool vmSession)
+    {
+        using var token = TaskAccount.Open();
+        using var profile = new TaskProfile(token);
+        var variables = profile.DiagnosticEnvironment();
+        foreach (var name in new[] {"USERPROFILE", "APPDATA", "LOCALAPPDATA"})
+            if (variables.TryGetValue(name, out var path)) variables["VH3_REAL_" + name] = path;
+
+        var system = Environment.GetFolderPath(Environment.SpecialFolder.System);
+        var userRoot = Path.Combine(Workspace, "profile");
+        variables["SystemRoot"] = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        variables["SystemDrive"] = Path.GetPathRoot(variables["SystemRoot"])!.TrimEnd(Path.DirectorySeparatorChar);
+        variables["ProgramData"] = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        variables["ProgramFiles"] = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        variables["ProgramFiles(x86)"] = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        variables["ComSpec"] = Path.Combine(system, "cmd.exe");
+        variables["PATH"] = system;
+        variables["TEMP"] = variables["TMP"] = Path.Combine(Workspace, "scratch");
+        variables["DOTNET_CLI_HOME"] = userRoot;
+        variables["NUGET_PACKAGES"] = Path.Combine(userRoot, "packages");
+        variables["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = "false";
+        variables["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"] = "false";
+        variables["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
+        variables["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] = "1";
+        variables["DOTNET_CLI_UI_LANGUAGE"] = "en-US";
+
+        if (vmSession)
+        {
+            foreach (var name in new[] {"USERPROFILE", "APPDATA", "LOCALAPPDATA"})
+                if (!variables.TryGetValue(name, out var path) || !Path.IsPathFullyQualified(path) ||
+                    !path.StartsWith(@"@@VH_SYSTEM_ACCOUNT_5@@\", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(path, @"@@VH_SYSTEM_ACCOUNT_6@@", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("TASK_PROFILE_PATH");
+            await RunTools(token, observations, new FixedCase("vm_session", BoundedProcess.Restriction.None, true),
+                variables, vmSession: true);
+            return;
+        }
+
+        variables["USERPROFILE"] = userRoot;
+        variables["APPDATA"] = Path.Combine(userRoot, "Roaming");
+        variables["LOCALAPPDATA"] = Path.Combine(userRoot, "Local");
+        variables["HOMEDRIVE"] = "@@VH_WORK_DRIVE_9001@@:";
+        variables["HOMEPATH"] = @"\job\profile";
+        await RunTools(token, observations, new FixedCase("write_restricted", BoundedProcess.Restriction.WriteOnly, true), variables);
+        await RunTools(token, observations, new FixedCase("full_restricting_sid", BoundedProcess.Restriction.Full, true), variables);
+        if (!File.Exists(@"@@VH_HOST_ROOT_7@@\VirtualHypoV3-Windows\probe\appcontainer-diagnostic.once")) return;
+
+        try
+        {
+            var (package, created) = AppContainerIdentity.Prepare(token);
+            try
+            {
+                try { variables["VH3_REAL_CONTAINER"] = AppContainerIdentity.StoragePath(token, package); }
+                catch (Exception error) when (error is System.Runtime.InteropServices.ExternalException or UnauthorizedAccessException)
+                {
+                    observations.Add(new {scenario = "appcontainer", name = "storage_path", error = error.Message,
+                        hresult = $"{error.HResult:X8}"});
+                }
+                await RunTools(token, observations, new FixedCase("appcontainer", BoundedProcess.Restriction.None, true, package), variables);
+            }
+            finally
+            {
+                if (created) AppContainerIdentity.RemoveDiagnosticProfile(token);
+                observations.Add(new {scenario = "appcontainer", name = "profile_cleanup",
+                    profileCreated = created, createdProfileRemoved = created});
+            }
+        }
+        catch (Exception error) when (error is System.Runtime.InteropServices.ExternalException or UnauthorizedAccessException)
+        {
+            observations.Add(new {scenario = "appcontainer", name = "profile_lifecycle", error = error.Message,
+                hresult = $"{error.HResult:X8}"});
+        }
+    }
+
+    private static async Task RunTools(SafeAccessTokenHandle token, List<object> observations, FixedCase mode,
+        Dictionary<string, string> environment, bool vmSession = false)
+    {
+        const string tools = @"@@VH_HOST_ROOT_8@@\VirtualHypoV3-Windows\Tools";
+        const string vcTools = @"@@VH_HOST_ROOT_9@@\VirtualHypoV3-Windows\BuildTools\VC\Tools\MSVC";
+        const string sample = @"@@VH_WORKDIR_10@@\job\data\sample.bin";
+        var system = Environment.GetFolderPath(Environment.SpecialFolder.System);
+        var powershell = Path.Combine(system, @"WindowsPowerShell\v1.0\powershell.exe");
+        const string ps = "$b=Get-Content -LiteralPath '@@VH_WORKDIR_11@@\\job\\data\\sample.bin' -Encoding Byte -ErrorAction Stop; " +
+            "$sum=($b | Measure-Object -Sum).Sum; if ($sum -ne 601) { exit 17 }; $sum";
+        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(ps));
+
+        await Fixed(token, observations, mode, "cmd", environment["ComSpec"], ["/d", "/c", "cd"], environment, Workspace);
+        await Fixed(token, observations, mode, "native", Probe, [], environment);
+        await Fixed(token, observations, mode, "powershell", powershell,
+            ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], environment, "601");
+        await Fixed(token, observations, mode, "python", Path.Combine(tools, @"Python314\python.exe"),
+            ["-B", @"@@VH_WORKDIR_12@@\job\check.py", sample], environment, "601");
+        await Fixed(token, observations, mode, "node", Path.Combine(tools, @"node-v24.23.0-win-x64\node.exe"),
+            [@"@@VH_WORKDIR_13@@\job\check.mjs", sample], environment, "601");
+        var dotnet = Path.Combine(tools, @"dotnet\dotnet.exe");
+        if (vmSession)
+        {
+            const string outputPath = @"@@VH_WORKDIR_14@@\job\scratch\managed";
+            if (await Fixed(token, observations, mode, "dotnet_build", dotnet,
+                ["build", @"@@VH_WORKDIR_15@@\job\managed\Sample.csproj", "--configuration", "Release", "--nologo", "--configfile",
+                    @"@@VH_WORKDIR_16@@\job\nuget.config", "-p:NuGetAudit=false", "--disable-build-servers", "-o", outputPath],
+                environment, seconds: 60))
+                await Fixed(token, observations, mode, "dotnet_run", dotnet,
+                    [Path.Combine(outputPath, "Sample.dll"), sample], environment, "601");
+        }
+        else
+            await Fixed(token, observations, mode, "dotnet", dotnet,
+                [@"@@VH_WORKDIR_17@@\job\managed-runtime\Sample.dll", sample], environment, "601");
+
+        var compiler = Directory.GetDirectories(vcTools).Single(directory =>
+            File.Exists(Path.Combine(directory, @"bin\Hostx64\x64\cl.exe")));
+        var sdk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Windows Kits\10");
+        var includes = Directory.GetDirectories(Path.Combine(sdk, "Include"))
+            .Where(path => File.Exists(Path.Combine(path, @"ucrt\stdio.h")) &&
+                File.Exists(Path.Combine(sdk, "Lib", Path.GetFileName(path), @"um\x64\kernel32.lib")))
+            .OrderByDescending(path => Version.TryParse(Path.GetFileName(path), out var version) ? version : new Version()).First();
+        var libraries = Path.Combine(sdk, "Lib", Path.GetFileName(includes));
+        var clBin = Path.Combine(compiler, @"bin\Hostx64\x64");
+        var msvc = new Dictionary<string, string>(environment, StringComparer.OrdinalIgnoreCase)
+        {
+            ["PATH"] = string.Join(';', clBin, system),
+            ["INCLUDE"] = string.Join(';', Path.Combine(compiler, "include"), Path.Combine(includes, "ucrt"),
+                Path.Combine(includes, "shared"), Path.Combine(includes, "um")),
+            ["LIB"] = string.Join(';', Path.Combine(compiler, @"lib\x64"),
+                Path.Combine(libraries, @"ucrt\x64"), Path.Combine(libraries, @"um\x64"))
+        };
+        var output = Path.Combine(Workspace, "scratch", mode.Name);
+        var exe = output + ".exe";
+        if (await Fixed(token, observations, mode, "msvc_compile", Path.Combine(clBin, "cl.exe"),
+            ["/nologo", "/EHsc", "/W4", "/WX", "/MT", "/Fe:" + exe, "/Fo:" + output + ".obj", @"@@VH_WORKDIR_18@@\job\native\sum.cpp"],
+            msvc, seconds: 35))
+            await Fixed(token, observations, mode, "msvc_run", exe, [sample], environment, "601");
+        if (vmSession)
+        {
+            await Fixed(token, observations, mode, "workspace_capacity", Probe, ["--capacity"], environment,
+                expectedStdout: "VOLUME_LIMIT_REACHED", seconds: 20);
+            await Fixed(token, observations, mode, "process_tree_timeout", Probe, ["--child-timeout"], environment,
+                expectedStdout: "CHILD_STARTED", seconds: 3, expectTimeout: true);
+        }
+    }
+
+    private static async Task<bool> Fixed(SafeAccessTokenHandle token, List<object> observations,
+        FixedCase mode, string name, string application, string[] arguments,
+        IReadOnlyDictionary<string, string> variables, string? expectedStdout = null, int seconds = 12,
+        bool expectTimeout = false)
+    {
+        try
+        {
+            var limits = new BoundedProcess.Limits(2, 1024, 48, TimeSpan.FromSeconds(seconds));
+            var result = mode.Name == "vm_session"
+                ? await BoundedProcess.Run(token, application, arguments, Workspace, variables, limits, CancellationToken.None)
+                : await BoundedProcess.RunFixedDiagnostic(token, application, arguments, Workspace, variables, limits,
+                    mode.Restriction, mode.DropPrivileges, mode.AppContainer);
+            bool? outputMatched = expectedStdout is null ? null :
+                string.Equals(Encoding.UTF8.GetString(result.Stdout.Prefix).Trim(), expectedStdout, StringComparison.OrdinalIgnoreCase);
+            var passed = (expectTimeout ? result.TimedOut : result.ExitCode == 0) && outputMatched != false;
+            observations.Add(new
+            {
+                scenario = mode.Name, name, result.ProcessId, result.Restricted, privilegesRemoved = mode.DropPrivileges,
+                result.AppContainerSid, capabilityCount = mode.AppContainer is null ? (int?)null : 0,
+                diagnosticProcessExitCode = result.ExitCode,
+                expectedStdout, outputMatched, expectTimeout, passed, result.TimedOut, result.Cancelled, processesZero = true,
+                stdout = Output(result.Stdout), stderr = Output(result.Stderr)
+            });
+            return passed;
+        }
+        catch (Exception error) when (error is Win32Exception or IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            observations.Add(new {scenario = mode.Name, name, stage = error.Message,
+                native = error is Win32Exception win32 ? (int?)win32.NativeErrorCode : null});
+            return false;
+        }
+    }
+
+    private static object Output(BoundedProcess.Output stream)
+    {
+        var bytes = stream.Prefix;
+        var unicode = bytes.Length >= 4 && bytes.Length % 2 == 0 &&
+            bytes.Where((value, index) => index % 2 != 0 && value == 0).Count() >= bytes.Length / 4;
+        var encoding = unicode ? "utf-16le" : "utf-8";
+        string decoded;
+        try
+        {
+            var decoder = (unicode ? Encoding.Unicode : new UTF8Encoding(false, true)).GetDecoder();
+            var chars = new char[bytes.Length];
+            var length = decoder.GetChars(bytes, 0, bytes.Length, chars, 0, flush: bytes.LongLength == stream.TotalBytes);
+            decoded = new string(chars, 0, length).TrimStart('\uFEFF');
+        }
+        catch (DecoderFallbackException)
+        {
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            var oem = Encoding.GetEncoding(System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
+            encoding = oem.WebName;
+            decoded = oem.GetString(bytes);
+        }
+        return new
+        {
+            encoding, decoded, prefixBase64 = Convert.ToBase64String(bytes), stream.TotalBytes,
+            truncated = bytes.LongLength < stream.TotalBytes
+        };
+    }
+}

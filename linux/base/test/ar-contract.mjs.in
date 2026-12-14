@@ -1,0 +1,84 @@
+// Host-only, no real endpoint or task. The exchange boundary models a verified Adapter.
+import assert from 'node:assert/strict';
+import {randomUUID as id} from 'node:crypto';
+import {canonical,digest} from '../src/task-model.mjs';
+import {target,storeId,deploymentId} from '../src/e-profile.mjs';
+import {serviceId} from '../src/c1-controller.mjs';
+import {RecoveryManager} from '../src/recovery-manager.mjs';
+import {openLinuxGuest} from '../src/d-transport.mjs';
+const pin={vmId:target.vmId,nodeId:target.nodeId,configGeneration:2,deploymentId,serviceId,
+  controllerEpoch:13,controllerInstanceId:id()};
+const session={...pin,agentInstanceId:id(),bootId:id()};
+const binding={...target,agentInstanceId:session.agentInstanceId,bootId:session.bootId,controllerEpoch:13,
+  controllerInstanceId:pin.controllerInstanceId,attemptId:id(),jobId:id(),leaseId:id(),requestDigest:'1'.repeat(64)};
+const input={binding,input:{}};
+const hello={status:'ONLINE',storeId,highWater:125,writerConfirmed:true,active:null,fenced:false,zero:true,
+  workEmpty:true,cgroupV2:true,runner:38102,freeBytes:1000,selftest:{},uid:38101,gid:38101,pid:1,
+  network:{offline:true,loopback:true,nonLoopback:0,externalRoutes:0},python:'3',operations:[],
+  machineDigest:'@@VH_HEX_1@@',port:49921,dispatchable:false};
+const ok={status:'ACCEPTED',duplicate:false,storeId,highWater:126,targetBinding:binding};
+const refused={status:'ERROR',kind:'REFUSED',code:'BUSY',stage:'ADMISSION',effects:'UNKNOWN',
+  ledger:'AVAILABLE',storeId,highWater:125,requestDigest:digest(input)};
+const missing={...refused,ledger:'UNAVAILABLE',kind:'LEDGER_ERROR',code:'STORE',stage:'LEDGER'};
+delete missing.highWater; delete missing.storeId;
+let passed=0;
+async function check(body,expected,mutate=r=>r,starts=0){
+  const audit=[],seen=[];
+  let runs=0,launches=0;
+  const call=openLinuxGuest(pin,async q=>{
+    if(q.op==='run'){runs++;launches+=starts;}
+    const r={ok:true,requestId:q.requestId,peer:pin.vmId+'/'+serviceId,sent:48,stage:'reply',
+      reply:{...q,binding:session,payload:{data:Buffer.from(canonical(q.op==='hello'?hello:body)).toString('base64')}}};
+    return q.op==='hello'?r:mutate(r);
+  },e=>audit.push(e),{storeId,priorEpoch:12,deploymentId,nodeId:pin.nodeId,observe:(_,h)=>seen.push(h)});
+  await call('hello');
+  if(!expected)assert.equal((await call('run',input)).status,'ACCEPTED');
+  else{
+    await assert.rejects(call('run',input),e=>e.code===expected && e.effects==='UNKNOWN');
+    assert.equal(audit.filter(e=>e.op==='run' && e.event==='REPLY').length,0);
+    const diag=audit.find(e=>e.event==='GUEST_ERROR');
+    if(['GUEST_REFUSED','GUEST_INTERNAL','LEDGER_UNAVAILABLE'].includes(expected)){
+      assert.equal(diag.code,body.code);assert.equal(diag.stage,body.stage);
+    }else assert.equal(diag,undefined);
+    await assert.rejects(call('run',input),{code:'NO_SESSION'});
+    assert.ok(!JSON.stringify(audit).includes('sensitive-data'));
+  }
+  assert.equal(runs,1);assert.equal(launches,starts);
+  if(expected==='LEDGER_UNAVAILABLE')assert.deepEqual(seen,[125]);
+  passed++;
+}
+await check(ok);
+for(const code of ['BUSY','DEADLINE','STALE_GRANT','STALE_LEASE','BINDING_MISMATCH','ER2_CLOSED'])
+  await check({...refused,code},'GUEST_REFUSED');
+await check(missing,'LEDGER_UNAVAILABLE');
+await check({...refused,kind:'INTERNAL',stage:'LAUNCH',code:'GUEST_EXCEPTION'},'GUEST_INTERNAL',undefined,1);
+await check({...refused,requestDigest:'0'.repeat(64)},'ORIGINAL_BINDING');
+await check({...ok,targetBinding:{...binding,controllerEpoch:10}},'ORIGINAL_BINDING');
+await check({...refused,highWater:124},'HIGH_WATER');
+await check({...ok,storeId:id()},'STORE_IDENTITY');
+for(const key of Object.keys(refused)){
+  const b={...refused};delete b[key];await check(b,'GUEST_SCHEMA');
+}
+await check({...missing,highWater:0},'GUEST_SCHEMA');
+await check({...refused,code:'sensitive-data'},'GUEST_SCHEMA');
+await check({...refused,effects:'NOT_STARTED'},'GUEST_SCHEMA');
+await check({status:'REFUSED',code:'INVALID'},'GUEST_SCHEMA');
+await check(ok,'AUTH_FAILED',r=>({...r,ok:false,reason:'AUTH_FAILED'}));
+await check(ok,'TRANSPORT_FAILURE',r=>({...r,ok:false,reason:'sensitive-data'}),1);
+await check(refused,'RESPONSE_BINDING',r=>({...r,peer:'wrong'}));
+await check(refused,'RESPONSE_BINDING',r=>({...r,reply:{...r.reply,requestId:id()}}));
+await check({...ok,duplicate:0},'GUEST_SCHEMA');
+// An absent readback or a lost reply after launch never authorizes a second run.
+for(const status of ['ABSENT','UNKNOWN','IN_PROGRESS']){
+  const calls=[];
+  let exhausted=0;
+  const job={phase:'RECONCILING'};
+  const rpc=Object.assign(async op=>{calls.push(op);return {status};},
+    {budget:{tries:1,rpc:500,recovery:1200},live:true,reconnect:async b=>assert.deepEqual(b,binding)});
+  const manager=new RecoveryManager({pendingAttempt:()=>({job,binding,token:1}),
+    inspect:()=>({active:job}),exhaust:t=>{assert.equal(t,1);exhausted++;}},rpc);
+  await manager.reconcile();
+  assert.deepEqual(calls,['queryExecution']);assert.equal(exhausted,1);
+  assert.equal(manager.report.reason,'RECONCILIATION_EXHAUSTED');passed++;
+}
+console.log('A-R transport and recovery cases',passed);

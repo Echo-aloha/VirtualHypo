@@ -1,0 +1,115 @@
+"""One online desktop handoff on the held Linux instance. No task transport."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess as sp
+import sys
+
+MEDIA = Path('/mnt')
+BASE = Path('/usr/local/lib/vh3d')
+CONF = Path('/etc/vh3d')
+DB = Path('/var/lib/vh3receipts')
+WORK = Path('/var/lib/vh3work')
+FENCE = CONF/'er2.json'
+ARCHIVE = CONF/'er2.json.m1'
+BACK = CONF/'ar-01'
+PIN = {
+    'd_agent.py': ('@@VH_HEX_1@@',
+                   '@@VH_HEX_2@@'),
+    'd_supervisor.py': ('@@VH_HEX_3@@',
+                        '@@VH_HEX_4@@')
+}
+CLOSED = '@@VH_HEX_5@@'
+TEST = '@@VH_HEX_6@@'
+
+
+def need(ok, code):
+    if not ok:
+        raise SystemExit('STOP '+code)
+
+
+def same(p, want):
+    st = p.lstat()
+    need(stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_uid == 0 and
+         not st.st_mode & 0o022 and p.resolve() == p, 'FILE '+p.name)
+    need(hashlib.sha256(p.read_bytes()).hexdigest() == want, 'DIGEST '+p.name)
+    return st
+
+
+def run(*args):
+    return sp.run(args, capture_output=True, text=True, timeout=40, env={'PATH':'/usr/sbin:/usr/bin:/sbin:/bin','LC_ALL':'C'})
+
+
+def check():
+    need(Path('/proc/sys/kernel/random/boot_id').read_text().strip() == '@@VH_GUID_7@@', 'BOOT')
+    need(os.listdir('/sys/class/net') == ['lo'] and WORK.is_mount() and not any(WORK.iterdir()), 'WORK')
+    need(run('pgrep','-u','38102').returncode == 1 and
+         'populated 0' in Path('/sys/fs/cgroup/vh3tasks.slice/cgroup.events').read_text().splitlines(), 'BUSY')
+    same(FENCE,CLOSED)
+    need(not os.path.lexists(ARCHIVE), 'ARCHIVE')
+    same(DB/'receipts.db','@@VH_HEX_8@@')
+    v = json.loads((DB/'writer.json').read_bytes())
+    need(v['controllerEpoch'] == 13 and v['controllerInstanceId'] == '@@VH_GUID_9@@'
+         and v['configGeneration'] == 2 and v['vmId'] == '@@VH_GUID_10@@', 'WRITER')
+    need(json.loads((DB/'head').read_bytes()) == ['@@VH_GUID_11@@',125,
+        '@@VH_HEX_12@@'], 'HEAD')
+    need(not os.path.lexists(DB/'launch-@@VH_GUID_13@@.json'), 'WITNESS')
+    for service in ('xrdp','xrdp-sesman'):
+        drop = Path('/etc/systemd/system')/(service+'.service.d')/'vhdesk.conf'
+        need('ConditionPathExists=/etc/vh3d/er2.json' in drop.read_text().splitlines(), 'DESKTOP')
+
+
+def install():
+    need(os.geteuid() == 0 and os.environ.get('SUDO_USER') == '@@VH_SERVICE_ACCOUNT_14@@' and len(sys.argv) == 1, 'OPERATOR')
+    need(Path(__file__).resolve() == MEDIA/'ar.py' and MEDIA.is_mount() and
+         os.statvfs(MEDIA).f_flag & os.ST_RDONLY and not os.path.lexists(BACK),'MEDIA')
+    check()
+    need(run('systemctl','is-active','vh3-agent','vh3-supervisor','vh3-maint').stdout.split() ==
+         ['active']*3, 'SERVICES')
+    for name,(old,new) in PIN.items():
+        same(BASE/name,old)
+        same(MEDIA/'guest'/name,new)
+        ast.parse((MEDIA/'guest'/name).read_bytes())
+    test = MEDIA/'test'/'ar-guest.py'
+    same(test,TEST)
+    trial = run('runuser','-u','@@VH_SERVICE_ACCOUNT_15@@','--','/usr/bin/python3','-IB',str(test))
+    need(trial.returncode == 0 and trial.stdout.strip() == 'Guest response cases 12' and not trial.stderr,'TEST')
+    print('AR CHECK OK | Guest response cases 12 | ledger 125 | zero | offline',flush=True)
+    need(input('Save work. Press Enter to install and shut down this Linux VM. Other text cancels. ') == '', 'CANCEL')
+    check()
+    os.umask(0o077)
+    BACK.mkdir(mode=0o700)
+    for name,(old,new) in PIN.items():
+        st = same(BASE/name,old)
+        for dst,src,sha in [(BACK/name,BASE/name,old),(BASE/('.ar-'+name),MEDIA/'guest'/name,new)]:
+            with dst.open('xb') as f:
+                f.write(src.read_bytes())
+                f.flush()
+                os.fchown(f.fileno(),st.st_uid,st.st_gid)
+                os.fchmod(f.fileno(),stat.S_IMODE(st.st_mode))
+                os.fsync(f.fileno())
+            same(dst,sha)
+    need(run('systemctl','stop','vh3-agent.service','vh3-supervisor.service').returncode == 0,'STOP')
+    need(run('systemctl','is-active','vh3-agent','vh3-supervisor').stdout.split() == ['inactive']*2,'ACTIVE')
+    check()
+    for name,(old,new) in PIN.items():
+        same(BASE/name,old)
+        os.replace(BASE/('.ar-'+name),BASE/name)
+        same(BASE/name,new)
+    check()
+    FENCE.rename(ARCHIVE)
+    same(ARCHIVE,CLOSED)
+    os.sync()
+    print('AR SWITCH OK | archived er2.json.m1 | poweroff',flush=True)
+    if run('systemctl','poweroff').returncode:
+        need(not os.path.lexists(FENCE),'FENCE_CONFLICT')
+        ARCHIVE.rename(FENCE)
+        os.sync()
+        raise SystemExit('STOP POWER')
+
+
+if __name__ == '__main__':
+    install()

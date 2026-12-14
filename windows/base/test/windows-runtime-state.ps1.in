@@ -1,0 +1,80 @@
+#requires -Version 5.1
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\deploy\windows-runtime-state.ps1')
+
+function Assert-Value([bool]$Condition) { if (-not $Condition) { throw 'Runtime state assertion failed.' } }
+function Assert-Rejected([scriptblock]$Action,[string]$ErrorCode) {
+    try { $null = & $Action } catch {
+        if ($_.Exception.Message -ceq $ErrorCode) { return }
+        throw
+    }
+    throw "Transition unexpectedly succeeded: $ErrorCode"
+}
+
+$directory = Join-Path ([IO.Path]::GetTempPath()) ('vh3-runtime-state-' + [guid]::NewGuid().ToString('N'))
+$null = New-Item -ItemType Directory -Path $directory
+try {
+    $state = New-WindowsRuntimeState ([guid]::NewGuid()) ('a'*64) ('A'*64) ('B'*64) ('C'*64)
+    Assert-Value ($state.Phase -ceq 'PREPARING')
+    Assert-Rejected { Set-WindowsRuntimePhase $state 'REUSABLE' } 'WINDOWS_RUNTIME_TRANSITION'
+    Write-WindowsRuntimeState $directory $state
+    $observed = Read-WindowsRuntimeState $directory
+    Assert-Value (($observed.EnvironmentId -ceq $state.EnvironmentId) -and ($observed.Phase -ceq 'PREPARING'))
+
+    $state = Set-WindowsRuntimePhase $observed 'STAGED' -FileId ('0x'+'1'*32) -VhdId ([guid]::NewGuid().ToString('D'))
+    $first = [guid]::NewGuid().ToString('N')
+    Assert-Rejected { Set-WindowsRuntimePhase $state 'ACTIVE' -SessionId $state.EnvironmentId } 'WINDOWS_RUNTIME_SESSION'
+    $state = Set-WindowsRuntimePhase $state 'ACTIVE' -SessionId $first
+    $disk = Get-WindowsRuntimeDiskPath $directory $state
+    Write-WindowsRuntimeState $directory $state
+    [IO.File]::WriteAllText((Join-Path $directory 'runtime-interrupted.partial'),'{')
+    $observed = Read-WindowsRuntimeState $directory
+    Assert-Value ($observed.Phase -ceq 'ACTIVE' -and $observed.SessionId -ceq $first)
+    Assert-Rejected { Set-WindowsRuntimePhase $observed 'ACTIVE' -SessionId ([guid]::NewGuid().ToString('N')) } 'WINDOWS_RUNTIME_TRANSITION'
+
+    $retirement=[guid]::NewGuid().ToString('D')
+    $g3=[ordered]@{G3='PASS';Power='Off';RuntimeRetained=$true;VmId=$observed.VmId;SessionId=$first;
+        EnvironmentId=$observed.EnvironmentId;ChildFileId=$observed.FileId;ChildDiskId=$observed.VhdId;
+        ParentSha256=$observed.ParentSha256;RetirementId=$retirement}
+    $attestation=[ordered]@{retired=$true;sessionId=$first;environmentId=$observed.EnvironmentId;
+        fileId=$observed.FileId;vhdId=$observed.VhdId;retirementId=$retirement}
+    Assert-Value (Test-WindowsRuntimeHandoff $observed $g3 $attestation)
+    $attestation.retired=$false
+    Assert-Value (-not (Test-WindowsRuntimeHandoff $observed $g3 $attestation))
+    $attestation.retired=$true
+
+    $state = Set-WindowsRuntimePhase $observed 'REUSABLE'
+    Assert-Value (Test-WindowsRuntimeHandoff $state $g3 $attestation)
+    $g3.ChildFileId='0x'+'2'*32
+    Assert-Value (-not (Test-WindowsRuntimeHandoff $state $g3 $attestation))
+    $second = [guid]::NewGuid().ToString('N')
+    $state = Set-WindowsRuntimePhase $state 'ACTIVE' -SessionId $second
+    Assert-Value ((Get-WindowsRuntimeDiskPath $directory $state) -ceq $disk)
+    $state = Set-WindowsRuntimePhase $state 'RESETTING'
+    Assert-Value ($state.SessionId -ceq $second)
+    Assert-Rejected { Set-WindowsRuntimePhase $state 'REUSABLE' } 'WINDOWS_RUNTIME_TRANSITION'
+    $state = Set-WindowsRuntimePhase $state 'ISOLATED'
+    Assert-Rejected { Set-WindowsRuntimePhase $state 'STAGED' } 'WINDOWS_RUNTIME_TRANSITION'
+    Assert-Value ($state.SessionId -ceq $second)
+    Assert-Value ((Get-WindowsRecoveryPhase 'WINDOWS_RUNTIME_STOP_PENDING' $true 1) -ceq 'RECOVERY_PENDING')
+    Assert-Value ((Get-WindowsRecoveryPhase 'WINDOWS_RUNTIME_ARCHIVE_BUSY' $true 2) -ceq 'RECOVERY_PENDING')
+    Assert-Value ((Get-WindowsRecoveryPhase 'WINDOWS_RUNTIME_ISOLATION_BUSY' $true 2) -ceq 'RECOVERY_PENDING')
+    Assert-Value ((Get-WindowsRecoveryPhase 'WINDOWS_RUNTIME_ISOLATION_BUSY' $false 1) -ceq 'BLOCKED')
+    Assert-Value ((Get-WindowsRecoveryPhase 'WINDOWS_RUNTIME_ISOLATION_BUSY' $true 3) -ceq 'BLOCKED')
+    Assert-Value ((Get-WindowsRecoveryPhase 'WINDOWS_RUNTIME_RESET_LEDGER' $true 1) -ceq 'BLOCKED')
+    Assert-Value ((Get-WindowsRecoveryPhase 'WINDOWS_RUNTIME_STOP_PENDING' $true 3) -ceq 'BLOCKED')
+    Assert-Value ((Get-WindowsRecoveryPhase 'WINDOWS_RUNTIME_STOP_PENDING' $false 1) -ceq 'BLOCKED')
+    Assert-Value ((Get-WindowsRecoveryPhase 'WINDOWS_RUNTIME_RESET_PARENT' $true 1) -ceq 'BLOCKED')
+    Assert-WindowsRuntimeStorageReserve 104GB 0
+    Assert-WindowsRuntimeStorageReserve 20GB 85GB
+    Assert-Rejected { Assert-WindowsRuntimeStorageReserve (104GB-1) 0 } 'WINDOWS_RUNTIME_STORAGE_RESERVE'
+    Assert-Rejected { Assert-WindowsRuntimeStorageReserve 11GB 86GB } 'WINDOWS_RUNTIME_STORAGE_RESERVE'
+    Assert-Rejected { Assert-WindowsRuntimeStorageReserve 100GB 88GB } 'WINDOWS_RUNTIME_STORAGE_RESERVE'
+    'WINDOWS_RUNTIME_STATE_PASS'
+} finally {
+    foreach ($name in 'runtime.json','runtime-interrupted.partial') {
+        $file = Join-Path $directory $name
+        if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
+    }
+    [IO.Directory]::Delete($directory)
+}

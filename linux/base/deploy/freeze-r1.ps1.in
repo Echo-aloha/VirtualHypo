@@ -1,0 +1,57 @@
+# Run with the candidate checked out. Only writes the new manifest, never deploys.
+[CmdletBinding()]
+param([switch]$Verify)
+$ErrorActionPreference='Stop'
+$root=Split-Path -Parent $PSScriptRoot
+$dir=Join-Path $root 'docs\manifests'
+$old=Join-Path $dir 'a2-@@VH_HISTORY_9001@@.sha256'
+$target=Join-Path $dir 'a2-r1.sha256'
+if((Get-FileHash -LiteralPath $old).Hash -ne '@@VH_HEX_1@@'){throw 'A2 history changed'}
+$commit=git -C $root rev-parse HEAD
+if($LASTEXITCODE -or $commit -notmatch '^[0-9a-f]{40}$'){throw 'unknown commit'}
+if(git -C $root diff HEAD --name-only -- src deploy native test cli.mjs mcp.mjs package.json package-lock.json){throw 'uncommitted inputs'}
+$rows=[Collections.Generic.SortedDictionary[string,string]]::new([StringComparer]::Ordinal)
+function Record([string]$section,[string]$rel,[string]$expected=''){
+ $file=Join-Path $root $rel
+ if($section -eq 'compiler'){$file=Join-Path "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319" $rel}
+ if([IO.File]::GetAttributes($file) -band [IO.FileAttributes]::ReparsePoint){throw 'redirected input'}
+ $hex=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($file))).ToLowerInvariant()
+ if($expected -and $hex -ne $expected){throw "input drift $rel"}
+ $rows.Add("$section/$rel",$hex)
+}
+foreach($line in [IO.File]::ReadLines($old)){
+ if($line.StartsWith('#')){continue}
+ $hash,$rel=$line -split '  ',2
+ if($rel.StartsWith('node_modules/') -or $rel -in 'build/node.exe','package.json','package-lock.json'){
+  Record runtime $rel $hash
+ }elseif($rel.StartsWith('compiler/')){Record compiler $rel.Substring(9) $hash}
+ elseif($rel -eq 'build/VhController.exe'){Record historical $rel $hash}
+}
+Record runtime 'build/VhController-R1.exe' '@@VH_HEX_2@@'
+foreach($name in 'cli.mjs','mcp.mjs','deploy/initialize.mjs'){Record runtime $name}
+foreach($name in 'access','node-entry','local-protocol','service-core','service-config','service-storage','task-model','task-schema','task-store','request'){
+ Record runtime "src/$name.mjs"
+}
+foreach($file in 'native/PipeEndpoint.cs','native/ControllerHost.cs','native/build.ps1'){Record build $file}
+foreach($file in 'register-a2-r1.ps1','admin-r1.ps1','accept-r1.ps1','freeze-r1.ps1','inspect-token.cs'){
+ Record ops "deploy/$file"
+}
+foreach($file in 'src/scheduler.mjs','src/recovery-manager.mjs','src/fixture-store.mjs','src/fixture-authority.mjs'){Record regression $file}
+foreach($file in Get-ChildItem -LiteralPath "$root\test" -File){
+ if($file.Extension -in '.mjs','.js','.ps1'){Record regression "test/$($file.Name)"}
+}
+Record config 'docs/manifests/client.sid.template'
+Record config 'docs/manifests/a2-@@VH_HISTORY_9002@@.packages.txt'
+$runtime=@($rows.Keys|Where-Object { $_.StartsWith('runtime/') })
+if($runtime.Count -ne 3673 -or ($runtime -match 'runtime/(test/|src/(fixture|controller\.|store\.|guest\.|transport\.))')){throw 'unexpected inventory'}
+$content=@("# commit $commit",'# A2-R1 | runtime/ maps to Controller | ops/ includes registration and rollback | historical/ excluded',
+ '# client.sid is bound separately by SHA-256 | service.json IDs generated exclusively at initialization')
+$content+=foreach($row in $rows.GetEnumerator()){"$($row.Value)  $($row.Key)"}
+$bytes=[Text.Encoding]::UTF8.GetBytes(($content -join [char]10)+[char]10)
+if(!$Verify){
+ $stream=[IO.File]::Open($target,'CreateNew','Write','None')
+ try{$stream.Write($bytes,0,$bytes.Length);$stream.Flush($true)}finally{$stream.Dispose()}
+}
+$sum=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+if((Get-FileHash -LiteralPath $target).Hash -ne $sum){throw 'manifest mismatch'}
+"candidate=$commit total=$($rows.Count) runtime=$($runtime.Count) hash=$sum"

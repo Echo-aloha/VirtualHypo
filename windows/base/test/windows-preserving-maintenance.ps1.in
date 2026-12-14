@@ -1,0 +1,21 @@
+﻿#requires -Version 7.0
+$ErrorActionPreference='Stop'
+function Require($ok,$message){if(-not $ok){throw $message}}
+. (Join-Path $PSScriptRoot '../deploy/windows-preserving-maintenance.ps1')
+$plan=@{Phase='ARMED_RESET';Attempts=0;OriginalEnvironment='old-env';OriginalSession='old-session';FileId='old-file';
+    VhdId='old-disk';PreviousRelease='previous-release'}
+$runtime=@{Phase='ACTIVE';EnvironmentId='old-env';SessionId='old-session';FileId='old-file';VhdId='old-disk';ReleaseSha256='previous-release'}
+Require ((Test-WindowsPreservingPhase $plan $runtime) -ceq 'RESET') 'RESET_SCOPE'
+foreach($case in @(
+    @{Plan=$plan+@{};Runtime=$null},
+    @{Plan=($plan.Clone());Runtime=(@{Phase='ACTIVE';EnvironmentId='next-env'})},
+    @{Plan=@{Phase='RESET_STARTED';Attempts=1};Runtime=$runtime},
+    @{Plan=@{Phase='RESET_DONE';Attempts=1};Runtime=$null},
+    @{Plan=@{Phase='ARMED_FRESH';Attempts=1};Runtime=$runtime},
+    @{Plan=@{Phase='FRESH_STARTED';Attempts=1};Runtime=$null})){
+    $rejected=$false
+    try{$null=Test-WindowsPreservingPhase $case.Plan $case.Runtime}catch{$rejected=$_.Exception.Message -ceq 'WINDOWS_PRESERVING_PHASE'}
+    Require $rejected 'UNEXPECTED_RECOVERY_REPLAY'
+}
+Require ((Test-WindowsPreservingPhase @{Phase='ARMED_FRESH';Attempts=1} $null) -ceq 'FRESH') 'FRESH_SCOPE'
+'WINDOWS_PRESERVING_MAINTENANCE_TEST_PASS'

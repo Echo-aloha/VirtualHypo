@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFileSync,writeFileSync} from 'node:fs';
+import path from 'node:path';
+
+const oldFile=String.raw`@@VH_HOST_ROOT_1@@\VirtualHypoV3-Dev\A1\Controller\src\d-transport.mjs`;
+const hash=x=>createHash('sha256').update(x).digest('hex').toUpperCase();
+const before=readFileSync(oldFile);
+assert.equal(hash(before),'@@VH_HEX_2@@');
+const pin=JSON.parse(readFileSync(path.join(import.meta.dirname,'WORKSTATION-GUEST-STATUS.json'),'utf8'));
+const blocked=JSON.parse(readFileSync(path.join(import.meta.dirname,'WORKSTATION-R1-CLOSED-BLOCKED.json'),'utf8'));
+const retired='@@VH_HEX_3@@';
+assert.equal(pin.details.vmId,'@@VH_GUID_4@@');
+assert.equal(pin.details.machineDigest,'@@VH_HEX_5@@');
+assert.equal(blocked.last.transport.blocked,'OFFLINE');
+assert.equal(blocked.last.transport.stage,'HANDSHAKE');
+const compiled=before.toString().replace(/\r\n/g,'\n').replaceAll('@@VH_GUID_6@@',pin.details.vmId).replaceAll('49921','50001');
+assert.equal(compiled.split(retired).length,2);
+const changed=compiled.replace(retired,pin.details.machineDigest);
+function check(text){
+  const predicate=text.match(/requireThat\((body\.status==='ONLINE'[\s\S]*?),'OFFLINE'\);/);
+  assert(predicate,'Guest security predicate missing');
+  return Function('body','return ('+predicate[1]+');');
+}
+const current={status:'ONLINE',uid:38101,gid:38101,runner:38102,dispatchable:false,port:50001,
+  network:{offline:true,loopback:true,nonLoopback:0,externalRoutes:0},machineDigest:pin.details.machineDigest};
+assert.equal(check(compiled)(current),false);
+assert.equal(check(changed)(current),true);
+assert.equal(check(changed)({...current,machineDigest:retired}),false);
+assert.equal(check(changed)({...current,network:{...current.network,offline:false}}),false);
+assert.equal(check(changed)({...current,dispatchable:true}),false);
+writeFileSync(path.join(import.meta.dirname,'d-transport-workstation.mjs'),changed);
+console.log(JSON.stringify({status:'SIMULATED_GUEST_MACHINE_BINDING_PASSED',prior:hash(compiled),installed:hash(changed)}));

@@ -1,0 +1,40 @@
+param($Created,[string]$SystemDisk,[string]$BaseId,[string]$Installer,[string]$SeedIso,
+ [System.Collections.IDictionary]$Enrollment,[System.Collections.IDictionary]$Reported,[string]$Certificate)
+Need ($Reported -and $Reported.vmId -ceq "$($Created.Id)" -and $Reported.storeId -ceq $Enrollment.state.newDomain -and
+ $Reported.operationId -ceq $Enrollment.state.operationId -and $Reported.high -eq @@VH_HISTORIC_1@@ -and
+ $Reported.kitSha256 -ceq $Enrollment.enrollmentSha256 -and $Reported.dispatchable -eq $false -and
+ $Certificate -cmatch '^[A-F0-9]{64}$') 'WORKSTATION_GUEST_PROOF'
+$targetVm=Get-VM -Id $Created.Id
+Need ($targetVm.Name -ceq '@@VH_HOSTNAME_2@@' -and $targetVm.State -eq 'Off' -and
+ [DrFile]::Id($SystemDisk) -ceq $BaseId) 'WORKSTATION_INSTALLED_STATE'
+$ownedMedia=[ordered]@{'2'=$Installer;'3'=$SeedIso}
+foreach($entry in @(Get-VMDvdDrive -VM $targetVm)){
+ $slot=[string]$entry.ControllerLocation
+ Need ($entry.ControllerNumber -eq 0 -and $ownedMedia.Contains($slot) -and
+  (!$entry.Path -or $entry.Path -ieq $ownedMedia[$slot])) 'WORKSTATION_INSTALL_MEDIA'
+ Remove-VMDvdDrive -VMDvdDrive $entry -Confirm:$false
+}
+foreach($pathToSeal in $Installer,$SeedIso){
+ $acl=[Security.AccessControl.FileSecurity]::new()
+ $acl.SetOwner($admins);$acl.SetAccessRuleProtection($true,$false)
+ foreach($principal in $admins,$system){$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($principal,'FullControl','Allow'))}
+ Set-Acl -LiteralPath $pathToSeal -AclObject $acl
+ Private $pathToSeal
+}
+Set-VMFirmware -VM $targetVm -FirstBootDevice (Get-VMHardDiskDrive -VM $targetVm)
+Set-VMComPort -VM $targetVm -Number 1 -Path ''
+SaveText "$freshData\admin\fresh-guest-initialized.json" ($Reported|ConvertTo-Json -Depth 10)
+SaveText "$work\WORKSTATION-GUEST-STATUS.json" (@{status='FRESH_GUEST_PROVISIONED_CLOSED';details=$Reported;certificateSha256=$Certificate}|ConvertTo-Json -Depth 10)
+Status 'UBUNTU_DESKTOP_ENROLLED_CLOSED' @{vmId="$($targetVm.Id)";certificateSha256=$Certificate;originalImageId=$BaseId;dispatchable=$false}
+$sealScript=Join-Path $PSScriptRoot 'seal-registered-workstation.ps1'
+Private $sealScript
+Need ((Digest $sealScript) -ceq '@@VH_HEX_3@@') 'WORKSTATION_DISK_SEAL_PIN'
+& $sealScript -NewVmId $targetVm.Id -InitialFileId $BaseId
+Check-WorkstationWindows 'WORKSTATION-WINDOWS-AFTER-INSTALL.json'
+$targetVm=Get-VM -Id $targetVm.Id
+Need ($targetVm.State -eq 'Off' -and $targetVm.EnhancedSessionTransportType -eq 'HvSocket' -and
+ !(Get-VMNetworkAdapter -VM $targetVm) -and !(Get-VMDvdDrive -VM $targetVm)) 'WORKSTATION_ENHANCED_MODE'
+Start-VM -VM $targetVm
+Start-Process -FilePath "$env:SystemRoot\System32\vmconnect.exe" -ArgumentList @('localhost','@@VH_HOSTNAME_4@@') -WindowStyle Normal
+Status 'ENHANCED_LOGIN_PENDING' @{vmId="$($targetVm.Id)";certificateSha256=$Certificate;transport='HvSocket';dispatchable=$false}
+Write-Host '@@VH_HOSTNAME_5@@ started. Use the enhanced session to sign in locally.'

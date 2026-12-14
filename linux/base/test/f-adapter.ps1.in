@@ -1,0 +1,56 @@
+# Isolated policy fixtures. No service, task, VM, live authorization or network.
+$ErrorActionPreference='Stop'
+$e=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile((Resolve-Path "$PSScriptRoot\..\deploy\dev-adapter.ps1").Path,[ref]$null,[ref]$e)
+if($e){throw $e[0]}
+foreach($k in 'PermitScope','PermitRun','DemandGrant'){
+ $fn=$ast.Find({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $k},$true)
+ . ([scriptblock]::Create($fn.Extent.Text))
+}
+function Need($v,$code){if(!$v){throw $code}}
+function NowMs {101L}
+function Hash($b){[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($b))}
+function Digest($file){Hash ([IO.File]::ReadAllBytes($file))}
+function Refused($op,$code){
+ $msg=''
+ try{& $op}catch{$msg=$_.Exception.Message}
+ if($msg -cne $code){throw "expected $code, got $msg"}
+}
+$root="$PSScriptRoot\fixtures"
+$linux="$root\linux"
+[void][IO.Directory]::CreateDirectory("$linux\config")
+$utf=[Text.UTF8Encoding]::new($false)
+$historyFile="$root\history"
+$grantFile="$root\grant"
+[IO.File]::WriteAllText($historyFile,'synthetic')
+$prior=@{nodeId='test';deploymentId='test'}
+$installation=$vmId=$jobDb=$guestDb='fixture'
+$clientHash=Hash $utf.GetBytes('fixture')
+$p=@{id=[guid]::NewGuid().ToString();type='PERMANENT';issued=100L;expires=$null;revision=2L
+ production=$false;scope='linux-dev';profile='linux-python-offline';idleSeconds=90;configGeneration=2
+ owner='fixture';nodeId='test';deploymentId='test';installation=$installation;vmId=$vmId;storeId=$guestDb;dbId=$jobDb
+ historyDigest=(Digest $historyFile).ToLowerInvariant()}
+[IO.File]::WriteAllText($grantFile,($p|ConvertTo-Json -Compress))
+$policy=Get-Content $grantFile -Raw|ConvertFrom-Json -AsHashtable -DateKind String
+$policyHash=Digest $grantFile
+$lease=@{CanRead=$true}
+[IO.File]::WriteAllText("$root\policy.sha256",$policyHash)
+[IO.File]::WriteAllText("$linux\config\dev.current",$policyHash.ToLowerInvariant())
+[IO.File]::WriteAllText("$root\active.sha256",'fixture')
+$activeHash=Digest "$root\active.sha256"
+$r=@{scope=$p.scope;id=$p.id;revision=2L;type=$p.type;sha256=$policyHash.ToLowerInvariant()}
+PermitScope $policy
+PermitRun $r
+DemandGrant
+foreach($x in 'vmId','deploymentId','scope','owner','profile','type','expires','revision','nodeId','storeId'){
+ $bad=$p.Clone();$bad[$x]='invalid'
+ Refused {PermitScope $bad} 'POLICY'
+}
+foreach($x in $r.Keys){
+ $bad=$r.Clone();$bad[$x]='stale'
+ Refused {PermitRun $bad} 'DEV_SCOPE'
+}
+[IO.File]::WriteAllText("$linux\config\dev.revoked",'fixture')
+Refused {DemandGrant} 'REVOKED'
+Refused {DemandGrant} 'REVOKED'
+'PASS Adapter current, 15 mismatches, persistent fixture revocation x2'

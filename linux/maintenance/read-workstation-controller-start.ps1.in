@@ -1,0 +1,73 @@
+#requires -Version 7.5
+$ErrorActionPreference='Stop'
+$probe=@'
+$ErrorActionPreference='Stop'
+$work='@@VH_ARCHIVE_1@@'
+$expected=[guid]'@@VH_GUID_2@@'
+$fresh='@@VH_HOST_ROOT_3@@\@@VH_NAMESPACE_4@@'
+$fixed=[Security.Principal.WindowsIdentity]::GetCurrent()
+if($fixed.User.Value -cne '@@VH_SID_5@@' -or
+ ![Security.Principal.WindowsPrincipal]::new($fixed).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'OPERATOR'}
+$install=Get-Content -LiteralPath "$work\WORKSTATION-RUNTIME-LIVE.json" -Raw|ConvertFrom-Json
+if($install.status -cne 'LINUX_RUNTIME_REGISTERED_CLOSED' -or $install.vmId -cne "$expected" -or $install.dispatchable){throw 'RUNTIME_PROBE_SCOPE'}
+$svc=Get-CimInstance Win32_Service -Filter "Name='VirtualHypoV3-A2-Linux'"
+if($svc.PathName -cne '"@@VH_HOST_ROOT_6@@\@@VH_NAMESPACE_7@@\Controller\build\VhController-R1.exe" scm a2 linux'){
+ throw 'RUNTIME_SERVICE_SCOPE'
+}
+$start=Get-Item -LiteralPath "$work\WORKSTATION-RUNTIME-LIVE.json"
+$createdProject=Get-Item -LiteralPath "$work\WORKSTATION-PROJECT-PROVISION.json" -ErrorAction SilentlyContinue
+if($createdProject){
+ $createdStatus=Get-Content -LiteralPath $createdProject.FullName -Raw|ConvertFrom-Json
+ if($createdStatus.status -ceq 'PROJECT_STORE_PROVISIONED_CLOSED'){$start=$createdProject}
+}
+$epochFloor=$start.LastWriteTimeUtc.AddSeconds(-1)
+function CurrentLine($line){
+ if($line -notmatch '^(\d{4}-\d\d-\d\dT\S+)\s+(.+)$'){return}
+ $when=[DateTimeOffset]::Parse($Matches[1])
+ if($when.UtcDateTime -ge $epochFloor){$line}
+}
+$snap=[ordered]@{vmId="$expected";dispatchable=$false;serviceState=$svc.State;serviceMode=$svc.StartMode;serviceExit=$svc.ExitCode;
+ task=$null;worker=@();adapter=@();native=@();guest=$null;authority=$null;presence=@{};admissionClosed=(Test-Path -LiteralPath "$fresh\linux\config\dev.pause")}
+foreach($leaf in 'config\service.json','config\dev.json','config\dev.current','config\dev.pause','config\dev-tools.json',
+   'config\fresh-enrollment.json','config\fresh-registration.json','config\fresh-registration.sha256','config\ipc.key',
+   'state\authority.sqlite','state\jobs.sqlite','state\project-v2.sqlite','state\authority.sqlite-journal','logs'){
+  $snap.presence[$leaf]=Test-Path -LiteralPath (Join-Path "$fresh\linux" $leaf)
+}
+$logPath='@@VH_HOST_ROOT_8@@\VirtualHypoV3-A2-R1\linux\logs\host.log'
+if(Test-Path -LiteralPath $logPath){
+ $snap.native=@(Get-Content -LiteralPath $logPath -Tail 100|ForEach-Object {
+  if($_ -match '^(\S+)\s+(STORE [A-Z_]+|WORKER_EXIT_\d+|WORKER_DIAGNOSTIC|READY|\{.*\})$'){CurrentLine $_}
+ })
+}
+$logs="$fresh\linux\logs"
+if(Test-Path -LiteralPath $logs){
+ $snap.worker=@(Get-ChildItem -LiteralPath $logs -File -Filter '*.jsonl' |
+  Where-Object {$_.Name -cmatch '^[0-9a-f-]{36}\.jsonl$' -and $_.LastWriteTimeUtc -ge $epochFloor} |
+  Select-Object -First 5|ForEach-Object {Get-Content -LiteralPath $_.FullName -Tail 12|ForEach-Object {
+   $line=$_|ConvertFrom-Json
+   $line|Select-Object at,event,step,reason,code,attempts,power
+  }})
+}
+$adapterLog="$fresh\admin\dev-a1\adapter.log"
+if(Test-Path -LiteralPath $adapterLog){$snap.adapter=@(Get-Content -LiteralPath $adapterLog -Tail 45|ForEach-Object {CurrentLine $_})}
+$name='@@VH_NAMESPACE_9@@-Adapter'
+$tsk=Get-ScheduledTask -TaskName $name -TaskPath '\'
+$last=Get-ScheduledTaskInfo -TaskName $name -TaskPath '\'
+$snap.task=[ordered]@{state="$($tsk.State)";lastTaskResult=$last.LastTaskResult;lastRun=$last.LastRunTime.ToString('o')}
+$node='@@VH_HOST_ROOT_10@@\@@VH_NAMESPACE_11@@\Controller\build\node.exe'
+$db="$fresh\linux\state\authority.sqlite"
+if((Get-FileHash -LiteralPath $node).Hash -ceq '@@VH_HEX_12@@' -and
+ !(Test-Path -LiteralPath ($db+'-journal')) -and !(Test-Path -LiteralPath ($db+'-wal')) -and !(Test-Path -LiteralPath ($db+'-shm'))){
+ $code='const {DatabaseSync}=require("node:sqlite"); const db=new DatabaseSync(process.argv[1],{readOnly:true,timeout:0}); try{db.exec("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF"); const a=db.prepare("SELECT epoch,pending FROM authority WHERE k=1").get(); const g=db.prepare("SELECT instance,high FROM guest_head WHERE k=1").get(); console.log(JSON.stringify({epoch:a.epoch,pending:a.pending!==null,storeId:g.instance,high:g.high}));} finally{db.close()};'
+ $small=& $node --disable-warning=ExperimentalWarning -e $code $db
+ if(!$LASTEXITCODE -and $small){$snap.authority=$small|ConvertFrom-Json}
+}
+$store=Join-Path $work "WORKSTATION-CONTROLLER-DIAGNOSTICS-$PID.json"
+[IO.File]::WriteAllText($store,($snap|ConvertTo-Json -Depth 8))
+Write-Host "Closed Linux Controller evidence saved to $store"
+'@
+$code=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($probe))
+$p=Start-Process -FilePath '@@VH_HOST_ROOT_13@@\PowerShell\7\pwsh.exe' -Verb RunAs -WindowStyle Hidden -ArgumentList @('-NoProfile','-EncodedCommand',$code) -PassThru
+"LINUX_DIAGNOSTICS_PID=$($p.Id)"
+$p.WaitForExit()
+exit $p.ExitCode

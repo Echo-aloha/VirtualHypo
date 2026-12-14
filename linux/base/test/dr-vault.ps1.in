@@ -1,0 +1,112 @@
+#requires -Version 7.5
+# Extract named functions only. No deployment top level, native calls, filesystem ACLs or VM.
+$ErrorActionPreference='Stop'
+$admins=[Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
+$system=[Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+$kit='mock'
+$vault='@@VH_LOCATION_1@@\@@VH_HOSTNAME_2@@\recovery\dr-02'
+foreach($name in 'dr-launch','dr-trial'){
+ $src=[IO.File]::ReadAllText("$PSScriptRoot\..\deploy\$name.ps1")
+ if($name -eq 'dr-trial'){
+  # Compile the interop declarations only. The simulated class below handles all calls.
+  $cs=[regex]::Match($src,"(?s)Add-Type -TypeDefinition @'(.*?)'@").Groups[1].Value
+  Need ($cs.Length -gt 0) 'native source'
+  Add-Type -TypeDefinition ($cs.Replace('DrVaultDacl','CompileOnlyVault'))
+  Need ($src.IndexOf('Move("$kit\Trial.out","$resume\failed-Trial.out")') -gt 0 -and
+   $src.IndexOf("'TRIAL_ARCHIVE'") -lt $src.IndexOf('Step Trial')) 'archive order'
+ }
+ $err=$null
+ $ast=[Management.Automation.Language.Parser]::ParseInput($src,[ref]$null,[ref]$err)
+ if($err){throw ($err|Out-String)}
+ foreach($fn in $ast.FindAll({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst]},$false)){
+  if($fn.Name -in 'Need','PrivateDirectoryAcl','ResumePath','ResumeProof','VaultSnapshot','VaultDacl','CheckVaultInput','SameVaultFiles','CloseTraversal'){
+   . ([scriptblock]::Create($fn.Extent.Text))
+  }
+ }
+}
+function Reject($code,$call){
+ try{& $call|Out-Null}catch{if($_.Exception.Message -ceq $code){return};throw}
+ throw "missing refusal $code"
+}
+function Sample($s){
+ $acl=[Security.AccessControl.DirectorySecurity]::new()
+ $acl.SetSecurityDescriptorSddlForm("O:BAG:SYD:P$s")
+ return $acl
+}
+function Private($p){}
+function Json($p){$facts[$p]}
+function Digest($p){$sums[$p]}
+$resumeOp=[guid]::NewGuid().ToString('D')
+$other=[guid]::NewGuid().ToString('D')
+$scope=@{op=$resumeOp}
+$resume=ResumePath $resumeOp
+Need ($resume -cne (ResumePath $other) -and $resume -cne "$kit\trial-resume") 'collision'
+Reject RESUME_ID {ResumePath '..\trial-resume'}
+$Manifest='A'*64
+$finish="$kit\reset-$resumeOp\reset.completed"
+$facts=@{"$kit\prior.json"=@{op=$resumeOp};$finish=@{operationId=$resumeOp}}
+$sums=@{"$kit\prior.json"='prior';$finish='finish';"$kit\session-1.json"='one';"$kit\session-2.json"='two'}
+$proof=ResumeProof $resumeOp
+Need ($proof -ceq (ResumeProof $resumeOp)) 'verify'
+Reject RESUME_PATH {ResumeProof $other}
+$facts[$finish].operationId=$other
+Reject RESUME_OP {ResumeProof $resumeOp}
+$facts[$finish].operationId=$resumeOp
+$sums["$kit\session-2.json"]='other'
+Need ($proof -cne (ResumeProof $resumeOp)) 'unbound'
+'PASS unique operation directory, strict ID, prior/Finish and session binding'
+
+$vm='@@VH_SID_3@@'
+$grants="(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICIIO;GA;;;CO)(A;;FR;;;$vm)"
+$source=Sample $grants
+$view=VaultSnapshot $source
+$co=@($view.aces|Where-Object sid -eq 'S-1-3-0')
+Need ($view.aces.Count -eq 4 -and $co.Count -eq 1 -and
+ $co[0].propagation -eq 'InheritOnly' -and $co[0].flags -eq 11 -and
+ $co[0].mask -eq 268435456 -and $view.aces.sid -contains $vm) 'audit'
+$file=VaultSnapshot (Sample "(A;;FR;;;$vm)(A;ID;FA;;;BA)(A;ID;FA;;;SY)")
+$files=@(@{name='clean.vhdx';id=1;acl=$file},@{name='maintenance.vhdx';id=2;acl=$file})
+Need ($file.aces[1].inherited -and !$file.aces[0].inherited) 'inheritance'
+CheckVaultInput $view $files Trial
+Reject VAULT_CONTENT {CheckVaultInput $view $files Return}
+Reject VAULT_PRINCIPAL {CheckVaultInput (VaultSnapshot (Sample ($grants+'(A;;FA;;;WD)'))) $files Trial}
+Reject VAULT_FILE_DRIFT {SameVaultFiles $files @($files[0],@{name='maintenance.vhdx';id=2;acl=$view})}
+'PASS full ACE audit, CO propagation, inherited file grants, inventory and drift refusal'
+
+class DrVaultDacl {
+ static [int]$count
+ static [byte[]]$bytes
+ static [DrVaultDacl] Open(){return [DrVaultDacl]::new()}
+ [void] Dispose(){}
+ [byte[]] Read(){return @(1,2,3)}
+ [void] Protect([byte[]]$data){[DrVaultDacl]::count++;[DrVaultDacl]::bytes=$data}
+}
+function Idle($unused){}
+function OffDrive($unused){}
+function StableDb{}
+function Plain($unused){}
+function Record($msg){}
+function VaultChildren{$files}
+function SaveBytes($path,$data){SaveText $path $data}
+function SaveText($path,$data){
+ if($path -notlike '*.after.json'){Need (![DrVaultDacl]::count) 'late evidence'}
+ $audit.Add($path,$data)
+}
+function Get-Acl($LiteralPath){
+ Need ($LiteralPath -ceq $vault) 'wrong target'
+ if(![DrVaultDacl]::count){return $source}
+ $raw=[Security.AccessControl.RawSecurityDescriptor]::new($source.GetSecurityDescriptorBinaryForm(),0)
+ $raw.DiscretionaryAcl=[Security.AccessControl.RawAcl]::new([DrVaultDacl]::bytes,0)
+ Sample ($raw.GetSddlForm('Access').Substring(3))
+}
+$audit=@{}
+CloseTraversal Trial mock
+$outcome=($audit["$resume\Trial.after.json"]|ConvertFrom-Json).directory
+Need ($audit.Count -eq 5 -and $outcome.protected -and $outcome.aces.Count -eq 2 -and
+ $outcome.aces.sid -contains $admins.Value -and $outcome.aces.sid -contains $system.Value) 'target'
+$source=Get-Acl $vault
+[DrVaultDacl]::count=0
+$files+=@{name='trial.vhdx';id=3;acl=$file}
+CloseTraversal Return mock
+Need (![DrVaultDacl]::count) 'redundant write'
+'PASS simulated evidence before change, Fresh target, protected readback and no-op on repeat'

@@ -1,0 +1,798 @@
+#requires -Version 7.5
+# Only Task Scheduler's fixed SYSTEM principal, no caller-selected program, host, path or VM.
+if($args.Count -or $PSScriptRoot -ine '@@VH_HOST_ROOT_1@@\VirtualHypoV3-Dev\A1C\Adapter' -or
+  [Security.Principal.WindowsIdentity]::GetCurrent().User.Value -ne 'S-1-5-18'){throw 'ADAPTER_SCOPE'}
+$initializing=[Diagnostics.Stopwatch]::StartNew()
+$common='@@VH_HOST_ROOT_2@@\VirtualHypoV3-Dev\A1\Adapter\dev-common.ps1'
+if((Get-FileHash -LiteralPath $common).Hash -cne '@@VH_HEX_3@@'){throw 'COMMON'}
+. $common
+$tools=$PSScriptRoot
+$logName='adapter.log'
+$allowed=@{Linux=sid $linuxSid}
+$active="$root\pending.json"
+$powerPending="$root\power.pending"
+function DemandGrant {
+ Need ($lease.CanRead -and (NowMs) -ge $policy.issued -and
+   !(Test-Path "$root\revoked") -and !(Test-Path "$linux\config\dev.revoked") -and
+   (Digest $grantFile) -ceq $policyHash -and (Digest "$root\active.sha256") -ceq $activeHash -and
+   (Digest "$root\personal-host-release.json") -ceq $hostReleaseHash -and
+   (!$domainHash -or (Digest "$root\domain.current.json") -ceq $domainHash) -and
+   [IO.File]::ReadAllText("$root\policy.sha256") -ceq $policyHash -and
+   [IO.File]::ReadAllText("$linux\config\dev.current") -ceq $policyHash.ToLowerInvariant()) 'REVOKED'
+}
+function PermitScope($p){
+ Need ($p.Count -eq 18 -and $p.type -ceq 'PERMANENT' -and $p.Contains('expires') -and $null -eq $p.expires -and
+   $p.revision -is [long] -and $p.revision -ge 2 -and $p.revision -le 9007199254740991L -and
+   $p.issued -is [long] -and $p.issued -gt 0 -and (NowMs) -ge $p.issued -and
+   $p.production -is [bool] -and !$p.production -and $p.scope -ceq 'linux-dev' -and $p.profile -ceq 'linux-python-offline' -and
+   $p.vmId -ceq "$vmId" -and $p.nodeId -ceq $prior.nodeId -and $p.configGeneration -eq 2 -and
+   $p.deploymentId -ceq $prior.deploymentId -and $p.installation -ceq $installation -and
+   $p.dbId -ceq $jobDb -and $p.storeId -ceq $guestDb -and $p.idleSeconds -eq 90 -and
+   (Hash $utf.GetBytes($p.owner)) -ceq $clientHash -and [guid]$p.id -ne [guid]::Empty -and
+   $p.historyDigest -ceq (Digest $historyFile).ToLowerInvariant()) 'POLICY'
+}
+function PermitRun($ref){
+ Need ($ref.Count -eq 5 -and $ref.type -ceq $policy.type -and $ref.scope -ceq $policy.scope -and
+   $ref.id -ceq $policy.id -and $ref.revision -is [long] -and $ref.revision -eq $policy.revision -and
+   $ref.sha256 -ceq $policyHash.ToLowerInvariant()) 'DEV_SCOPE'
+}
+# Query live process handles instead of repeatedly asking the WMI provider for
+# both token owners. No identity cache. BeforeEffect repeats the entire check.
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+public static class LinuxPipePeer {
+    // Read configuration and current PID through one fresh handle per check.
+    [DllImport("advapi32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern IntPtr OpenSCManager(string machine,string database,uint access);
+    [DllImport("advapi32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern IntPtr OpenService(IntPtr manager,string name,uint access);
+    [DllImport("advapi32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern bool QueryServiceConfig(IntPtr service,IntPtr config,int size,out int needed);
+    [DllImport("advapi32.dll",SetLastError=true)]
+    static extern bool QueryServiceStatusEx(IntPtr service,int level,[Out] uint[] status,int size,out int needed);
+    [DllImport("advapi32.dll")] static extern bool CloseServiceHandle(IntPtr handle);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Config {
+        public uint Type,Start,Error;
+        public IntPtr Path,Group;
+        public uint Tag;
+        public IntPtr Dependencies,Account,Display;
+    }
+    public sealed class Registration {
+        public string PathName,StartName,ServiceType,State;
+        public uint ProcessId;
+    }
+    public static Registration ReadService(string name) {
+        var manager=OpenSCManager(null,null,1); // SC_MANAGER_CONNECT
+        if(manager==IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
+        try {
+            var service=OpenService(manager,name,1|4); // QUERY_CONFIG | QUERY_STATUS
+            if(service==IntPtr.Zero) {
+                int error=Marshal.GetLastWin32Error();
+                if(error==1060) return null; // absent, rejected by FixedRegistration
+                throw new System.ComponentModel.Win32Exception(error);
+            }
+            try {
+                const int maxConfig=8192; // documented QUERY_SERVICE_CONFIG limit
+                var buffer=Marshal.AllocHGlobal(maxConfig);
+                try {
+                    if(!QueryServiceConfig(service,buffer,maxConfig,out _))
+                        throw new System.ComponentModel.Win32Exception();
+                    var config=Marshal.PtrToStructure<Config>(buffer);
+                    var status=new uint[9]; // SERVICE_STATUS_PROCESS
+                    if(!QueryServiceStatusEx(service,0,status,36,out _))
+                        throw new System.ComponentModel.Win32Exception();
+                    return new Registration {
+                        PathName=Marshal.PtrToStringUni(config.Path),
+                        StartName=Marshal.PtrToStringUni(config.Account),
+                        ServiceType=config.Type==0x10 && status[0]==0x10 ? "Own Process" : null,
+                        State=status[1]==4 ? "Running" : status[1]==2 ? "Start Pending" :
+                              status[1]==1 ? "Stopped" : "Not Running",
+                        ProcessId=status[7]
+                    };
+                } finally { Marshal.FreeHGlobal(buffer); }
+            } finally { CloseServiceHandle(service); }
+        } finally { CloseServiceHandle(manager); }
+    }
+    [DllImport("kernel32.dll")] static extern SafeProcessHandle OpenProcess(uint rights,bool inherit,uint pid);
+    [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(SafeProcessHandle h,uint ms);
+    [DllImport("kernel32.dll")] static extern bool GetProcessTimes(SafeProcessHandle h,out long birth,out long exit,out long kernel,out long user);
+    [DllImport("kernel32.dll")] static extern bool ProcessIdToSessionId(uint pid,out uint session);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] static extern bool QueryFullProcessImageName(SafeProcessHandle h,uint flags,StringBuilder path,ref int count);
+    [DllImport("advapi32.dll")] static extern bool OpenProcessToken(SafeProcessHandle h,uint rights,out SafeAccessTokenHandle token);
+    [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(SafeProcessHandle h,int info,[Out] IntPtr[] fields,int size,out int used);
+
+    static long Check(SafeProcessHandle h,uint pid,string path,string sid,uint parent) {
+        int count=32768;
+        var name=new StringBuilder(count);
+        var basic=new IntPtr[6]; // PROCESS_BASIC_INFORMATION, including inherited PID.
+        int size=IntPtr.Size*basic.Length;
+        if(h.IsInvalid || !ProcessIdToSessionId(pid,out var session) || session!=0 ||
+           NtQueryInformationProcess(h,0,basic,size,out var used)!=0 || used!=size ||
+           basic[4].ToInt64()!=pid || (parent!=0 && basic[5].ToInt64()!=parent) ||
+           !QueryFullProcessImageName(h,0,name,ref count) || !String.Equals(name.ToString(),path,StringComparison.OrdinalIgnoreCase) ||
+           !GetProcessTimes(h,out var birth,out _,out _,out _) || birth<=0 ||
+           !OpenProcessToken(h,8,out var token)) throw new InvalidOperationException();
+        using(token)
+        using(var identity=new WindowsIdentity(token.DangerousGetHandle())) {
+            if(identity.User.Value!=sid) throw new InvalidOperationException();
+        }
+        return birth;
+    }
+    public static string Verify(uint child,uint host,string dir,string sid) {
+        if(child==0 || host==0 || child==host) throw new InvalidOperationException();
+        const uint queryAndSync=0x100400;
+        using(var h=OpenProcess(queryAndSync,false,host))
+        using(var c=OpenProcess(queryAndSync,false,child)) {
+            long t=Check(h,host,dir+@"\VhController-R1.exe",sid,0);
+            long u=Check(c,child,dir+@"\node.exe",sid,host);
+            if(u<t || WaitForSingleObject(h,0)!=258 || WaitForSingleObject(c,0)!=258)
+                throw new InvalidOperationException();
+            return String.Join("/",child,u,host,t);
+        }
+    }
+}
+"@
+function CheckPeer([uint32]$clientId) {
+ # Shadow only in this call scope. FixedRegistration still checks every field.
+ function ServiceInfo($r) {
+  Need ($r -ceq 'Linux') 'REGISTRATION'
+  [LinuxPipePeer]::ReadService((NameOf $r))
+ }
+ $s=FixedRegistration Linux
+ $until=(NowMs)+2500
+ while($s.State -eq 'Start Pending' -and (NowMs) -lt $until){Start-Sleep -Milliseconds 100;$s=FixedRegistration Linux}
+ Need ($s.State -eq 'Running' -and $s.ProcessId -gt 0) 'SCM_NOT_RUNNING'
+ try{return [LinuxPipePeer]::Verify($clientId,$s.ProcessId,"$app\build",$linuxSid)}
+ catch{throw 'WORKER_IDENTITY'}
+}
+# An ACK intent may have been persisted before the final process check.
+# Accept only the consecutive records from the serialized adapter, before
+# Channel.Exchange. Missing or ambiguous evidence keeps the hold.
+function CheckUnsentAck($binding,$path){
+ Private $path
+ $ack=Json $path
+ Need ($ack.binding.Count -eq $binding.Count -and [guid]$ack.cleanupOpId -ne [guid]::Empty -and
+   $ack.resultDigest -cmatch '^[0-9a-f]{64}$' -and $ack.manifestDigest -cmatch '^[0-9a-f]{64}$') 'ACK_SCOPE'
+ foreach($k in $binding.Keys){Need ([object]::Equals($ack.binding[$k],$binding[$k])) 'ACK_SCOPE'}
+ $records=@(Get-Content -LiteralPath "$root\adapter.log" -Tail 2048)
+ $prefix=" INTENT op=ackArtifacts attempt=$($binding.attemptId) id="
+ $hit=@(for($i=0;$i -lt $records.Count;$i++){if($records[$i].Contains($prefix)){$i}})
+ Need ($hit.Count -eq 1 -and $hit[0]+2 -lt $records.Count) 'ACK_TRACE'
+ $idx=$hit[0]
+ Need ($records[$idx] -cmatch ([regex]::Escape($prefix)+'([0-9a-f-]{36}) epoch='+$binding.controllerEpoch+'$')) 'ACK_TRACE'
+ $request=$Matches[1]
+ Need ($records[$idx+1] -cmatch (" HOST_TIMING op=ackArtifacts id=$request (.+)$")) 'ACK_TRACE'
+ $timing=$Matches[1]|ConvertFrom-Json -AsHashtable
+ Need ($timing.Contains('finalPeerMs') -and !$timing.Contains('wireMs') -and
+   $records[$idx+2].Contains(' DENY reason=PEER_QUERY_FAILED ')) 'ACK_SENT_OR_UNKNOWN'
+}
+function VerifyOwner($m){
+ DemandGrant
+ $q=$m.q;$writer=$m.owner;$now=NowMs
+ Need ($writer.Count -eq 2 -and $writer.controllerEpoch -is [long] -and $writer.controllerEpoch -gt 18 -and
+  $writer.controllerEpoch -le 9007199254740991 -and $writer.controllerInstanceId -cmatch '^[a-f0-9-]{36}$' -and
+  [guid]$writer.controllerInstanceId -ne [guid]::Empty -and [guid]$q.requestId -ne [guid]::Empty -and
+  $q.deadlineUtc -is [long] -and $q.deadlineUtc -gt ($now-$(if($q.Contains('rpcBudgetMs')){9500}else{0})) -and $q.deadlineUtc -le $now+45000) 'OWNER'
+ foreach($k in $prior.Keys){
+  $want=if($writer.Contains($k)){$writer[$k]}else{$prior[$k]}
+  Need ($q.binding[$k] -ceq $want) 'BINDING'
+ }
+ if($writer.controllerEpoch -gt $pin.controllerEpoch){
+  Need ($q.op -cin 'inspect','ensure' -and $q.Count -eq 4 -and $q.binding.Count -eq 7 -and
+   $writer.controllerInstanceId -cne $pin.controllerInstanceId -and $identity -cne $lastIdentity) 'TAKEOVER'
+  SaveText "$root\writer-$($writer.controllerEpoch).json" (@{pin=$q.binding;identity=$identity}|ConvertTo-Json -Compress)
+  $script:pin=$q.binding;$script:lastIdentity=$identity
+  $script:agent=$null;$script:boot=$null;$script:idle=$false;$script:coldHello=$false
+  Record "WRITER epoch=$($pin.controllerEpoch) instance=$($pin.controllerInstanceId) pid=$client"
+ }
+ Need ($pin.controllerEpoch -eq $writer.controllerEpoch -and $pin.controllerInstanceId -ceq $writer.controllerInstanceId -and
+   $identity -ceq $lastIdentity) 'STALE_GRANT'
+}
+function CheckPreparation($context){
+ Need ((NowMs)+350 -lt $context.prepareUntil) 'HOST_PREP_DEADLINE'
+}
+function BeforeEffect($context) {
+ if($q.op -cin 'ensure','run'){Need (!(Test-Path "$linux\config\dev.pause") -and
+  (!$domain -or (Test-Path "$linux\config\dev.open.json"))) 'ADMIN_PAUSED'}
+ if($context){CheckPreparation $context}
+ $clock=[Diagnostics.Stopwatch]::StartNew()
+ try{Need ((CheckPeer $client) -ceq $identity) 'WORKER_STALE'}
+ finally{if($context){$context.timing.finalPeerMs=$clock.ElapsedMilliseconds}}
+ if($context){CheckPreparation $context}else{Need ((NowMs) -lt $q.deadlineUtc) 'HOST_PREP_DEADLINE'}
+ DemandGrant
+}
+function GuestInventory($context){
+ if(!$context){Need ((InventoryD).State -eq 'Running') 'POWER';return}
+ $clock=[Diagnostics.Stopwatch]::StartNew()
+ try{Need ((InventoryD $context.timing).State -eq 'Running') 'POWER'}
+ catch{Record "HOST_INVENTORY op=$($q.op) error=$($_.Exception.GetType().Name)";throw 'HOST_INVENTORY'}
+ finally{$context.timing.inventoryMs=$clock.ElapsedMilliseconds}
+ CheckPreparation $context
+}
+function SettleRunNotSent($context,$q,$reason){
+ Need ($context.runBinding -and !$context.crossed) 'RUN_BOUNDARY'
+ $attempt=$context.runBinding.attemptId
+ $path="$root\attempts\$attempt-run.json"
+ if($context.intentWritten){
+  Private $active
+  Private $path
+  Need ((Digest $path) -ceq (Digest $active)) 'RUN_BOUNDARY'
+ }else{Need (!(Test-Path $path) -and !(Test-Path $active)) 'RUN_BOUNDARY'}
+ $receipt=@{kind='ADAPTER_RUN_NOT_SENT';binding=$context.runBinding;requestId=$q.requestId;reason=$reason;recordedAt=(NowMs)}
+ SaveText "$root\attempts\$attempt-not-sent.json" ($receipt|ConvertTo-Json -Depth 8 -Compress)
+ if($context.intentWritten){
+  [IO.File]::Move($active,"$root\attempts\$attempt-not-sent.pending.json",$false)
+ }
+ Record "NOT_SENT id=$($q.requestId) attempt=$attempt reason=$reason"
+ return @{ok=$false;requestId=$q.requestId;notSent=$receipt}
+}
+function CheckToolPolicy {
+ try{$toolPolicyHash=Digest "$app\tools.json"}catch{throw 'TOOLS'}
+ Need ($toolPolicyHash -ceq '@@VH_HEX_4@@') 'TOOLS'
+}
+function PowerRequest($q){
+ Need ($q.Count -eq 4 -and $q.binding.Count -eq 7) 'POWER_FIELDS'
+ if($q.op -cin 'inspect','ensure'){
+  try{CheckToolPolicy}catch{
+   Record "TOOLS_PREFLIGHT op=$($q.op) id=$($q.requestId)"
+   return @{ok=$false;requestId=$q.requestId;reason='TOOLS'}
+  }
+ }
+ $v=InventoryD
+ $capacity=$true
+ if($v.State -eq 'Off'){Need (!(Test-Path $active)) 'UNRESOLVED_OFF'}
+ if(Test-Path $powerPending){
+  $priorPower=Json $powerPending
+  Need ($priorPower.op -ceq 'shutdown' -and $q.op -eq 'inspect') 'POWER_UNKNOWN'
+  if($v.State -eq 'Off'){
+   [IO.File]::Move($powerPending,"$root\off-$($priorPower.requestId).json",$false)
+   $script:boot=$null;$script:agent=$null;$script:idle=$false
+   $script:coldHello=$false
+   Record "OFF vm=$vmId"
+  }else{return @{ok=$true;requestId=$q.requestId;power='STOPPING';capacity=$true;exclusive=$true;offline=$true}}
+ }
+ Need ($v.State -in 'Off','Running') 'TRANSITION'
+ if($q.op -eq 'ensure'){
+  $floor=if($v.State -eq 'Off'){9GB}else{4GB}
+  $capacity=((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory*1KB -ge $floor -and (Get-PSDrive @@VH_HOST_DRIVE_9001@@).Free -ge 60GB)
+  if($capacity -and $v.State -eq 'Off'){
+   Need (!(Test-Path $active)) 'UNRESOLVED'
+   Protection
+   CheckDiskAcl (Get-Acl $disk)
+   Budget
+   BeforeEffect
+   SaveText $powerPending ($q|ConvertTo-Json -Compress)
+   $startingVm=[Diagnostics.Stopwatch]::StartNew()
+   $task=Start-VM -VM $v -AsJob -Confirm:$false
+   Need (($task|Wait-Job -Timeout 22).State -eq 'Completed') 'START_UNKNOWN'
+   $null=$task|Receive-Job -ErrorAction Stop
+   Remove-Job -Job $task
+   $vmStartMs=$startingVm.ElapsedMilliseconds
+   $v=InventoryD
+   Need ($v.State -eq 'Running') 'START_UNKNOWN'
+   [IO.File]::Move($powerPending,"$root\on-$($q.requestId).json",$false)
+   $script:boot=$null;$script:agent=$null;$script:idle=$false
+   $script:coldHello=$true
+   Record "START vm=$vmId epoch=$($pin.controllerEpoch) vmStartMs=$vmStartMs bootCheckMs=$($startingVm.ElapsedMilliseconds-$vmStartMs)"
+   Start-Sleep -Seconds 4
+  }
+ }elseif($q.op -eq 'shutdown'){
+  Need ($v.State -eq 'Running' -and $idle -and $boot -and !(Test-Path $active) -and
+    $policy.idleSeconds -gt 0 -and (NowMs)-$lastHealth -lt 10000 -and
+    (NowMs)-$lastBusy -ge 1000*$policy.idleSeconds) 'UNCONFIRMED_IDLE'
+ $os=@(Get-CimInstance -Namespace root/virtualization/v2 -ClassName Msvm_ComputerSystem -Filter "Name='$vmId'")
+ Need ($os.Count -eq 1 -and $os[0].ElementName -ceq $name) 'OS'
+ $shutdown=@(Get-CimAssociatedInstance -InputObject $os[0] -ResultClassName Msvm_ShutdownComponent)
+ Need ($shutdown.Count -eq 1 -and $shutdown[0].SystemName -ieq "$vmId") 'SHUTDOWN_SERVICE'
+  BeforeEffect
+  SaveText $powerPending ($q|ConvertTo-Json -Compress)
+ $r=Invoke-CimMethod -InputObject $shutdown[0] -MethodName InitiateShutdown -Arguments @{Force=$false;Reason='VirtualHypo development idle'} -OperationTimeoutSec 20
+ Record "GRACEFUL vm=$vmId force=false code=$($r.ReturnValue)"
+ Need ($r.ReturnValue -eq 0) 'SHUTDOWN_REQUEST'
+  return @{ok=$true;requestId=$q.requestId;power='STOPPING';capacity=$true;exclusive=$true;offline=$true}
+ }
+ return @{ok=$true;requestId=$q.requestId;power=$v.State.ToString().ToUpperInvariant();capacity=$capacity;exclusive=$true;offline=$true}
+}
+# Invoked only after Unpack, the kernel peer check and correlation with the original envelope.
+function CheckJsonKeys($element){
+ if($element.ValueKind -eq 'Object'){
+  $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+  foreach($p in $element.EnumerateObject()){
+   Need ($seen.Add($p.Name)) 'GUEST_SCHEMA'
+   CheckJsonKeys $p.Value
+  }
+ }elseif($element.ValueKind -eq 'Array'){
+  foreach($child in $element.EnumerateArray()){CheckJsonKeys $child}
+ }
+}
+function ValidateGuestBody($body,$q,$payload,$expectedStore,[long]$priorHigh){
+ Need ($body -is [Collections.IDictionary] -and $body.status -is [string]) 'GUEST_SCHEMA'
+ if($body.status -ceq 'ERROR'){
+  $fields='status','kind','stage','effects','code','requestDigest','ledger'
+  Need ($body.ledger -is [string] -and $body.ledger -cin 'AVAILABLE','UNAVAILABLE') 'GUEST_SCHEMA'
+  if($body.ledger -ceq 'AVAILABLE'){$fields+='storeId','highWater'}
+  Need ($body.Count -eq $fields.Count -and !@($fields|Where-Object {!$body.Contains($_)}).Count -and
+   $body.kind -is [string] -and $body.kind -cin 'REFUSED','INTERNAL','LEDGER_ERROR' -and
+   $body.stage -is [string] -and $body.stage -cin 'BINDING','AUTHORITY','LOOKUP','ADMISSION','INTENT','LAUNCH','MUTATION','LEDGER' -and
+   $body.effects -is [string] -and $body.effects -ceq 'UNKNOWN' -and $body.code -is [string] -and
+   $body.code -cmatch '\A[A-Z][A-Z0-9_]{0,47}\z') 'GUEST_SCHEMA'
+  $expectedDigest=(Hash ([Convert]::FromBase64String($q.payload.data))).ToLowerInvariant()
+  Need ($body.requestDigest -is [string] -and $body.requestDigest -ceq $expectedDigest) 'RESPONSE_BINDING'
+  if($body.ledger -ceq 'UNAVAILABLE'){return}
+ }elseif($q.op -cin 'hello','health'){
+  $fields='status','storeId','highWater','writerConfirmed','active','fenced','zero','workEmpty','cgroupV2','runner','freeBytes','selftest','uid','gid','pid','network','python','machineDigest','port','dispatchable','operations'
+  Need ($body.Count -eq $fields.Count -and !@($fields|Where-Object {!$body.Contains($_)}).Count -and
+   $body.status -ceq 'ONLINE' -and $body.writerConfirmed -is [bool] -and $body.writerConfirmed -and
+   $body.fenced -is [bool] -and $body.zero -is [bool] -and $body.workEmpty -is [bool] -and
+   $body.cgroupV2 -is [bool] -and $body.dispatchable -is [bool] -and $body.network -is [Collections.IDictionary]) 'GUEST_SCHEMA'
+ }else{
+  $allowedStatus=@{projectV2=@('TRANSFER');run=@('ACCEPTED');cancel=@('ACCEPTED','ALREADY_TERMINAL','ABSENT');ackArtifacts=@('STORED','ABSENT')
+   finalize=@('PRESENT','ABSENT');queryResult=@('PRESENT','IN_PROGRESS','HISTORY_UNAVAILABLE','ABSENT')
+   queryExecution=@('FINISHED','IN_PROGRESS','UNKNOWN','ABSENT');queryCleanupReceipt=@('PRESENT','IN_PROGRESS','ABSENT')}
+  Need ($body.status -cin $allowedStatus[$q.op] -and ($q.op -cne 'run' -or $body.duplicate -is [bool])) 'GUEST_SCHEMA'
+  Need ($body.targetBinding -is [Collections.IDictionary] -and $body.targetBinding.Count -eq $payload.binding.Count) 'RESPONSE_BINDING'
+  $extra=switch($body.status){
+   'ABSENT' { @() }
+   'TRANSFER' { 'meta' }
+   'PRESENT' {
+    if($q.op -ceq 'queryResult'){'body','resultDigest','manifestDigest','zero','peak','endedAt','unit','transportStatus'}
+    else{'body','receiptDigest'}
+   }
+   default {
+    if($q.op -ceq 'run'){'duplicate'}
+    if($q.op -ceq 'queryExecution'){'decision','start','stop','launchDigest','starts','decisions','fault','cancel','fenced','originalRequest','fixture'}
+   }
+  }
+  $required=@('status','storeId','highWater','targetBinding')+@($extra | Where-Object {$_})
+  Need ($body.Count -eq $required.Count -and !@($required|Where-Object {!$body.Contains($_)}).Count) 'GUEST_SCHEMA'
+  foreach($field in $payload.binding.Keys){
+   Need ([object]::Equals($body.targetBinding[$field],$payload.binding[$field])) 'RESPONSE_BINDING'
+  }
+ }
+ Need ($body.storeId -is [string] -and $body.storeId -ceq $expectedStore) 'STORE_IDENTITY'
+ Need ($body.highWater -is [long] -and $body.highWater -ge $priorHigh -and $body.highWater -le 9007199254740991) 'HIGH_WATER'
+}
+function ExchangeD($q,$payload,$context) {
+ Need ($q.Count -eq 7 -and $q.major -eq 3 -and $q.minor -eq 0 -and [guid]$q.requestId -ne [guid]::Empty) 'REQUEST'
+ $op=$q.op
+ Need ($op -cin 'hello','health','projectV2','run','ackArtifacts','finalize','cancel','queryResult','queryExecution','queryCleanupReceipt') 'OP'
+ foreach($k in $pin.Keys){Need ($q.binding[$k] -ceq $pin[$k]) 'PIN'}
+ if($op -eq 'hello'){Need ($q.binding.Count -eq $pin.Count) 'HELLO'}
+ else{
+  Need ($q.binding.Count -eq 9 -and $q.binding.agentInstanceId -ceq $script:agent -and $q.binding.bootId -ceq $script:boot) 'SESSION'
+ }
+ $bulk=$op -ceq 'projectV2'
+ $requestMax=if($bulk){270336}else{8400}
+ $replyMax=if($bulk){270336}else{8200}
+ Need ($q.payload.Count -eq 1 -and $q.payload.data -is [string] -and [Convert]::FromBase64String($q.payload.data).Length -le $requestMax) 'DATA'
+ if(!$context -or $op -cne 'run'){GuestInventory $context}
+ if($q.op -cin 'hello','run','ackArtifacts','finalize','cancel'){BeforeEffect $context}
+ if($context){
+  CheckPreparation $context
+  $q.deadlineUtc=(NowMs)+$context.rpcBudget
+ }
+
+ $wire=[VirtualHypo.C1.Channel]::Pack($key,$utf.GetBytes(($q|ConvertTo-Json -Depth 6 -Compress)),'host',$bulk)
+ DemandGrant
+ if($op -cin 'run','projectV2'){Need (!(Test-Path "$linux\config\dev.pause") -and
+  (!$domain -or (Test-Path "$linux\config\dev.open.json"))) 'ADMIN_PAUSED'}
+ $left=$q.deadlineUtc-(NowMs)
+ Need ($left -gt 100 -and $left -le 10000) 'DEADLINE'
+ $coldProbe=($op -ceq 'hello' -and $script:coldHello -and !$script:boot -and !$script:agent)
+ $c=[VirtualHypo.C1.Channel]::new([int]($left-60),$bulk)
+ $wireClock=[Diagnostics.Stopwatch]::StartNew()
+ if($context){
+  CheckPreparation $context
+  if($op -ceq 'run'){$context.crossed=$true}
+ }
+ try{$answer=$c.Exchange($vmId,$wire,$coldProbe);$wireClock.Stop()}
+ catch{
+  $e=$_.Exception.GetBaseException()
+  $n=if($e -is [Net.Sockets.SocketException]){$e.NativeErrorCode}else{$e.HResult}
+  Record "CHANNEL_ERROR op=$op id=$($q.requestId) stage=$($c.Stage) sent=$($c.Sent) native=$n peer=$($c.Peer)"
+  return @{ok=$false;requestId=$q.requestId;stage=$c.Stage;native=$n;reason=$e.GetType().Name;sent=$c.Sent;peer=$c.Peer}
+ }finally{
+  if($coldProbe -and $context -and $null -ne $c.ColdConnectUtcMs){$context.timing.coldConnectUtcMs=$c.ColdConnectUtcMs}
+ }
+ $failure='AUTH_FAILED'
+ try{
+ $decoded=[VirtualHypo.C1.Channel]::Unpack($key,$answer,'guest',$bulk)
+ $failure='RESPONSE_BINDING'
+ $reply=$utf.GetString($decoded)|ConvertFrom-Json -AsHashtable -DateKind String -Depth 6
+ Need ($reply.Count -eq 7 -and $reply.payload.Count -eq 1 -and $reply.payload.data -is [string] -and
+  (NowMs) -le $q.deadlineUtc -and $reply.requestId -ceq $q.requestId -and $reply.op -ceq $op -and $reply.major -eq 3 -and $reply.minor -eq 0 -and
+  $reply.deadlineUtc -eq $q.deadlineUtc -and $reply.binding.Count -eq 9 -and $c.Peer -ceq "$vmId/$svc") 'RESPONSE'
+ foreach($k in $q.binding.Keys){Need ([object]::Equals($reply.binding[$k],$q.binding[$k])) 'RESPONSE_PIN'}
+ Need ([guid]$reply.binding.agentInstanceId -ne [guid]::Empty -and (!$script:agent -or $script:agent -ceq $reply.binding.agentInstanceId) -and
+   [guid]$reply.binding.bootId -ne [guid]::Empty -and (!$script:boot -or $script:boot -ceq $reply.binding.bootId)) 'SESSION_CHANGED'
+ $failure='GUEST_SCHEMA'
+ $raw=[Convert]::FromBase64String($reply.payload.data)
+ Need ($raw.Length -le $replyMax -and [Convert]::ToBase64String($raw) -ceq $reply.payload.data) 'GUEST_SCHEMA'
+ $json=$utf.GetString($raw)
+ $b=$json|ConvertFrom-Json -AsHashtable -DateKind String -Depth 12
+ $doc=[Text.Json.JsonDocument]::Parse($json,[Text.Json.JsonDocumentOptions]@{MaxDepth=12})
+ try{
+  CheckJsonKeys $doc.RootElement
+  ValidateGuestBody $b $q $payload $guestDb $script:high
+  if($b.status -ceq 'PRESENT'){
+   $itemDigest=(Hash ($utf.GetBytes($doc.RootElement.GetProperty('body').GetRawText()))).ToLowerInvariant()
+   $expectedDigest=if($op -ceq 'queryResult'){$b.resultDigest}else{$b.receiptDigest}
+   Need ($expectedDigest -is [string] -and $expectedDigest -ceq $itemDigest) 'GUEST_SCHEMA'
+  }
+ }finally{$doc.Dispose()}
+ }catch{
+  if($_.Exception.Message -cin 'STORE_IDENTITY','HIGH_WATER','RESPONSE_BINDING'){$failure=$_.Exception.Message}
+  Record "REPLY_REJECT op=$op id=$($q.requestId) reason=$failure sent=$($c.Sent) effects=UNKNOWN"
+  return @{ok=$false;requestId=$q.requestId;stage='reply';sent=$c.Sent;peer=$c.Peer;reason=$failure}
+ }
+ if($b.status -ceq 'ERROR'){
+  Record "GUEST_ERROR op=$op id=$($q.requestId) kind=$($b.kind) stage=$($b.stage) code=$($b.code) ledger=$($b.ledger) effects=UNKNOWN"
+ }elseif($op -in 'hello','health'){
+  Need ($b.status -ceq 'ONLINE' -and $b.storeId -ceq $installed.storeId -and $b.machineDigest -ceq $machine -and
+   $b.uid -eq 38101 -and $b.gid -eq 38101 -and $b.port -eq 49921 -and $b.network.offline -eq $true -and
+   $b.network.loopback -eq $true -and $b.network.nonLoopback -eq 0 -and $b.network.externalRoutes -eq 0 -and $b.dispatchable -eq $false) 'GUEST'
+  $script:agent=$reply.binding.agentInstanceId
+  $script:boot=$reply.binding.bootId
+  $script:coldHello=$false
+  $script:idle=($b.Contains('active') -and $null -eq $b.active -and $b.fenced -eq $false -and $b.zero -eq $true -and $b.workEmpty -eq $true)
+ }
+ if($bulk){Record "LINK id=$($q.requestId) wireMs=$($wireClock.ElapsedMilliseconds) adapterMs=$($hopClock.ElapsedMilliseconds) guestUs=$($b.meta.storeUs)"}
+ Record "RPC op=$op id=$($q.requestId) bytes=$($c.Sent) peer=$($c.Peer)"
+ $result=@{ok=$true;requestId=$q.requestId;stage=$c.Stage;sent=$c.Sent;received=($answer.Length+4);peer=$c.Peer;reply=$reply}
+ if($context){$context.timing.wireMs=$wireClock.ElapsedMilliseconds;$result.rpcDeadlineUtc=$q.deadlineUtc}
+ return $result
+}
+
+
+function OpenEndpoint {
+ # ACL is local only. Generic write includes CreateNewInstance. The first server holds the only instance.
+ $acl=[IO.Pipes.PipeSecurity]::new()
+ $acl.SetAccessRuleProtection($true,$false)
+ $acl.AddAccessRule([IO.Pipes.PipeAccessRule]::new((sid 'S-1-5-2'),'FullControl','Deny'))
+ $acl.AddAccessRule([IO.Pipes.PipeAccessRule]::new($system,'FullControl','Allow'))
+ $acl.AddAccessRule([IO.Pipes.PipeAccessRule]::new($allowed.Linux,'ReadWrite, Synchronize, CreateNewInstance','Allow'))
+ return [IO.Pipes.NamedPipeServerStreamAcl]::Create("VirtualHypoV3.E1.$installation",'InOut',1,'Byte','Asynchronous',65536,65536,$acl)
+}
+function Mac([string]$value){
+ [Convert]::ToHexString([Security.Cryptography.HMACSHA256]::HashData($ipc,[Text.Encoding]::ASCII.GetBytes($value))).ToLowerInvariant()
+}
+function Line([int]$max){
+ $b=[byte[]]::new($max)
+ $n=0
+ $timer=[Diagnostics.Stopwatch]::StartNew()
+ while($n -lt $max){
+  $t=$pipe.ReadAsync($b,$n,$max-$n)
+  Need ($t.Wait([int][Math]::Max(1,3000-$timer.ElapsedMilliseconds)) -and $t.Result -gt 0) 'PIPE_READ'
+  $n+=$t.Result
+  $idx=[Array]::IndexOf($b,[byte]10,0,$n)
+  if($idx -ge 0){
+   Need ($idx -eq $n-1) 'PIPE_FRAME'
+   return $utf.GetString($b,0,$idx)
+  }
+ }
+ throw 'PIPE_SIZE'
+}
+function SendLine($message,[int]$bound=60000){
+ $b=$utf.GetBytes($message+[char]10)
+ Need ($b.Length -lt $bound -and $pipe.WriteAsync($b,0,$b.Length).Wait(2000)) 'PIPE_WRITE'
+}
+function GuestRequest($q,$context){
+ $op=$q.op
+ Need ($op -cin 'hello','health','projectV2','run','queryResult','queryExecution','ackArtifacts','finalize','cancel','queryCleanupReceipt') 'OP'
+ $payload=$utf.GetString([Convert]::FromBase64String($q.payload.data))|ConvertFrom-Json -AsHashtable -Depth 12 -DateKind String
+ $b=$payload.binding
+ $a=$b.attemptId
+ if($op -cin 'hello','health'){Need (!$payload.Count) 'CONTROL_DATA'}
+ elseif($op -ceq 'projectV2' -and $payload.action -cne 'get'){
+  Need ($payload.action -cin 'open','put','seal','discard' -and $idle -and $boot -and !(Test-Path $active) -and
+    !(Test-Path $powerPending) -and $b.Count -eq 4 -and [guid]$b.jobId -ne [guid]::Empty -and
+    [guid]$b.uploadId -ne [guid]::Empty -and $b.requestDigest -cmatch '^[a-f0-9]{64}$' -and
+    $b.projectDigest -cmatch '^[a-f0-9]{64}$') 'UPLOAD_SCOPE'
+ }
+ else{
+  Need ($a -cmatch '^[a-f0-9-]{36}$' -and [guid]$a -ne [guid]::Empty -and $b.vmId -ceq "$vmId" -and
+    $b.nodeId -ceq $prior.nodeId -and $b.configGeneration -eq 2 -and $b.platform -ceq 'linux' -and
+    $b.requestDigest -cmatch '^[a-f0-9]{64}$' -and [guid]$b.jobId -ne [guid]::Empty) 'ATTEMPT'
+ }
+ if($op -ceq 'projectV2'){
+  PermitRun $payload.development
+  if($payload.action -ceq 'get'){
+   $item=Json $active
+   Need ($item.binding.Count -eq $b.Count -and $b.bootId -ceq $boot) 'ACTIVE'
+   foreach($k in $item.binding.Keys){Need ([object]::Equals($b[$k],$item.binding[$k])) 'ACTIVE_BINDING'}
+  }
+  BeforeEffect
+  Record "TRANSFER op=$($payload.action) job=$($b.jobId) id=$($q.requestId) epoch=$($pin.controllerEpoch)"
+ }
+ if($op -ceq 'run'){
+  PermitRun $payload.development
+  $r=$payload.input.request
+  $cap=60
+  $entry=$r.profile -ceq 'linux-python-offline' -and $r.entrypoint.EndsWith('.py') -and !$r.ContainsKey('language') -and !$r.ContainsKey('resourceProfile')
+  $usesToolPolicy=$r.version -eq 2 -and $r.profile -ceq 'linux-tools-offline'
+  if($usesToolPolicy){
+   $ext=@{python='\.py$';node='\.(js|mjs|cjs)$';bash='\.sh$';c='\.c$';cpp='\.(cc|cpp|cxx)$';make='^Makefile$'}
+   $build=$r.language -cin 'c','cpp','make'
+   $kind=if($build){'build'}else{'dev'}
+   $cap=if($build){300}else{120}
+   $entry=$r.language -cin $ext.Keys -and $r.resourceProfile -ceq $kind -and $r.entrypoint -cmatch $ext[$r.language]
+  }
+  Need ($idle -and $boot -and !(Test-Path $active) -and !(Test-Path $powerPending) -and
+    $b.controllerEpoch -eq $pin.controllerEpoch -and $b.controllerInstanceId -ceq $pin.controllerInstanceId -and
+    $b.bootId -ceq $boot -and $b.agentInstanceId -ceq $agent -and $r.platform -ceq 'linux' -and
+    $entry -and $r.network -ceq 'offline' -and
+    $r.timeoutSeconds -ge 1 -and $r.timeoutSeconds -le $cap -and (
+    ($r.version -eq 1 -and $r.files.Count -in (1..8) -and $r.artifacts.Count -le 2) -or
+    ($r.version -eq 2 -and $r.project['count'] -in (1..512) -and $r.artifacts.Count -le 8 -and
+     $r.project.size -ge 5 -and $r.project.size -le 8519684 -and $r.project.sha256 -cmatch '^[a-f0-9]{64}$' -and
+     $payload.input.snapshot.requestDigest -ceq $b.requestDigest -and [guid]$payload.input.snapshot.uploadId -ne [guid]::Empty))) 'RUN_SCOPE'
+  if($context){
+   Need (!(Test-Path "$root\attempts\$a-run.json") -and !(Test-Path "$root\attempts\$a-not-sent.json")) 'ATTEMPT_EXISTS'
+   $context.runBinding=$b
+  }
+  Need (!(Test-Path "$linux\config\dev.pause") -and
+    (!$domain -or (Test-Path "$linux\config\dev.open.json"))) 'ADMIN_PAUSED'
+  CheckToolPolicy
+  if($context){
+   CheckPreparation $context
+   GuestInventory $context
+   DemandGrant
+   Need (!(Test-Path "$linux\config\dev.pause")) 'ADMIN_PAUSED'
+   CheckPreparation $context
+  }else{BeforeEffect}
+  $clock=[Diagnostics.Stopwatch]::StartNew()
+  $item=@{binding=$b;requestId=$q.requestId}
+  $body=$item|ConvertTo-Json -Depth 6 -Compress
+  SaveText "$root\attempts\$a-run.json" $body
+  SaveText $active $body
+  if($context){$context.intentWritten=$true;$context.timing.intentMs=$clock.ElapsedMilliseconds}
+  $script:idle=$false
+ }
+ if($op -cin 'cancel','ackArtifacts','finalize'){
+  $item=Json $active
+  Need ($item.binding.Count -eq $b.Count -and $b.bootId -ceq $boot) 'ACTIVE'
+  foreach($k in $item.binding.Keys){Need ($b[$k] -ceq $item.binding[$k]) 'ACTIVE_BINDING'}
+  if($op -eq 'cancel'){Need ($b.controllerEpoch -eq $pin.controllerEpoch) 'OLD_CANCEL'}
+  if($op -eq 'finalize'){
+   $ack=Json "$root\attempts\$a-ackArtifacts.json"
+   foreach($k in 'cleanupOpId','resultDigest','manifestDigest'){Need ($ack[$k] -ceq $payload[$k]) 'ACK_SCOPE'}
+  }
+  BeforeEffect
+  SaveText "$root\attempts\$a-$op.json" ($payload|ConvertTo-Json -Depth 6 -Compress)
+ }
+ if($op -cin 'run','cancel','ackArtifacts','finalize'){Record "INTENT op=$op attempt=$a id=$($q.requestId) epoch=$($pin.controllerEpoch)"}
+ $hopClock=[Diagnostics.Stopwatch]::StartNew()
+ $answer=ExchangeD $q $payload $context
+ if(!$answer.ok){return $answer}
+ $body=$utf.GetString([Convert]::FromBase64String($answer.reply.payload.data))|ConvertFrom-Json -AsHashtable -DateKind String -Depth 12
+ if($body.Contains('highWater')){$script:high=$body.highWater}
+ if($body.status -ceq 'ERROR'){return $answer}
+ if($op -ceq 'projectV2'){
+  $at=if($payload.action -ceq 'get'){$body.meta.block.offset}else{$body.meta.offset}
+  Need ($at -is [long] -and $at -ge 0 -and $at -le 8519684) 'TRANSFER_POSITION'
+  Record "CURSOR op=$($payload.action) job=$($b.jobId) id=$($q.requestId) epoch=$($pin.controllerEpoch) offset=$at sent=$($answer.sent) received=$($answer.received)"
+ }
+ if($op -eq 'run' -and $body.status -ceq 'ACCEPTED' -and $body.duplicate -eq $false){
+  Record "ACCEPTED job=$($b.jobId) attempt=$a id=$($q.requestId) epoch=$($pin.controllerEpoch) worker=$client"
+ }
+ if($op -ceq 'queryExecution' -and $body.status -ceq 'ABSENT' -and $b.controllerEpoch -lt $pin.controllerEpoch){
+  Need ($idle -and $boot -and $agent -and !(Test-Path -LiteralPath $powerPending) -and
+    $b.controllerInstanceId -cne $pin.controllerInstanceId) 'UNRESOLVED_HOST_INTENT'
+  $runPath="$root\attempts\$a-run.json"
+  if($b.bootId -ceq $boot){
+   Need ($b.agentInstanceId -ceq $agent -and !(Test-Path -LiteralPath $active) -and
+     !(Test-Path -LiteralPath $runPath) -and !(Test-Path -LiteralPath "$root\attempts\$a-launch.txt")) 'UNRESOLVED_HOST_INTENT'
+  }else{
+   # Never manufacture a cleanup receipt. A fresh boot fences the old execution.
+   # Retain the exact pending bytes. A crash before the controller commit is resumable.
+   $archived="$root\attempts\$a-fenced.pending.json"
+   $hasPending=Test-Path -LiteralPath $active
+   Need ($domain -and $b.agentInstanceId -cne $agent -and
+     ($hasPending -xor (Test-Path -LiteralPath $archived)) -and
+     !(Test-Path -LiteralPath "$root\attempts\$a-finalize.json")) 'FENCE_SCOPE'
+   $ackFile="$root\attempts\$a-ackArtifacts.json"
+   if(Test-Path -LiteralPath $ackFile){CheckUnsentAck $b $ackFile}
+   $proof=if($hasPending){$active}else{$archived}
+   Private $proof
+   Private $runPath
+   $old=Json $runPath
+   Need ($old.binding.Count -eq $b.Count -and [guid]$old.requestId -ne [guid]::Empty -and
+     (Digest $proof) -ceq (Digest $runPath)) 'FENCE_BINDING'
+   foreach($k in $b.Keys){Need ([object]::Equals($old.binding[$k],$b[$k])) 'FENCE_BINDING'}
+   if($hasPending){
+    BeforeEffect
+    [IO.File]::Move($active,$archived,$false)
+    Record "FENCED attempt=$a boot=$boot epoch=$($pin.controllerEpoch)"
+   }
+  }
+ }
+ if($op -eq 'health'){$script:lastHealth=NowMs}
+ if($op -eq 'queryExecution' -and $b.controllerEpoch -gt 11 -and $body.status -ceq 'FINISHED'){
+  $old=Json "$root\attempts\$a-run.json"
+  Need ($old.requestId -ceq $body.originalRequest -and $body.starts -eq 1 -and $body.decisions -eq 1) 'START_COUNT'
+  $w="$root\attempts\$a-launch.txt"
+  if(Test-Path $w){Need ([IO.File]::ReadAllText($w) -ceq $body.launchDigest) 'LAUNCH_DRIFT'}
+  else{SaveText $w $body.launchDigest}
+  Record "LAUNCH attempt=$a starts=1 digest=$($body.launchDigest)"
+ }
+ if($op -cin 'finalize','queryCleanupReceipt' -and $body.status -ceq 'PRESENT' -and (Test-Path $active)){
+  $item=Json $active
+  if($item.binding.attemptId -ceq $a){
+   $intent=Json "$root\attempts\$a-finalize.json"
+   $c=$body.body
+   Need ($c.cleanupOpId -ceq $intent.cleanupOpId -and $c.targetBinding.attemptId -ceq $a -and
+    $c.resultDigest -ceq $intent.resultDigest -and $c.manifestDigest -ceq $intent.manifestDigest -and
+    $c.targetBinding.Count -eq $b.Count -and $c.source -ceq 'LINUX_CGROUP_V2') 'CLEANUP'
+   foreach($field in $b.Keys){Need ([object]::Equals($c.targetBinding[$field],$b[$field])) 'CLEANUP_BINDING'}
+   foreach($field in 'success','processesZero','workspaceRemoved','protectedRootVerified'){
+    Need ($c[$field] -is [bool] -and $c[$field]) 'CLEANUP'
+   }
+   [IO.File]::Move($active,"$root\attempts\$a-closed.json",$false)
+   Record "CLEAN attempt=$a op=$($c.cleanupOpId) sha=$($body.receiptDigest)"
+  }
+ }
+ if($op -notin 'health','hello','queryExecution','queryResult','queryCleanupReceipt'){$script:lastBusy=NowMs}
+ return $answer
+}
+function AnswerRequest($q,$context){
+ try{
+  if($q.op -cin 'inspect','ensure','shutdown'){return PowerRequest $q}
+  return GuestRequest $q $context
+ }catch{
+  $why=$_.Exception.Message
+  if(!$context -or !$context.runBinding -or $context.crossed -or $why -cnotin 'HOST_PREP_DEADLINE','WORKER_STALE','PEER_QUERY_FAILED',
+    'WORKER_IDENTITY','SCM_NOT_RUNNING','REGISTRATION','ADMIN_PAUSED','HOST_INVENTORY','TOOLS'){throw}
+  return SettleRunNotSent $context $q $why
+ }
+}
+function ServeOne {
+ $clock=[Diagnostics.Stopwatch]::StartNew()
+ [uint32]$client=0
+ Need ([E1Local]::GetNamedPipeClientProcessId($pipe.SafePipeHandle,[ref]$client)) 'PIPE_PEER'
+ $identity=CheckPeer $client
+ $peerMs=$clock.ElapsedMilliseconds
+ $id=Line 40
+ Need ($id -cmatch '^[a-f0-9-]{36}$' -and [guid]$id -ne [guid]::Empty) 'CHALLENGE'
+ $nonce=[guid]::NewGuid().ToString('N')
+ SendLine "$nonce $(Mac "server/$id/$nonce")"
+ $parts=(Line 600000).Split(' ')
+ Need ($parts.Count -eq 2 -and $parts[1] -cmatch '^[a-f0-9]{64}$' -and
+  [E1Local]::Equal([Convert]::FromHexString($parts[1]),
+   [Convert]::FromHexString((Mac "worker/$nonce/$($parts[0])")))) 'MAC'
+ $m=$utf.GetString([Convert]::FromBase64String($parts[0]))|ConvertFrom-Json -Depth 12 -DateKind String -AsHashtable
+ Need ($m.Count -eq 4 -and $m.id -ceq $id -and $m.pid -eq $client) 'CLIENT'
+ $ownerClock=[Diagnostics.Stopwatch]::StartNew()
+ VerifyOwner $m
+ $q=$m.q
+ $context=$null
+ if($q.Contains('rpcBudgetMs')){
+  Need ($q.Count -eq 8 -and $q.rpcBudgetMs -is [long] -and $q.rpcBudgetMs -gt 100 -and $q.rpcBudgetMs -le 9500 -and
+    $q.deadlineUtc -le (NowMs)+15000 -and $q.op -cnotin 'inspect','ensure','shutdown') 'HOST_BUDGET'
+  $context=@{prepareUntil=$q.deadlineUtc;rpcBudget=$q.rpcBudgetMs;runBinding=$null;crossed=$false;intentWritten=$false;
+    timing=[ordered]@{peerMs=$peerMs;ownerMs=$ownerClock.ElapsedMilliseconds}}
+  [void]$q.Remove('rpcBudgetMs')
+ }
+ $bound=if($q.op -ceq 'projectV2'){600000}else{Need ($parts[0].Length+66 -le 32768) 'PIPE_SIZE';60000}
+ try{$answer=AnswerRequest $q $context}finally{
+  if($context){
+   $context.timing.totalMs=$clock.ElapsedMilliseconds
+   Record ("HOST_TIMING op=$($q.op) id=$($q.requestId) "+($context.timing|ConvertTo-Json -Compress))
+  }
+ }
+ if($context -and !$answer.Contains('notSent')){$answer.hostTiming=$context.timing}
+ $data64=[Convert]::ToBase64String($utf.GetBytes(($answer|ConvertTo-Json -Depth 12 -Compress)))
+ SendLine "$data64 $(Mac "reply/$id/$data64")" $bound
+ # DisconnectNamedPipe can discard unread bytes. The worker ends this one-RPC
+ # stream only after authenticating the complete response. Never replay on loss.
+ $tail=[byte[]]::new(1)
+ $closed=$pipe.ReadAsync($tail,0,1)
+ Need ($closed.Wait(2500) -and $closed.Result -eq 0) 'REPLY_DRAIN'
+ Record "DRAIN op=$($q.op) id=$($q.requestId) bytes=$($data64.Length)"
+}
+try{
+ Private $root
+ Private $tools
+ # Create the private journal directory before listening, never during run.
+ $attemptRoot="$root\attempts"
+ if(!(Test-Path -LiteralPath $attemptRoot)){
+  Need (!(Test-Path -LiteralPath $active)) 'MISSING_ATTEMPT_STORE'
+  $null=[IO.Directory]::CreateDirectory($attemptRoot)
+ }
+ Private $attemptRoot
+ Need (Test-Path -LiteralPath $attemptRoot -PathType Container) 'ATTEMPT_STORE'
+ Private "$root\tools.adapter.sha256"
+ Need ((Digest $PSCommandPath) -ceq [IO.File]::ReadAllText("$root\tools.adapter.sha256") -and
+   (Digest "$tools\C1Channel.cs") -ceq '@@VH_HEX_5@@') 'F_DRIFT'
+ $approvedHostRelease=PersonalHostRelease
+ $activeHash=$approvedHostRelease.record.manifestSha256
+ $hostReleaseHash=$approvedHostRelease.sha256
+ VerifyFiles
+ Protection
+ Record "HOST_RELEASE commit=$($approvedHostRelease.record.sourceCommit) manifest=$activeHash"
+ OwnVm
+ $domainHash=$null
+ $domain=$null
+ if(Test-Path -LiteralPath "$root\domain.current.json"){
+  Private "$root\domain.current.json"
+  $domainHash=Digest "$root\domain.current.json"
+  $domain=Json "$root\domain.current.json"
+  Need ($domain.oldStoreId -ceq $guestDb -and [guid]$domain.storeId -ne [guid]::Empty -and $domain.storeId -cne $guestDb -and
+   [guid]$domain.deploymentId -ne [guid]::Empty -and $domain.deploymentId -cne $prior.deploymentId -and
+   $domain.vmId -ceq "$vmId" -and $domain.dbId -ceq $jobDb -and $domain.release -ceq $activeHash.ToLowerInvariant() -and
+   $domain.pair -ceq (Digest $drPin).ToLowerInvariant() -and $domain.floorEpoch -is [long] -and $domain.floorEpoch -gt 18) 'DOMAIN_RELEASE'
+  $guestDb=$domain.storeId
+  $script:prior.deploymentId=$domain.deploymentId
+ }
+ $policy=Json $grantFile
+ $policyHash=Digest $grantFile
+ PermitScope $policy
+ if($domain){
+  Need ($domain.permitHash -ceq $policyHash.ToLowerInvariant() -and $policy.id -ceq $domain.permitId -and
+   $policy.revision -eq $domain.revision -and (Digest "$originalRoot\channel.key").ToLowerInvariant() -ceq $domain.taskKey) 'DOMAIN_POLICY'
+ }
+ DemandGrant
+ $installed=@{storeId=$guestDb}
+ $key=[IO.File]::ReadAllBytes("$originalRoot\channel.key")
+ $ipc=[IO.File]::ReadAllBytes("$linux\config\ipc.key")
+ Need ($ipc.Length -eq 32 -and $key.Length -eq 32) 'KEY_SIZE'
+ Add-Type -Path "$tools\C1Channel.cs"
+ $high=if($domain){$domain.initialHigh}else{125}
+ $lastBusy=NowMs
+ $w=Get-ChildItem $root -File -Filter 'writer-*.json'|Sort-Object {[long]($_.BaseName.Substring(7))} -Descending|Select-Object -First 1
+ $last=Json $w.FullName
+ $pin=$last.pin;$lastIdentity=$last.identity
+ Need ($pin.controllerEpoch -ge 11 -and $w.BaseName -ceq "writer-$($pin.controllerEpoch)") 'WRITER_LEDGER'
+ if($domain){Need ($pin.controllerEpoch -ge $domain.floorEpoch -and $pin.deploymentId -ceq $domain.deploymentId) 'DOMAIN_WRITER'}
+ # Hash under the original read lock before accepting the first 30s power RPC.
+ $cold=[Diagnostics.Stopwatch]::StartNew()
+ $diskTiming=[ordered]@{adapterInitMs=$initializing.ElapsedMilliseconds}
+ Record 'DISK_READY_BEGIN check=InventoryD'
+ $null=InventoryD $diskTiming
+ DemandGrant
+ Need (!(Test-Path $root\stop) -and $script:parentRead.CanRead) 'START_INTERLOCK'
+ Record "DISK_READY checkMs=$($cold.ElapsedMilliseconds) sha=$script:parentDigest"
+ Record ("DISK_TIMING " + ($diskTiming | ConvertTo-Json -Compress))
+ $pipe=OpenEndpoint
+ Record "ONLINE pid=$PID epoch=$($pin.controllerEpoch) permit=PERMANENT revision=$($policy.revision)"
+ while($true){
+  $pending=$pipe.WaitForConnectionAsync()
+  $stoppedAt=$null
+  while(!$pending.Wait(1000)){
+   DemandGrant
+   if(Test-Path "$root\stop"){Record 'OFFLINE';exit 0}
+   $s=FixedRegistration Linux
+   if($s.State -ne 'Stopped' -or $s.ExitCode -ne 0){$stoppedAt=$null;continue}
+   if(!$stoppedAt){$stoppedAt=NowMs;$serviceStoppedAt=[Diagnostics.Stopwatch]::StartNew();continue}
+   if((NowMs)-$stoppedAt -lt 8000 -or (Test-Path $active) -or (Test-Path $powerPending)){continue}
+   if((InventoryD).State -eq 'Off' -and (FixedRegistration Linux).State -eq 'Stopped' -and !$pending.IsCompleted){
+    Record "IDLE_EXIT epoch=$($pin.controllerEpoch) observedStoppedMs=$($serviceStoppedAt.ElapsedMilliseconds)"
+    exit 0
+   }
+  }
+  $pending.GetAwaiter().GetResult() | Out-Null
+  try{ServeOne}
+  catch{
+   $why=if($_.Exception.Message -cmatch '^[A-Z_]{2,48}$'){$_.Exception.Message}else{$_.Exception.GetType().Name}
+   Record "DENY reason=$why inner=$($_.Exception.GetBaseException().GetType().Name) line=$($_.InvocationInfo.ScriptLineNumber) hr=$($_.Exception.HResult)"
+  }finally{
+   # After a successful accept, EOF can make IsConnected false while the
+   # native instance is still broken. Reset it before the next bounded RPC.
+   $pipe.Disconnect()
+  }
+  DemandGrant
+ }
+}catch{
+ if($root -and (Test-Path $root)){
+  $code=$_.Exception.Message
+  if($code -cnotin 'HOST_RELEASE','HOST_RELEASE_PIN','PROTECTION','F_DRIFT','INSTALLED_HASH','REGISTRATION','WORKER_IDENTITY'){$code='UNCLASSIFIED'}
+  Record "ADAPTER_EXIT code=$code line=$($_.InvocationInfo.ScriptLineNumber) type=$($_.Exception.GetType().Name) inner=$($_.Exception.GetBaseException().GetType().Name) hr=$($_.Exception.GetBaseException().HResult)"
+ }
+ if(!(Test-Path $grantFile) -or (Test-Path "$root\revoked") -or (Test-Path "$linux\config\dev.revoked")){exit 0}
+ exit 1
+}finally{if($script:parentRead){$script:parentRead.Dispose()};if($pipe){$pipe.Dispose()};if($lease){$lease.Dispose()}}

@@ -1,0 +1,512 @@
+#requires -Version 5.1
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$BuildDirectory, [Parameter(Mandatory)][string]$EvidenceRoot,
+    [switch]$UpdateWindowsStatus, [switch]$CaptureTrace, [switch]$AppContainerDiagnostic, [switch]$VmSessionDiagnostic,
+    [pscredential]$GuestCredential, [string]$VmSessionDisk)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$fixture = Join-Path (Split-Path -Parent $PSScriptRoot) 'test\windows-offline-project'
+$probeBin = '@@VH_HOST_ROOT_1@@\VirtualHypoV3-Windows\SupervisorProbe'
+$stage = '@@VH_HOST_ROOT_2@@\VirtualHypoV3-Windows\probe'
+$baseDisk = '@@VH_LOCATION_3@@\@@VH_HOSTNAME_4@@\recovery\windows-base.vhdx'
+$expectedDisk = $baseDisk
+if ($VmSessionDisk) {
+    $sessionRoot = '@@VH_LOCATION_5@@\@@VH_HOSTNAME_6@@\session-disks'
+    if (-not $VmSessionDiagnostic -or [IO.Path]::GetDirectoryName($VmSessionDisk) -ine $sessionRoot -or
+        [IO.Path]::GetFileName($VmSessionDisk) -cnotmatch '^run-[0-9a-f]{32}\.vhdx$') {
+        throw 'Unexpected diagnostic session disk path.'
+    }
+    $expectedDisk = $VmSessionDisk
+}
+$build = 'VirtualHypo.Windows.dll','VirtualHypo.Windows.deps.json','VirtualHypo.Windows.runtimeconfig.json'
+$inputs = 'data\sample.bin','native\identity-probe.c','native\sum.cpp','native\sum.h','check.py','check.mjs',
+    'managed\Sample.csproj','managed\Program.cs','nuget.config'
+$files = @(foreach ($name in $build+$inputs) {
+    $binary = $name -in $build
+    $root = if ($binary) { $BuildDirectory } else { $fixture }
+    [ordered]@{Path=$name;SHA256=(Get-FileHash -LiteralPath (Join-Path $root $name)).Hash;Binary=$binary}
+})
+$manifest = ConvertTo-Json -InputObject $files -Compress
+$log = Join-Path $EvidenceRoot 'windows-supervisor-probe.log'
+function Report([string]$Message) {
+    Add-Content -LiteralPath $log -Value ('{0:o} {1}' -f [DateTimeOffset]::Now,$Message)
+}
+
+$session = $null
+$credential = $null
+try {
+    $vm = Get-VM -Id ([guid]'@@VH_GUID_7@@')
+    if ($vm.Name -cne '@@VH_HOSTNAME_8@@' -or @(Get-VMNetworkAdapter -VM $vm).Count) {
+        throw 'Expected the approved isolated Windows Guest.'
+    }
+    $started = $false
+    $bootTimer = $null
+    if ($VmSessionDiagnostic) {
+        if ($AppContainerDiagnostic -or $UpdateWindowsStatus) { throw 'Conflicting fixed diagnostic modes.' }
+        $disks = @(Get-VMHardDiskDrive -VM $vm)
+        if ($disks.Count -ne 1 -or $disks[0].Path -ine $expectedDisk -or
+            $vm.AutomaticCheckpointsEnabled -or @(Get-VMSnapshot -VM $vm).Count) {
+            throw 'Unexpected Windows diagnostic disk topology.'
+        }
+        if ($VmSessionDisk) {
+            $childInfo = Get-VHD -Path $expectedDisk
+            if ($childInfo.ParentPath -ine $baseDisk -or $childInfo.VhdType -ne 'Differencing' -or
+                -not (Get-Item -LiteralPath $baseDisk).IsReadOnly) {
+                throw 'The diagnostic session disk does not use the protected base.'
+            }
+        }
+        if ($vm.State -eq 'Off') {
+            Report 'Starting the approved Windows Guest for the fixed diagnostic.'
+            $bootTimer = [Diagnostics.Stopwatch]::StartNew()
+            Start-VM -VM $vm -ErrorAction Stop | Out-Null
+            $vm = Get-VM -Id $vm.Id
+            $started = $true
+        }
+    }
+    if ($vm.State -ne 'Running') { throw ('Unexpected Windows VM state: ' + $vm.State) }
+    if ($UpdateWindowsStatus) {
+        $service = Get-CimInstance Win32_Service -Filter "Name='VirtualHypoV3-A2-Windows'"
+        $app = '@@VH_HOST_ROOT_9@@\VirtualHypoV3-Windows03\Controller'
+        $exe = Join-Path $app 'build\VhController-R1.exe'
+        $expected = '"' + $exe + '" scm a2 windows'
+        if ($service.PathName -cne $expected -or $service.StartName -ine 'NT SERVICE\VirtualHypoV3-A2-Windows' -or
+            (Get-FileHash -LiteralPath $exe).Hash -cne '@@VH_HEX_10@@') {
+            throw 'Unexpected Windows R1 deployment for the status update.'
+        }
+        $workerFile = Join-Path $app 'src\service-core.mjs'
+        $source = Join-Path (Split-Path -Parent $PSScriptRoot) 'src\service-core.mjs'
+        $backup = Join-Path $EvidenceRoot ('service-core-before-' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ') + '.mjs')
+        Copy-Item -LiteralPath $workerFile -Destination $backup
+        try {
+            if ((Get-Service -Name $service.Name).Status -eq 'Running') { Stop-Service -Name $service.Name }
+            Copy-Item -LiteralPath $source -Destination $workerFile -Force
+            if ((Get-FileHash -LiteralPath $workerFile).Hash -cne (Get-FileHash -LiteralPath $source).Hash) {
+                throw 'Windows Worker status update digest mismatch.'
+            }
+            Start-Service -Name $service.Name
+        } catch {
+            Copy-Item -LiteralPath $backup -Destination $workerFile -Force
+            Start-Service -Name $service.Name -ErrorAction SilentlyContinue
+            throw
+        }
+        Report 'Windows-only Worker status updated. R1 bytes unchanged.'
+    }
+    $credential = $GuestCredential
+    if (-not $credential) {
+        Report 'Waiting for owner credentials.'
+        $credential = Get-Credential -UserName '@@VH_HOSTNAME_11@@\@@VH_SERVICE_ACCOUNT_12@@' -Message 'Enter the Guest-local password for the isolated task-supervisor probe.'
+    }
+    if (-not $credential -or $credential.UserName -ine '@@VH_HOSTNAME_13@@\@@VH_SERVICE_ACCOUNT_14@@') { throw 'Expected Guest-local @@VH_SERVICE_ACCOUNT_15@@.' }
+    if ($started) {
+        $readyBy = (Get-Date).AddSeconds(100)
+        do {
+            try { $session = New-PSSession -VMId $vm.Id -Credential $credential }
+            catch {
+                if ((Get-Date) -ge $readyBy) { throw }
+                Start-Sleep -Seconds 4
+            }
+        } until ($session)
+    } else {
+        $session = New-PSSession -VMId $vm.Id -Credential $credential
+    }
+    Remove-Variable credential
+    $bootReadyMs = if ($bootTimer) { $bootTimer.ElapsedMilliseconds } else { $null }
+    if ($VmSessionDiagnostic) {
+        $disk = @(Get-VMHardDiskDrive -VM $vm)
+        if ($disk.Count -ne 1 -or $disk[0].Path -ine $expectedDisk -or
+            @(Get-VMSnapshot -VM $vm).Count -ne 0 -or $vm.AutomaticCheckpointsEnabled) {
+            throw 'Unexpected VM disk topology for diagnostics.'
+        }
+        $vhdInfo = Get-VHD -Path $disk[0].Path
+        $securityInfo = Get-VMSecurity -VM $vm
+        $firmware = Get-VMFirmware -VM $vm
+        $hostVolume = Get-Volume -DriveLetter @@VH_DRIVE_16@@
+        $guestBaseline = Invoke-Command -Session $session -ScriptBlock {
+            $ErrorActionPreference = 'Stop'
+            $activation = @(Get-CimInstance -ClassName SoftwareLicensingProduct -Filter "ApplicationID='55c92734-d682-4d71-983e-d6ec3f16059f' AND PartialProductKey IS NOT NULL" |
+                Select-Object Name,LicenseStatus)
+            $os = Get-CimInstance -ClassName Win32_OperatingSystem
+            $bitLocker = Get-BitLockerVolume -MountPoint $env:SystemDrive
+            $tpm = Get-Tpm
+            $endorsementHash = $null
+            $endorsementError = $null
+            try {
+                $endorsement = Get-TpmEndorsementKeyInfo -HashAlgorithm Sha256
+                if ($endorsement.IsPresent) { $endorsementHash = [string]$endorsement.PublicKeyHash }
+            } catch { $endorsementError = $_.Exception.GetType().Name }
+            $direct = Get-Service vmicvmsession
+            $winRe = & "$env:SystemRoot\System32\reagentc.exe" /info
+            [ordered]@{
+                OperatingSystem = $os.Caption; Build = $os.BuildNumber; Activation = $activation
+                BitLocker = [ordered]@{VolumeStatus=[string]$bitLocker.VolumeStatus;ProtectionStatus=[string]$bitLocker.ProtectionStatus
+                    EncryptionPercentage=$bitLocker.EncryptionPercentage;LockStatus=[string]$bitLocker.LockStatus
+                    ProtectorTypes=@($bitLocker.KeyProtector | ForEach-Object { [string]$_.KeyProtectorType })}
+                TPM = $tpm | Select-Object TpmPresent,TpmReady,TpmEnabled,TpmActivated
+                TpmEndorsementKeyDigest = $endorsementHash
+                TpmEndorsementReadError = $endorsementError
+                SecureBoot = Confirm-SecureBootUEFI
+                WinRE = [ordered]@{ExitCode=$LASTEXITCODE;Information=@($winRe)}
+                PowerShellDirectService = [ordered]@{Name=$direct.Name;Status=[string]$direct.Status;StartType=[string]$direct.StartType}
+            }
+        }
+        [ordered]@{
+            Stage='VM_SESSION_READ_ONLY_BASELINE'; VMId=[string]$vm.Id; Name=$vm.Name; Adapters=0
+            BootToPowerShellDirectMs=$bootReadyMs
+            AutomaticCheckpoints=$vm.AutomaticCheckpointsEnabled; Checkpoints=0; VMGeneration=$vm.Generation
+            DiskLocation=$disk[0] | Select-Object ControllerType,ControllerNumber,ControllerLocation
+            Disk=$vhdInfo | Select-Object Path,VhdFormat,VhdType,Size,FileSize,DiskIdentifier,ParentPath,Attached
+            HostVolume=$hostVolume | Select-Object FileSystem,Size,SizeRemaining
+            Security=$securityInfo | Select-Object TpmEnabled,Shielded,EncryptStateAndVmMigrationTraffic
+            Firmware=$firmware | Select-Object SecureBoot,SecureBootTemplate
+            Guest=$guestBaseline
+        } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $EvidenceRoot 'windows-vm-session-baseline.json') -Encoding UTF8
+        Report 'Read-only hardware, activation and recovery baseline saved.'
+    }
+    Invoke-Command -Session $session -ArgumentList $stage,$probeBin,$manifest -ScriptBlock {
+        param($stage,$bin,$manifest)
+        $ErrorActionPreference='Stop'
+        if ($env:COMPUTERNAME -ine '@@VH_HOSTNAME_17@@' -or (Get-Volume -DriveLetter @@VH_DRIVE_18@@ -ErrorAction SilentlyContinue) -or
+            (Get-ScheduledTask -TaskName 'VirtualHypoV3-Windows-SupervisorProbe' -ErrorAction SilentlyContinue)) {
+            throw 'Guest identity, schedule or drive-letter conflict.'
+        }
+        foreach ($path in $stage,$bin) {
+            $directory = New-Item -Path $path -ItemType Directory -Force
+            if ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected reparse point.' }
+            & "$env:SystemRoot\System32\icacls.exe" $path /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)(F)' '*S-1-5-32-544:(OI)(CI)(F)' | Out-Null
+            if ($LASTEXITCODE) { throw 'Probe directory ACL failed.' }
+        }
+        foreach ($entry in (ConvertFrom-Json -InputObject $manifest)) {
+            if (-not $entry.Binary) {
+                $null = New-Item -Path (Split-Path -Parent (Join-Path $stage ('input\' + $entry.Path))) -ItemType Directory -Force
+            }
+        }
+    }
+    foreach ($entry in $files) {
+        $source = if ($entry.Binary) { $BuildDirectory } else { $fixture }
+        $target = if ($entry.Binary) { Join-Path $probeBin $entry.Path } else { Join-Path $stage ('input\' + $entry.Path) }
+        Copy-Item -LiteralPath (Join-Path $source $entry.Path) -Destination $target -ToSession $session
+    }
+
+    Report 'Validating files and preparing the bounded Guest workspace.'
+    $result = Invoke-Command -Session $session -ArgumentList $stage,$probeBin,$manifest,([bool]$CaptureTrace),([bool]$AppContainerDiagnostic),([bool]$VmSessionDiagnostic) -ScriptBlock {
+        param($stage,$bin,$manifest,$captureTrace,$appContainerDiagnostic,$vmSessionDiagnostic)
+        $ErrorActionPreference='Stop'
+        function Invoke-FixedBuild($file, $arguments, $label) {
+            Write-Output ('Preparing ' + $label + '.')
+            $start = [Diagnostics.ProcessStartInfo]::new($file,($arguments -join ' '))
+            $start.WorkingDirectory = $stage
+            $start.UseShellExecute = $false
+            $start.CreateNoWindow = $true
+            $start.RedirectStandardInput = $true
+            $start.RedirectStandardOutput = $true
+            $start.RedirectStandardError = $true
+            $buildProcess = [Diagnostics.Process]::Start($start)
+            try {
+                $buildProcess.StandardInput.Close()
+                $stdout = $buildProcess.StandardOutput.ReadToEndAsync()
+                $stderr = $buildProcess.StandardError.ReadToEndAsync()
+                if (-not $buildProcess.WaitForExit(90000)) {
+                    if (-not $buildProcess.HasExited) { $buildProcess.Kill() }
+                    throw "$label timed out."
+                }
+                $exitCode = $buildProcess.ExitCode
+                if ($exitCode -ne 0) {
+                    $details = foreach ($stream in $stdout,$stderr) {
+                        if ($stream.Wait(3000)) { $stream.Result -split '\r?\n' | Select-Object -Last 12 }
+                    }
+                    throw "$label failed ($exitCode): $($details -join ' ')"
+                }
+            } finally { $buildProcess.Dispose() }
+        }
+        $entries=ConvertFrom-Json -InputObject $manifest
+        foreach ($entry in $entries) {
+            $base=if ($entry.Binary) {$bin} else {Join-Path $stage 'input'}
+            if ((Get-FileHash -LiteralPath (Join-Path $base $entry.Path)).Hash -cne $entry.SHA256) { throw 'Guest probe file mismatch.' }
+        }
+        $vhd=Join-Path $stage 'workspace.vhdx'
+        $receipt=Join-Path $stage 'isolated-task.json'
+        $diskPartInput=Join-Path $stage 'create.txt'
+        if (Test-Path -LiteralPath $vhd) { throw 'Previous probe workspace requires reconciliation.' }
+        if (Test-Path -LiteralPath $receipt) {
+            $previous = Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
+            if ($previous.scope -cne 'GUEST_SUPERVISOR_ONLY' -or (Get-Volume -DriveLetter @@VH_DRIVE_19@@ -ErrorAction SilentlyContinue)) {
+                throw 'Previous Guest proof is not eligible for reuse of its receipt path.'
+            }
+            Move-Item -LiteralPath $receipt -Destination (Join-Path $stage ('isolated-task-' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ') + '.json'))
+        }
+        $dotnet='@@VH_HOST_ROOT_20@@\VirtualHypoV3-Windows\Tools\dotnet\dotnet.exe'
+        $dll=Join-Path $bin 'VirtualHypo.Windows.dll'
+        $packageSid=$null
+        $packageMarker=Join-Path $stage 'appcontainer-diagnostic.once'
+        if (Test-Path -LiteralPath $packageMarker) { throw 'Existing AppContainer diagnostic marker needs reconciliation.' }
+        if ($appContainerDiagnostic) {
+            $packageSid=(& $dotnet $dll diagnostic-appcontainer-sid).Trim()
+            if ($LASTEXITCODE -or $packageSid -notmatch '^S-1-15-2-(?:\d+-){6}\d+$') { throw 'Unexpected diagnostic AppContainer SID.' }
+        }
+        $description='VirtualHypo V3 local restricted task identity'
+        $name='vh3task'
+        $account=Get-LocalUser -Name $name -ErrorAction SilentlyContinue
+        if ($account -and ($account.Description -cne $description -or -not $account.Enabled)) {
+            throw 'Existing task account is disabled or has a different owner.'
+        }
+        if (-not $account) {
+            $random=New-Object byte[] 32
+            $rng=[Security.Cryptography.RandomNumberGenerator]::Create()
+            $rng.GetBytes($random)
+            $rng.Dispose()
+            $password=[Convert]::ToBase64String($random)+'a!4'
+            [Array]::Clear($random,0,$random.Length)
+            $secure=ConvertTo-SecureString $password -AsPlainText -Force
+            try {
+                $account=New-LocalUser -Name $name -Description $description -Password $secure -AccountNeverExpires -PasswordNeverExpires -UserMayNotChangePassword
+                Add-LocalGroupMember -SID ([Security.Principal.SecurityIdentifier]'S-1-5-32-545') -Member $account
+                $start=[Diagnostics.ProcessStartInfo]::new($dotnet,('"' + $dll + '" enroll-task'))
+                $start.UseShellExecute=$false
+                $start.RedirectStandardInput=$true
+                $start.RedirectStandardError=$true
+                $start.CreateNoWindow=$true
+                $process=[Diagnostics.Process]::Start($start)
+                try {
+                    $process.StandardInput.WriteLine($password)
+                    $process.StandardInput.Close()
+                    $detail=$process.StandardError.ReadToEnd()
+                    if (-not $process.WaitForExit(10000) -or $process.ExitCode) { throw "Guest task enrollment failed: $detail" }
+                } finally { $process.Dispose() }
+            } finally {
+                $secure.Dispose()
+                Remove-Variable password
+            }
+        }
+        if (Get-LocalGroupMember -SID ([Security.Principal.SecurityIdentifier]'S-1-5-32-544') | Where-Object {$_.SID.Value -eq $account.SID.Value}) {
+            throw 'Task account is a local administrator.'
+        }
+
+        $nativeRoot=Join-Path $stage 'native'
+        $null=New-Item -Path $nativeRoot -ItemType Directory -Force
+        if ((Get-Item -LiteralPath $nativeRoot).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected native probe path.' }
+        $native=Join-Path $nativeRoot 'fixed-probe.exe'
+        $vcRoot = '@@VH_HOST_ROOT_21@@\VirtualHypoV3-Windows\BuildTools\VC\Tools\MSVC'
+        $compilerPaths = @(Get-Item -Path (Join-Path $vcRoot '*\bin\Hostx64\x64\cl.exe'))
+        if ($compilerPaths.Count -ne 1) { throw 'Unexpected installed MSVC compiler inventory.' }
+        $compilerPath = $compilerPaths[0].FullName
+        $compilerRoot = $compilerPaths[0].Directory.Parent.Parent.Parent.FullName
+        $sdkRoot = '@@VH_PROGRAM_ROOT_22@@\Windows Kits\10'
+        $sdkHeaders = @(Get-Item -Path (Join-Path $sdkRoot 'Include\*\ucrt\stdio.h') |
+            Where-Object { Test-Path -LiteralPath (Join-Path $sdkRoot ('Lib\' + $_.Directory.Parent.Name + '\um\x64\kernel32.lib')) } |
+            Sort-Object { [version]$_.Directory.Parent.Name } -Descending)
+        if (-not $sdkHeaders.Count) { throw 'The fixed native probe requires the installed Windows SDK.' }
+        $includePath = $sdkHeaders[0].Directory.Parent.FullName
+        $libPath = Join-Path $sdkRoot ('Lib\' + $sdkHeaders[0].Directory.Parent.Name)
+        $env:INCLUDE = (Join-Path $compilerRoot 'include'),(Join-Path $includePath 'ucrt'),
+            (Join-Path $includePath 'shared'),(Join-Path $includePath 'um') -join ';'
+        $env:LIB = (Join-Path $compilerRoot 'lib\x64'),(Join-Path $libPath 'ucrt\x64'),
+            (Join-Path $libPath 'um\x64') -join ';'
+        $env:PATH = $compilerPaths[0].Directory.FullName + ';' + $env:SystemRoot + '\System32'
+        $sourceFile=Join-Path $stage 'input\native\identity-probe.c'
+        $nativeArgs = @('/nologo /MT /W4',('/Fe:"' + $native + '"'),('/Fo:"' + (Join-Path $nativeRoot 'fixed-probe.obj') + '"'),
+            ('"' + $sourceFile + '"'), 'advapi32.lib')
+        Invoke-FixedBuild $compilerPath $nativeArgs 'native-probe'
+        if (-not (Test-Path -LiteralPath $native -PathType Leaf)) { throw 'Guest native probe build produced no executable.' }
+        & "$env:SystemRoot\System32\icacls.exe" $native /grant:r ('*' + $account.SID.Value + ':(RX)') | Out-Null
+        if ($LASTEXITCODE) { throw 'Could not grant read-execute on the fixed native probe.' }
+        foreach ($parent in $stage,$nativeRoot) {
+            & "$env:SystemRoot\System32\icacls.exe" $parent /grant:r ('*' + $account.SID.Value + ':(X)') | Out-Null
+            if ($LASTEXITCODE) { throw 'Could not grant traversal to the fixed native probe.' }
+        }
+        if ($packageSid) {
+            & "$env:SystemRoot\System32\icacls.exe" $native /grant:r ('*' + $packageSid + ':(RX)') | Out-Null
+            if ($LASTEXITCODE) { throw 'AppContainer fixed probe read-execute failed.' }
+            foreach ($parent in $stage,$nativeRoot) {
+                & "$env:SystemRoot\System32\icacls.exe" $parent /grant:r ('*' + $packageSid + ':(X)') | Out-Null
+                if ($LASTEXITCODE) { throw 'AppContainer fixed probe traversal failed.' }
+            }
+        }
+
+        $runtime = Join-Path $stage 'managed-runtime'
+        $inputRoot = Join-Path $stage 'input'
+        $env:DOTNET_CLI_HOME = $stage
+        $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
+        $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+        $managedProject = Join-Path $inputRoot 'managed\Sample.csproj'
+        $nugetConfig = Join-Path $inputRoot 'nuget.config'
+        $managedArgs = @('build', ('"' + $managedProject + '"'), '--configuration Release --nologo --configfile',
+            ('"' + $nugetConfig + '"'), '-p:NuGetAudit=false --disable-build-servers -o', ('"' + $runtime + '"'))
+        if (-not $vmSessionDiagnostic) { Invoke-FixedBuild $dotnet $managedArgs 'managed-probe' }
+
+        $task='VirtualHypoV3-Windows-SupervisorProbe'
+        $registered=$false
+        $traceActive=$false
+        $traceName='VirtualHypoV3-GuestAccessProbe'
+        $traceFile=Join-Path $stage ('access-' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ') + '.etl')
+        $providers=Join-Path $stage 'access-providers.txt'
+        $traceStatus='NOT_STARTED'
+        try {
+            Set-Content -LiteralPath $diskPartInput -Value ('create vdisk file="' + $vhd + '" maximum=128 type=expandable') -Encoding ascii
+            & "$env:SystemRoot\System32\diskpart.exe" /s $diskPartInput | Out-Null
+            if ($LASTEXITCODE -or -not (Test-Path -LiteralPath $vhd -PathType Leaf)) { throw 'Temporary disk creation failed.' }
+            # The VM-session fixture exercises delete-on-close and executes freshly built images.
+            # Only this temporary device gains FILE_EXECUTE and DELETE. The @@VH_WORKDIR_23@@\ root remains RX.
+            $fileMask=if ($vmSessionDiagnostic) {'0x1301BF'} else {'0x12019F'}
+            $surfaceSddl='D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;' + $fileMask + ';;;' + $account.SID.Value + ')'
+            if ($packageSid) { $surfaceSddl += '(A;;0x12019F;;;' + $packageSid + ')' }
+            @(('select vdisk file="' + $vhd + '"'), ('attach vdisk sd=' + $surfaceSddl)) |
+                Set-Content -LiteralPath $diskPartInput -Encoding ascii
+            & "$env:SystemRoot\System32\diskpart.exe" /s $diskPartInput | Out-Null
+            if ($LASTEXITCODE) { throw 'Attaching the scoped probe disk failed.' }
+            $image=Get-DiskImage -ImagePath $vhd
+            if (-not $image.Attached) { throw 'Probe disk is not attached.' }
+            $disk=@($image | Get-Disk)
+            if ($disk.Count -ne 1 -or $disk[0].IsBoot -or $disk[0].IsSystem -or $disk[0].Size -gt 128MB -or
+                $disk[0].PartitionStyle -ne 'RAW') { throw 'Unexpected temporary disk identity.' }
+            Initialize-Disk -InputObject $disk[0] -PartitionStyle GPT -Confirm:$false
+            $null=New-Partition -DiskNumber $disk[0].Number -UseMaximumSize -DriveLetter @@VH_DRIVE_24@@
+            if ((Get-Partition -DriveLetter @@VH_DRIVE_25@@).DiskNumber -ne $disk[0].Number) { throw 'Temporary drive identity mismatch.' }
+            Format-Volume -DriveLetter @@VH_DRIVE_26@@ -FileSystem NTFS -NewFileSystemLabel 'VH3Probe' -Confirm:$false | Out-Null
+            & "$env:SystemRoot\System32\icacls.exe" '@@VH_WORKDIR_27@@\' /grant:r ('*' + $account.SID.Value + ':(RX)') | Out-Null
+            if ($LASTEXITCODE) { throw 'Temporary drive traversal ACL failed.' }
+            $workspace='@@VH_WORKDIR_28@@\job'
+            $null=New-Item -Path $workspace -ItemType Directory
+            & "$env:SystemRoot\System32\icacls.exe" $workspace /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)(F)' '*S-1-5-32-544:(OI)(CI)(F)' ('*' + $account.SID.Value + ':(OI)(CI)(M)') | Out-Null
+            if ($LASTEXITCODE) { throw 'Workspace ACL failed.' }
+            if ($packageSid) {
+                & "$env:SystemRoot\System32\icacls.exe" '@@VH_WORKDIR_29@@\' /grant:r ('*' + $packageSid + ':(RX)') | Out-Null
+                if ($LASTEXITCODE) { throw 'AppContainer temporary drive traversal failed.' }
+                & "$env:SystemRoot\System32\icacls.exe" $workspace /grant:r ('*' + $packageSid + ':(OI)(CI)(M)') /setintegritylevel '(OI)(CI)L' | Out-Null
+                if ($LASTEXITCODE) { throw 'AppContainer workspace ACL failed.' }
+                $null=New-Item -Path $packageMarker -ItemType File
+            }
+            foreach ($entry in $entries) {
+                if (-not $entry.Binary) {
+                    $dest=Join-Path $workspace $entry.Path
+                    $null=New-Item -Path (Split-Path -Parent $dest) -ItemType Directory -Force
+                    Copy-Item -LiteralPath (Join-Path $stage ('input\' + $entry.Path)) -Destination $dest
+                }
+            }
+            $null=New-Item -Path (Join-Path $workspace 'profile\Roaming'),(Join-Path $workspace 'profile\Local'),
+                (Join-Path $workspace 'profile\packages'),(Join-Path $workspace 'scratch'),
+                (Join-Path $workspace 'managed-runtime') -ItemType Directory -Force
+            if (-not $vmSessionDiagnostic) {
+                foreach ($leaf in 'Sample.dll','Sample.runtimeconfig.json','Sample.deps.json') {
+                    Copy-Item -LiteralPath (Join-Path $runtime $leaf) -Destination (Join-Path $workspace 'managed-runtime')
+                }
+            }
+            $verb=if ($vmSessionDiagnostic) { 'verify-task-vm-session' } else { 'verify-task' }
+            $action=New-ScheduledTaskAction -Execute $dotnet -Argument ('"' + $dll + '" ' + $verb)
+            $principal=New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+            $null=Register-ScheduledTask -TaskName $task -Action $action -Principal $principal
+            $registered=$true
+            if ($captureTrace) {
+                @('Microsoft-Windows-Kernel-File 0xF0 4',
+                    'Microsoft-Windows-Kernel-Registry 0xB502 4') |
+                    Set-Content -LiteralPath $providers -Encoding ascii
+                $traceArgs=@('create','trace',$traceName,'-ets','-pf',$providers,'-o',$traceFile,'-f','bincirc','-max','32')
+                $traceOutput = & "$env:SystemRoot\System32\logman.exe" @traceArgs
+                $traceActive = $LASTEXITCODE -eq 0
+                $traceStatus = if ($traceActive) { 'COLLECTED' } else { $traceOutput -join ' ' }
+            }
+            Write-Output 'Starting the fixed isolation matrix.'
+            $taskTimer = [Diagnostics.Stopwatch]::StartNew()
+            Start-ScheduledTask -TaskName $task
+            $end=(Get-Date).AddSeconds(420)
+            do {
+                Start-Sleep -Seconds 2
+                $state=(Get-ScheduledTask -TaskName $task).State
+            } while ((-not (Test-Path -LiteralPath $receipt) -or $state -eq 'Running') -and (Get-Date) -lt $end)
+            $taskResult=(Get-ScheduledTaskInfo -TaskName $task).LastTaskResult
+            $taskDurationMs = $taskTimer.ElapsedMilliseconds
+            $observation=if(Test-Path -LiteralPath $receipt){Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json}
+            Write-Output ('Guest supervisor status {0}. Probes recorded {1}.' -f $taskResult,@($observation.observations).Count)
+            if ($observation) { Write-Output ('RECEIPT ' + ($observation | ConvertTo-Json -Depth 9 -Compress)) }
+        } finally {
+            if ($traceActive) { & "$env:SystemRoot\System32\logman.exe" stop $traceName -ets | Out-Null }
+            if ($registered) {
+                if ((Get-ScheduledTask -TaskName $task).State -eq 'Running') { Stop-ScheduledTask -TaskName $task }
+                $limit=(Get-Date).AddSeconds(15)
+                while ((Get-ScheduledTask -TaskName $task).State -eq 'Running' -and (Get-Date) -lt $limit) { Start-Sleep -Seconds 1 }
+                if ((Get-ScheduledTask -TaskName $task).State -eq 'Running') { throw 'Supervisor still running; preserve its workspace.' }
+                Unregister-ScheduledTask -TaskName $task -Confirm:$false
+            }
+            if (Test-Path -LiteralPath $vhd -PathType Leaf) {
+                if ((Get-DiskImage -ImagePath $vhd).Attached) { Dismount-DiskImage -ImagePath $vhd | Out-Null }
+                if ((Get-DiskImage -ImagePath $vhd).Attached) { throw 'Workspace still attached.' }
+                Remove-Item -LiteralPath $vhd
+            }
+            if (Test-Path -LiteralPath $diskPartInput) { Remove-Item -LiteralPath $diskPartInput }
+            if (Test-Path -LiteralPath $providers) { Remove-Item -LiteralPath $providers }
+            if ($packageSid -and (Test-Path -LiteralPath $packageMarker)) { Remove-Item -LiteralPath $packageMarker }
+        }
+        $accessDenied = @()
+        if ($traceActive -and (Test-Path -LiteralPath $traceFile) -and $observation.observations) {
+            $pids = @(foreach ($row in $observation.observations) { if ($row.ProcessId) { [int]$row.ProcessId } })
+            $pidTest = ($pids | ForEach-Object { '@ProcessID=' + $_ }) -join ' or '
+            $xpath = "*[System[Execution[$pidTest]] or (System[Provider[@Name='Microsoft-Windows-Kernel-File'] and (EventID=24 or EventID=76)] and EventData[Data[@Name='Status']='3221225506' or Data[@Name='Status']='0xc0000022' or Data[@Name='Status']='0xC0000022'])]"
+            $irps = @{}
+            try {
+                $accessDenied = @(Get-WinEvent -Path $traceFile -FilterXPath $xpath -Oldest -ErrorAction Stop | ForEach-Object {
+                    $matchesPid = $_.ProcessId -in $pids
+                    if ($matchesPid -or $_.ProviderName -eq 'Microsoft-Windows-Kernel-File' -and $_.Id -in 24,76) {
+                        $xml = [xml]$_.ToXml()
+                        $fields = @{}
+                        foreach ($datum in $xml.Event.EventData.Data) {
+                            if ($datum.Name) { $fields[[string]$datum.Name] = [string]$datum.'#text' }
+                        }
+                        $irp = $fields['Irp']
+                        if (-not $irp) { $irp = $fields['IrpPtr'] }
+                        $object = $fields['FileName']
+                        if (-not $object) { $object = $fields['OpenPath'] }
+                        if (-not $object) { $object = $fields['BaseName'] }
+                        if (-not $object) { $object = $fields['RelativeName'] }
+                        if (-not $object) { $object = $fields['KeyName'] }
+                        if ($matchesPid -and $irp -and $object) {
+                            $irps[$irp] = @{Object=$object; PID=$_.ProcessId}
+                        }
+                        $code = $fields['Status']
+                        if (-not $code) { $code = $fields['NtStatus'] }
+                        if ($code -match '^(0x0*C0000022|3221225506|-1073741790)$' -and ($matchesPid -or ($irp -and $irps.ContainsKey($irp)))) {
+                            $callerPid = $_.ProcessId
+                            if ($irp -and $irps.ContainsKey($irp)) {
+                                $object = $irps[$irp].Object
+                                $callerPid = $irps[$irp].PID
+                            }
+                            [pscustomobject]@{PID=$callerPid;Provider=$_.ProviderName;Event=$_.Id;Status=$code;Object=$object;Fields=$fields}
+                        }
+                    }
+                } | Select-Object -First 100)
+            } catch { $traceStatus = $_.Exception.Message }
+        }
+        [pscustomobject]@{SupervisorTaskResult=$taskResult;TaskDurationMs=$taskDurationMs;GuestEvidence=$observation
+            TraceStatus=$traceStatus;AccessDenied=$accessDenied
+            TemporaryVolumeRemoved=(-not (Get-Volume -DriveLetter @@VH_DRIVE_30@@ -ErrorAction SilentlyContinue) -and -not (Test-Path -LiteralPath $vhd))}
+    } | ForEach-Object {
+        if ($_ -is [string] -and $_.StartsWith('RECEIPT ')) {
+            Set-Content -LiteralPath (Join-Path $EvidenceRoot 'guest-observations.json') -Value $_.Substring(8) -Encoding UTF8
+        } elseif ($_ -is [string]) { Report $_ } else { $_ }
+    }
+    if (@(Get-VMNetworkAdapter -VM $vm).Count) { throw 'Unexpected Guest network adapter.' }
+    [ordered]@{VmId=[string]$vm.Id;Stage='GUEST_SUPERVISOR_ONLY';VerifiedAt=[DateTimeOffset]::Now.ToString('o');Adapters=0;Result=($result | Select-Object SupervisorTaskResult,TaskDurationMs,GuestEvidence,TraceStatus,AccessDenied,TemporaryVolumeRemoved)} |
+        ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $EvidenceRoot 'windows-supervisor-probe.json') -Encoding UTF8
+    Report ('Probe finished. Scheduler result ' + $result.SupervisorTaskResult)
+    if ($result.SupervisorTaskResult -ne 0 -or -not $result.TemporaryVolumeRemoved) {
+        throw 'Guest-only supervisor did not finish or clean up.'
+    }
+    if ($VmSessionDiagnostic) {
+        $probes = @($result.GuestEvidence.observations)
+        $expected = 'cmd','native','powershell','python','node','dotnet_build','dotnet_run',
+            'msvc_compile','msvc_run','workspace_capacity','process_tree_timeout'
+        $failed = @(foreach ($name in $expected) {
+            $matching = @($probes | Where-Object { $_.scenario -ceq 'vm_session' -and $_.name -ceq $name })
+            if ($matching.Count -ne 1 -or -not $matching[0].passed -or -not $matching[0].processesZero) { $name }
+        })
+        if (-not $result.GuestEvidence.vmSession -or $failed.Count) {
+            throw ('VM session fixed checks incomplete: ' + ($failed -join ', '))
+        }
+        Report 'All VM-session fixed checks passed.'
+    }
+} catch {
+    Report $_.Exception.Message
+    Report ('ErrorId: ' + $_.FullyQualifiedErrorId + ' | ' + $_.ScriptStackTrace)
+    throw
+} finally {
+    if ($session) { Remove-PSSession -Session $session -ErrorAction SilentlyContinue }
+    Remove-Variable credential -ErrorAction SilentlyContinue
+}

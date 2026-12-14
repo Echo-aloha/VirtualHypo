@@ -1,0 +1,23 @@
+$ErrorActionPreference='Stop'
+$file=Join-Path (Split-Path -Parent $PSScriptRoot) 'deploy/dr-domain.ps1'
+$tokens=$null;$errors=$null
+$ast=[System.Management.Automation.Language.Parser]::ParseFile($file,[ref]$tokens,[ref]$errors)
+if($errors){throw ($errors|Out-String)}
+$f=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Effect'},$false)
+. ([scriptblock]::Create($f.Extent.Text))
+$script:permit=$true;$script:count=0
+function Gate {if(!$script:permit){throw 'DOMAIN_EXPIRED'};[pscustomobject]@{expires=[long]::MaxValue}}
+Effect {$script:count++}
+$script:permit=$false
+try{Effect {$script:count++;throw 'UNAUTHORIZED_EFFECT'}}catch{if($_.Exception.Message -cne 'DOMAIN_EXPIRED'){throw}}
+if($script:count -ne 1){throw 'DOMAIN_EFFECT_AFTER_EXPIRY'}
+$script:permit=$true;Effect {$script:count++}
+if($script:count -ne 2){throw 'DOMAIN_EFFECT_AFTER_RENEWAL'}
+$mutators='^New-VHD$|^Start-VM$|^Add-VMHardDiskDrive$|^Remove-VMHardDiskDrive$|^Enable-ScheduledTask$|^Set-Acl$'
+foreach($cmd in $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.CommandAst]},$true)){
+ if($cmd.GetCommandName() -notmatch $mutators){continue}
+ $p=$cmd.Parent
+ while($p -and !($p -is [System.Management.Automation.Language.CommandAst] -and $p.GetCommandName() -eq 'Effect')){$p=$p.Parent}
+ if(!$p){throw ('UNGUARDED '+$cmd.Extent.Text)}
+}
+'PASS PowerShell expiring effect gates and fixed Hyper-V call sites (isolated AST and simulated clock)'

@@ -1,0 +1,231 @@
+import {capture} from './request.mjs';
+import {packLocal,unpackLocal} from './e-profile.mjs';
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
+import { fileURLToPath } from 'node:url';
+import { checkRole, roles, scopeFromEnv, uuid } from './service-config.mjs';
+import { failure, frameLimit, version, readReply } from './local-protocol.mjs';
+
+const bridge = fileURLToPath(new URL('../build/VhController-R1.exe', import.meta.url));
+const windowsBridge = '@@VH_HOST_ROOT_1@@\\VirtualHypoV3-Windows03\\Controller\\build\\VhController-R1.exe';
+export async function call(role,op,payload={}) {
+  checkRole(role);
+  const scope=scopeFromEnv();
+  if (scope==='windows-dev' && (role!=='windows' || !['nodeStatus','project','getResult','cancel'].includes(op)))
+    throw failure('WINDOWS_ADMISSION_CLOSED');
+  if(scope==='windows-dev' && op==='nodeStatus'){
+    const {readWindowsLifecycle}=await import('./windows-demand.mjs');
+    const lifecycle=await readWindowsLifecycle();
+    if(['BOOTING','RECOVERING','BLOCKED'].includes(lifecycle?.Phase)){
+      return {platform:'windows',scope,identity:'LOCAL_LIFECYCLE',state:lifecycle.Phase,
+        acceptsDevelopmentJobs:false,dispatchable:false};
+    }
+  }
+  if(scope==='linux-dev'){
+    if(process.env.VH3_TEST_TRANSPORT)throw failure('TEST_SCOPE_REQUIRED');
+    if(role==='windows' && op!=='nodeStatus')throw failure('WINDOWS_GUEST_UNAVAILABLE');
+    const {wake}=await import('./dev-demand.mjs');
+    const status=await wake(role,op,()=>wire(role,'nodeStatus',{},scope));
+    if(op==='nodeStatus')return status;
+    if(op==='submit'&&!status.acceptsDevelopmentJobs)throw failure('ADMISSION_CLOSED');
+  }
+  return wire(role,op,payload,scope);
+}
+export async function runningLinuxStatus(){
+  if(scopeFromEnv()!=='linux-dev'||process.env.VH3_TEST_TRANSPORT)throw failure('SERVICE_SCOPE');
+  return wire('linux','nodeStatus',{},'linux-dev');
+}
+async function wire(role,op,payload,scope){
+  const live=scope==='e1'||scope==='linux-dev';
+  if(live && process.env.VH3_TEST_TRANSPORT)throw failure('TEST_SCOPE_REQUIRED');
+  if(live && role==='windows' && op!=='nodeStatus')throw failure('WINDOWS_GUEST_UNAVAILABLE');
+  if(live){
+    const {requireRunning}=await import('./er-lifecycle.mjs');
+    // Streaming requests follow a verified nodeStatus. R1 repeats actual SCM/PID and token authentication on every frame.
+    try{if(op!=='project')await requireRunning(role);}catch(e){
+      e.diagnostic={platform:role,stage:'SCM_PREFLIGHT',api:'QueryServiceStatus',delivery:'NONE',time:new Date().toISOString()};
+      throw e;
+    }
+    payload={...payload,scope};
+  }
+  const windows=scope==='windows-dev';
+  if(windows&&op!=='nodeStatus')payload={...payload,scope};
+  const requestId=randomUUID();
+  // Keep a sender-side margin below the receiver's 5 s maximum across processes.
+  const body=JSON.stringify({version,requestId,platform:role,op,deadlineUtc:Date.now()+4900,payload});
+  if (Buffer.byteLength(body)>frameLimit) throw failure('FRAME_LIMIT');
+  if (process.env.VH3_TEST_TRANSPORT==='b2') {
+    if (!uuid.test(scope)) throw failure('TEST_SCOPE_REQUIRED');
+    const {fixtureExchange,endpoint}=await import('../test/fixture-pipe.mjs');
+    const response=await fixtureExchange(endpoint(scope,role)+'.b2',role,body);
+    const data=readReply(response,requestId,op,role,'SYNTHETIC');
+    if (data.identity!=='SYNTHETIC') throw failure('PROTOCOL_MISMATCH');
+    return data;
+  }
+  if (process.env.VH3_TEST_TRANSPORT==='fixture') {
+    if (!uuid.test(scope)) throw failure('TEST_SCOPE_REQUIRED');
+    const {fixtureCall}=await import('../test/fixture-pipe.mjs');
+    return readReply(await fixtureCall(scope,role,body),requestId,op,role,'SYNTHETIC');
+  }
+  if (process.env.VH3_TEST_TRANSPORT) throw failure('UNKNOWN_TEST_TRANSPORT');
+  return new Promise((resolve,reject)=>{
+    // Client mode opens one local pipe. It has no server start or database operation.
+    const diagnostic=(code,stage,error={})=>Object.assign(failure(code),{
+      diagnostic:{platform:role,requestId,time:new Date().toISOString(),stage,
+        api:stage==='SPAWN'?'spawn':'readReply',errno:error.errno??null,delivery:stage==='SPAWN'?'NONE':'UNKNOWN'}
+    });
+    const spawnError=e=>diagnostic(e.code==='EACCES'?'ACCESS_DENIED':'NATIVE_CLIENT_UNAVAILABLE','SPAWN',e);
+    let child;
+    try {
+      child=spawn(scope==='windows-dev'?windowsBridge:bridge,['client',live||scope==='windows-dev'?'a2':scope,role,requestId],{stdio:['pipe','pipe','pipe'],windowsHide:true});
+    } catch (err) {
+      reject(spawnError(err));
+      return;
+    }
+    let out='',err='',settled=false;
+    function end(error,data) {
+      if (settled) return;
+      settled=true; clearTimeout(timer);
+      if (error) {child.kill(); reject(error);} else resolve(data);
+    }
+    const timer=setTimeout(()=>end(diagnostic('DEADLINE','CLIENT_WAIT')),5200);
+    child.on('error',e=>end(spawnError(e)));
+    child.stdin.on('error',()=>{}); // close/exit reports the native reason
+    child.stdout.setEncoding('utf8').on('data',s=>{
+      out+=s; if(Buffer.byteLength(out)>frameLimit) end(failure('FRAME_LIMIT'));
+    });
+    child.stderr.setEncoding('utf8').on('data',s=>{err=(err+s).slice(-512);});
+    child.once('close',code=>{
+      if (settled) return;
+      if (code!==0) {
+        const lines=err.trim().split(/\r?\n/);
+        const reason=lines.pop();
+        const error=diagnostic(/^[A-Z_]{1,64}$/.test(reason)?reason:'SERVICE_UNAVAILABLE','CLIENT_EXIT');
+        const fields=lines.pop()?.split('|')??[];
+        const [tag,node,id,time,stage,api,mask,win32,hresult,type,label,sent]=fields;
+        if (fields.length===12 && tag==='VH3' && node===role && requestId===id && label===reason &&
+            fields.every(f=>/^[a-zA-Z0-9_.:-]{1,64}$/.test(f))) {
+          error.diagnostic={platform:role,requestId,time,stage,api,mask,win32,hresult,type,
+            delivery:sent==='0'?'NONE':'POSSIBLE',exitCode:code};
+        }
+        return end(error);
+      }
+      try {
+        const r=readReply(out,requestId,op,role,'OS_PIPE');
+        const wrapped=live||(windows&&op!=='nodeStatus');
+        if(wrapped && (r.identity!=='OS_PIPE'||r.environment!==scope))throw failure('SERVICE_SCOPE');
+        end(null,wrapped?{...unpackLocal(r.data),identity:r.identity,dispatchable:false,
+          environment:role==='windows'?'windows-dev':scope}:r);
+      }
+      catch (err) { end(diagnostic(err.code??'INVALID_RESPONSE',
+        ['INVALID_RESPONSE','PROTOCOL_MISMATCH'].includes(err.code)?'REPLY_BINDING':'REQUEST_AUTHORIZATION')); }
+    });
+    child.stdin.end(body);
+  });
+}
+export async function nodes() {
+  const visible=scopeFromEnv()==='windows-dev'?['windows']:roles;
+  return Promise.all(visible.map(async platform=>{
+    try {return await call(platform,'nodeStatus');}
+    catch(e){return {platform,dispatchable:false,error:{code:e.code??'INTERNAL',message:e.message,diagnostic:e.diagnostic}};}
+  }));
+}
+async function submitLinux(input) {
+  if(input.platform!=='linux')throw failure('WINDOWS_GUEST_UNAVAILABLE');
+  const {source,...task}=input;
+  task.timeoutSeconds??=30;
+  const files=await capture(source,task.entrypoint,{maxFiles:8,maxFile:3072,maxTotal:4096,strict:true});
+  return call('linux','submit',{data:packLocal({task,files:files.map(f=>({...f,size:Buffer.byteLength(f.content,'base64')}))})});
+}
+export async function projectCall(q){
+  if(scopeFromEnv()==='windows-dev'){
+    if(!['begin','put','commit'].includes(q.action))
+      return wire('windows','project',{data:packLocal(q)},'windows-dev');
+    const status=await (q.action==='begin'?windowsSubmitStatus():call('windows','nodeStatus'));
+    if(!status.taskGrant)throw failure('WINDOWS_ADMISSION_CLOSED');
+    return windowsProjectCall(q,status.taskGrant);
+  }
+  if(scopeFromEnv()!=='linux-dev')throw failure('SCOPE');
+  return call('linux','project',{data:packLocal(q)});
+}
+async function windowsSubmitStatus() {
+  const {wakeWindows}=await import('./windows-demand.mjs');
+  return wakeWindows(()=>wire('windows','nodeStatus',{},'windows-dev'));
+}
+function windowsProjectCall(q,grant){
+  return wire('windows','project',{data:packLocal(q),grantId:grant.id,grantDigest:grant.sha256,
+    generation:grant.generation,sessionId:grant.sessionId,bootId:grant.bootId},'windows-dev');
+}
+export async function projectDownload(id,name,out){
+  if(scopeFromEnv()==='windows-dev'){
+    const {download}=await import('./project-client.mjs');
+    return download(id,name,out,projectCall);
+  }
+  if(scopeFromEnv()!=='linux-dev')throw failure('SCOPE');
+  await call('linux','nodeStatus');
+  return downloadLinux(id,name,out);
+}
+async function downloadLinux(id,name,out){
+  const {download}=await import('./project-client.mjs');
+  return download(id,name,out,q=>wire('linux','project',{data:packLocal(q)},'linux-dev'));
+}
+async function projectSubmit(input,scope){
+  const windows=scope==='windows-dev';
+  const platform=windows?'windows':'linux';
+  const {uploadProject}=await import('./project-client.mjs');
+  // A small script is a temporary project. Broader capture requires include or project=true.
+  const include=input.include??(input.project===true?undefined:[input.entrypoint]);
+  let grant;
+  return uploadProject({...input,project:true,include},
+    q=>windows?windowsProjectCall(q,grant):wire(platform,'project',{data:packLocal(q)},scope),
+    async ()=>{
+      if(windows){
+        grant=(await windowsSubmitStatus()).taskGrant;
+        return;
+      }
+      const {wake}=await import('./dev-demand.mjs');
+      const status=await wake(platform,'submit',()=>wire(platform,'nodeStatus',{},scope));
+      if(status.project?.version!==2)throw failure('UNSUPPORTED_PROFILE');
+    });
+}
+export function submit(input) {
+  const scope=scopeFromEnv();
+  if(scope==='windows-dev' && input.platform!=='windows')throw failure('WINDOWS_ADMISSION_CLOSED');
+  if(scope==='linux-dev' && input.platform!=='linux')throw failure('UNSUPPORTED_PLATFORM_OR_ENTRY');
+  if(scope==='windows-dev' || scope==='linux-dev')return projectSubmit(input,scope);
+  if(scope==='e1')return submitLinux(input);
+  if (process.env.VH3_TEST_TRANSPORT!=='b2') {
+    if (input.source==='b2:fixture') throw failure('TEST_SCOPE_REQUIRED');
+    return call(input.platform,'submit');
+  }
+  if (input.source !== 'b2:fixture' || input.entrypoint !== 'main.py' ||
+      Object.keys(input).some(k=>!['source','platform','entrypoint','timeoutSeconds','idempotencyKey'].includes(k))) {
+    throw failure('INVALID_FIXTURE_TASK');
+  }
+  return call(input.platform,'submit',{idempotencyKey:input.idempotencyKey,timeoutSeconds:input.timeoutSeconds??3});
+}
+export async function lookup(platform,id,action='result',projectDirectory) {
+  if (!uuid.test(id) || !['result','cancel'].includes(action)) throw failure('INVALID_JOB_REFERENCE');
+  const current=scopeFromEnv();
+  const job=await call(platform,action==='result'?'getResult':'cancel',(['e1','linux-dev','windows-dev'].includes(current)||process.env.VH3_TEST_TRANSPORT==='b2')?{id}:{});
+  if(projectDirectory!==undefined&&((current==='linux-dev'&&platform==='linux')||
+    (current==='windows-dev'&&platform==='windows'))&&action==='result'){
+    const {saveResult}=await import('./project-client.mjs');
+    const started=performance.now();
+    // The lookup already passed R1. Each artifact RPC independently authenticates its pipe.
+    const save=current==='linux-dev'?downloadLinux:projectDownload;
+    const result=await saveResult(job,projectDirectory,save,projectCall);
+    if(result.delivery?.reason==='DELIVERED'){
+      return {...result,deliveryMs:Math.round(performance.now()-started)};
+    }
+    return result;
+  }
+  if(job.temporaryProject && job.phase==='CLOSED' && (job.cleanupSucceeded===true||job.lateCleanup?.receipt?.success===true) &&
+     !job.disputed && job.result?.files.every(f=>f.missing===true)){
+    try{job.delivery=await projectCall({action:'release',id:job.jobId,resultDigest:job.resultDigest,
+      receiptDigest:job.receiptDigest??job.lateCleanup?.receiptDigest,delivered:[]});}
+    catch(e){job.delivery={state:'RETAINED',reason:e.code??'ACK_UNCONFIRMED'};}
+  }
+  return job;
+}

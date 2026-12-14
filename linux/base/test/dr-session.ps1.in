@@ -1,0 +1,108 @@
+#requires -Version 7.5
+$ErrorActionPreference='Stop'
+if(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or
+ !$PSScriptRoot.StartsWith([IO.Path]::GetTempPath(),[StringComparison]::OrdinalIgnoreCase)){throw 'TEMP_ONLY'}
+function Need($v,$why){if(!$v){throw $why}}
+function Reject($why,$fn){try{& $fn}catch{if($_.Exception.Message -ceq $why){return};throw};throw "missed $why"}
+$dir=Split-Path $PSScriptRoot
+foreach($n in 'dr-session','dr-launch','dr-coordinator','dr-trial','dr-window','dev-adapter','dr-flow'){
+ $e=$null
+ $ast=[Management.Automation.Language.Parser]::ParseFile("$dir\deploy\$n.ps1",[ref]$null,[ref]$e)
+ Need (!$e) "$n $e"
+ if($n -eq 'dr-session'){
+  # Inspect the actual top-level calls, including commands inside try/finally.
+  $cmd={param($x)$x -is [Management.Automation.Language.CommandAst]}
+  $entry=@(foreach($s in $ast.EndBlock.Statements){
+   if($s -isnot [Management.Automation.Language.FunctionDefinitionAst]){
+    foreach($c in $s.FindAll($cmd,$true)){$c.Extent.Text}
+   }
+  })
+  Need (($entry[-4..-1] -join '|') -ceq 'FreshStop|MapCheck $false|Committed|ContinueSession') 'ENTRY_ORDER'
+  Need (!($entry -match '^(OwnVm|CheckRunningDisk|Quiesce|InstallSession)(\s|$)')) 'EARLY_OWNER'
+  $body=$ast.EndBlock.Statements.Where({$_ -is [Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -eq 'ContinueSession'})
+  Need ($body.Count -eq 1) 'CONTINUE_COUNT'
+  $calls=@($body[0].Body.FindAll($cmd,$true) | ForEach-Object {$_.Extent.Text})
+  Need (($calls[0..4] -join '|') -ceq 'Quiesce|OwnVm|CheckRunningDisk $drPin|Committed|InstallSession') 'LOCKED_ORDER'
+  'PASS actual dr-session entry: preflight, drain, ownership, disk check, committed, install'
+ }
+ foreach($fn in $ast.FindAll({param($x)$x -is [Management.Automation.Language.FunctionDefinitionAst]},$true)){
+  if($fn.Name -cin 'ContinueSession','InstallSession','InputName','NewStepTicket','Step','ResumePath','ResumeProof','CheckResumeProof','Lower'){
+   . ([scriptblock]::Create($fn.Extent.Text))
+  }
+ }
+}
+Need ((InputName 1) -ceq 'dr-02-session-1r' -and (InputName 2) -ceq 'dr-02-session-2') 'input'
+Reject INDEX {InputName 3}
+function Digest($p){(Get-FileHash -LiteralPath $p).Hash}
+function Hash($b){[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($b))}
+function SaveText($p,$s){Need (!(Test-Path $p)) 'OVERWRITE';[IO.File]::WriteAllText($p,$s)}
+function SaveBytes($p,$b){Need (!(Test-Path $p)) 'OVERWRITE';[IO.File]::WriteAllBytes($p,$b)}
+function Plain($p){Need ($p.StartsWith($dir)) 'outside'}
+function Private($p){Plain $p;Need (Test-Path $p) 'absent'}
+function Json($p){gc $p -Raw|ConvertFrom-Json -AsHashtable}
+function Get-Acl($p){Plain $p;@{Sddl='mock'}}
+function Idle($held){}
+function Record($line){}
+function OffDrive($p){}
+function StableDb {@{j=1;a=1;p=1}}
+function NowMs {1700000000000L}
+function Frozen($key){return ,$data[$key]}
+function MapCheck($v){Need ($v -and (Digest "$root\active.sha256") -ceq $pins['docs/manifests/dr-session-active.sha256']) 'active'}
+$kit=$root=$app=$tools="$dir\mock"
+$null=New-Item -ItemType Directory "$kit\src"
+$utf=[Text.UTF8Encoding]::new($false)
+$migrationId=[guid]::NewGuid().ToString();$resumeOp=[guid]::NewGuid().ToString()
+$resume=ResumePath $resumeOp
+$oldResume="$kit\prior"
+$null=New-Item -ItemType Directory $resume,"$oldResume\bind","$kit\reset-$migrationId"
+$disk="$kit\disk";SaveText $disk 'sample'
+$hash=Digest $disk;$lower=$hash.ToLowerInvariant()
+$oldDemand=$oldAdapter=$hash
+SaveText "$app\src\dev-demand.mjs" 'sample'
+SaveText "$tools\dev-adapter.ps1" 'sample'
+SaveText "$root\tools.adapter.sha256" $oldAdapter
+SaveText "$root\active.sha256" "$oldDemand  Controller/src/dev-demand.mjs"
+$oldList=Digest "$root\active.sha256"
+$data=@{'src/dev-demand.mjs'=$utf.GetBytes('new');'deploy/dev-adapter.ps1'=$utf.GetBytes('new-adapter')}
+$pins=@{}
+foreach($k in $data.Keys){$pins[$k]=Hash $data[$k]}
+$k='docs/manifests/dr-session-active.sha256'
+$data[$k]=$utf.GetBytes("$($pins['src/dev-demand.mjs'])  Controller/src/dev-demand.mjs")
+$pins[$k]=Hash $data[$k]
+$scope=@{adapter=$pins['deploy/dev-adapter.ps1'];op=$migrationId;program=$hash;source=$hash;end=(NowMs)+1000000;policy=$lower;baseline=$lower;booted=$true;trial=$hash;clean=$true;binding=$lower;image=$lower;pair=$lower;floorEpoch=33;resetFile=$lower;sessions=0}
+InstallSession
+Need ((Digest "$app\src\dev-demand.mjs") -ceq $pins['src/dev-demand.mjs'] -and (Digest "$tools\dev-adapter.ps1") -ceq $scope.adapter -and (Digest "$resume\before-3") -ceq $oldList) 'swap'
+'PASS fresh input, four pinned writes and backups on temporary stand-ins'
+$trace=[Collections.Generic.List[string]]::new()
+function Quiesce {$trace.Add('stop');if($fail -eq 0){throw 'DRIFT'}}
+function OwnVm {$script:lease=[IO.MemoryStream]::new()}
+function CheckRunningDisk($p){}
+function Committed {$trace.Add('verify')}
+function InstallSession {$trace.Add('install')}
+function ReleaseDemand {$trace.Add('release')}
+function Normal($i){$trace.Add("job$i");if($fail -eq $i){throw 'FAILED'};$scope.sessions++}
+function Hold {$trace.Add('hold')}
+function CloseTraversal($stage,$drive){Need ($stage -ceq 'Finish') 'scope'}
+function FinalCheck {$trace.Add('final')}
+function Simulate {
+ $t=Json "$resume\window.json"
+ Need ($args[5] -ceq 'Finish' -and $t.action -ceq 'Finish' -and $t.attemptId -ceq $resumeOp -and $t.operationId -ceq $migrationId -and $t.resetFile -ceq $lower) 'ticket'
+ SaveText "$kit\Finish-$migrationId.once" $args[7]
+ $trace.Add('Finish');$global:LASTEXITCODE=0
+}
+$proofReg="$kit\absent";$pwshPath='Simulate'
+$resumeOnce="$kit\once";SaveText $resumeOnce $resumeOp;SaveText "$resume\dr-window.ps1" 'sample'
+$fail=0;Reject DRIFT {ContinueSession};Need (($trace -join ' ') -ceq 'stop') 'drift'
+$trace.Clear();$fail=1;Reject FAILED {ContinueSession};Need (($trace -join ' ') -ceq 'stop verify install release job1') 'failure'
+$trace.Clear();$fail=-1;ContinueSession
+Need (($trace -join ' ') -ceq 'stop verify install release job1 job2 hold Finish release final') "trace $trace"
+'PASS drift and failed first job stop, success path issues only Finish'
+$Manifest=$hash
+SaveText "$oldResume\bind\bind_ok.proof" 'fixture'
+SaveText "$kit\prior.json" (@{op=$migrationId}|ConvertTo-Json)
+SaveText "$kit\reset-$migrationId\reset.completed" (@{operationId=$migrationId}|ConvertTo-Json)
+foreach($i in 1,2){SaveText "$kit\session-$i.json" "session $i"}
+SaveText "$resume\complete.json" (ResumeProof $resumeOp)
+CheckResumeProof
+Reject RESUME_PATH {ResumeProof ([guid]::NewGuid().ToString())}
+'PASS Verify bound to matching migration, attempt and two sessions'

@@ -1,0 +1,158 @@
+// PowerShell 7.6, in-process only. No listener or generic address/command API.
+using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace VirtualHypo.Maintenance {
+ public sealed class Status {
+    public const int Limit = 16384;
+    public const string Service = "0000c302-facb-11e6-bd58-64006a7986d3";
+    const int Family = 34, Raw = 1, Size = 36;
+    public string Stage {get; private set;} = "prepare";
+    public int Sent {get; private set;}
+    public string Peer {get; private set;}
+    readonly Stopwatch clock = Stopwatch.StartNew();
+    readonly int budget;
+    public Status(int milliseconds) {
+        if (milliseconds < 1 || milliseconds > 10000) throw new ArgumentOutOfRangeException();
+        budget = milliseconds;
+    }
+    int Remaining() {
+        long n = budget - clock.ElapsedMilliseconds;
+        if (n <= 0) throw new TimeoutException("DEADLINE");
+        return (int)n;
+    }
+    // Read the kernel's connected address independently of the requested endpoint.
+    [DllImport("ws2_32.dll", SetLastError=true)]
+    static extern int getpeername(SafeSocketHandle socket, [Out] byte[] name, ref int length);
+
+    sealed class Target : EndPoint {
+        readonly Guid vm;
+        public Target(Guid id) { vm = id; }
+        public override AddressFamily AddressFamily => (AddressFamily)Family;
+        public override SocketAddress Serialize() {
+            var address = new SocketAddress(AddressFamily, Size);
+            var a = vm.ToByteArray(); var b = new Guid(Service).ToByteArray();
+            for(int i=0;i<16;i++) { address[4+i]=a[i]; address[20+i]=b[i]; }
+            return address;
+        }
+        public override EndPoint Create(SocketAddress address) {
+            if(address.Size!=Size || address.Family!=AddressFamily) throw new InvalidDataException("ADDRESS");
+            var expected=Serialize();
+            for(int i=4;i<Size;i++) if(address[i]!=expected[i]) throw new InvalidDataException("PEER");
+            return this;
+        }
+    }
+    static void Require(bool b,string code) { if(!b) throw new InvalidDataException(code); }
+    // Derived from C1Channel 1239346B. A separate fixed peer, no public raw exchange.
+    // A protected administrator verifies the key source, service registration,
+    // operation window, delegation and expected boot before this call.
+    public byte[] Query(byte[] key, string op, Guid boot, string expectedImage, Guid permit, Guid request, long expires) {
+        return QueryDomain(key,op,boot,expectedImage,permit,request,expires,new Guid("@@VH_GUID_1@@"));
+    }
+    public byte[] QueryDomain(byte[] key, string op, Guid boot, string expectedImage, Guid permit, Guid request, long expires, Guid domain) {
+        const string vmId="@@VH_GUID_2@@";
+        const string nodeId="@@VH_GUID_3@@";
+        var deploymentId=domain.ToString("D");
+        Require(domain!=Guid.Empty && boot!=Guid.Empty && Sent==0 &&
+            (op=="maintenanceStatus" || op=="verifyInstallation"),"SCOPE");
+        if(op=="verifyInstallation")
+            Require(expectedImage!=null && System.Text.RegularExpressions.Regex.IsMatch(expectedImage,"^[a-f0-9]{64}$"),"IMAGE");
+        var target=new {vmId,nodeId,deploymentId,serviceId=Service};
+        Require(permit!=Guid.Empty && request!=Guid.Empty,"PERMIT");
+        string requestId=request.ToString("D");
+        long deadlineUtc=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()+Math.Min(8500,Remaining());
+        deadlineUtc=Math.Min(deadlineUtc,expires);
+        Require(deadlineUtc>DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),"EXPIRED");
+        var q=new {protocol="VH3-MAINT-2",target,op,requestId,deadlineUtc,
+          permitId=permit,principal="vh3-maint-host",expectedBoot=boot};
+        byte[] frame=VirtualHypo.C1.Channel.Pack(key,JsonSerializer.SerializeToUtf8Bytes(q),"host");
+        byte[] raw=Exchange(new Guid(vmId),frame);
+        byte[] data=VirtualHypo.C1.Channel.Unpack(key,raw,"guest");
+        using var doc=JsonDocument.Parse(data);
+        var a=doc.RootElement;
+        var binding=a.GetProperty("target");
+        int count=0; foreach(var ignored in a.EnumerateObject())count++;
+        int fields=0; foreach(var ignored in binding.EnumerateObject())fields++;
+        Require(count==16 && a.GetProperty("permitId").GetGuid()==permit &&
+            a.GetProperty("principal").GetString()==q.principal && a.GetProperty("expectedBoot").GetGuid()==boot && fields==4 && a.GetProperty("protocol").GetString()==q.protocol &&
+            a.GetProperty("op").GetString()==op && a.GetProperty("requestId").GetString()==requestId &&
+            a.GetProperty("deadlineUtc").GetInt64()==deadlineUtc &&
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()<deadlineUtc &&
+            binding.GetProperty("vmId").GetString()==vmId && binding.GetProperty("nodeId").GetString()==nodeId &&
+            binding.GetProperty("serviceId").GetString()==Service && binding.GetProperty("deploymentId").GetString()==deploymentId &&
+            a.GetProperty("bootId").GetGuid()==boot && a.GetProperty("instanceId").GetGuid()!=Guid.Empty &&
+            a.GetProperty("offline").GetBoolean() && !a.GetProperty("dispatchable").GetBoolean() &&
+            a.GetProperty("port").GetInt32()==49922,"BINDING");
+        int uid=a.GetProperty("uid").GetInt32(), owner=a.GetProperty("accountUid").GetInt32();
+        Require(uid>0 && uid!=38101 && uid!=38102 && owner>=1000 && owner!=uid && owner!=38101 && owner!=38102,"IDENTITY");
+        Require(op=="verifyInstallation"?a.GetProperty("imageDigest").GetString()==expectedImage:
+            a.GetProperty("imageDigest").ValueKind==JsonValueKind.Null,"IMAGE");
+        Remaining();Stage="verified";
+        return data;
+    }
+    void Wait(Socket s, SelectMode mode) {
+        if(!s.Poll(Remaining()*1000,mode)) throw new TimeoutException("DEADLINE");
+        Remaining();
+    }
+    byte[] Read(Socket s,int count) {
+        Require(count>0 && count<=Limit,"FRAME_LIMIT");
+        byte[] data=new byte[count];
+        for(int i=0;i<count;) {
+            Wait(s,SelectMode.SelectRead);
+            int n=s.Receive(data,i,count-i,SocketFlags.None);
+            if(n==0) throw new EndOfStreamException("SHORT_FRAME");
+            i+=n;
+        }
+        return data;
+    }
+    byte[] Exchange(Guid vm,byte[] frame) {
+        Require(vm!=Guid.Empty && frame.Length>0 && frame.Length<=Limit && Sent==0,"ARGUMENT");
+        Stage="socket";
+        using var s=new Socket((AddressFamily)Family,SocketType.Stream,(ProtocolType)Raw);
+        s.Blocking=false;
+        Stage="connect";
+        try { s.Connect(new Target(vm)); }
+        catch(SocketException ex) when(ex.SocketErrorCode==SocketError.WouldBlock ||
+              ex.SocketErrorCode==SocketError.InProgress || ex.SocketErrorCode==SocketError.AlreadyInProgress) {
+            var wr=new List<Socket>{s}; var er=new List<Socket>{s};
+            Socket.Select(null,wr,er,Remaining()*1000);
+            if(wr.Count+er.Count==0) throw new TimeoutException("DEADLINE");
+            int error=(int)s.GetSocketOption(SocketOptionLevel.Socket,SocketOptionName.Error);
+            if(error!=0) throw new SocketException(error);
+            Require(wr.Count==1 && s.Connected,"CONNECT_INCOMPLETE");
+        }
+        Stage="peer"; Remaining();
+        byte[] addr=new byte[Size]; int length=addr.Length;
+        if(getpeername(s.SafeHandle,addr,ref length)!=0) throw new SocketException(Marshal.GetLastWin32Error());
+        Require(length==Size && BinaryPrimitives.ReadUInt16LittleEndian(addr)==Family &&
+                new Guid(addr.AsSpan(4,16))==vm && new Guid(addr.AsSpan(20,16))==new Guid(Service),"PEER");
+        Peer=vm.ToString("D")+"/"+Service;
+        byte[] packet=new byte[4+frame.Length];
+        BinaryPrimitives.WriteInt32BigEndian(packet,frame.Length);
+        frame.CopyTo(packet,4);
+        Stage="send";
+        while(Sent<packet.Length) {
+            Wait(s,SelectMode.SelectWrite);
+            int n=s.Send(packet,Sent,packet.Length-Sent,SocketFlags.None);
+            if(n==0) throw new EndOfStreamException("SEND_EOF");
+            Sent+=n;
+        }
+        // One exchange per connection. Linux Hyper-V transports may not support half-close.
+        Stage="header"; int size=BinaryPrimitives.ReadInt32BigEndian(Read(s,4));
+        Stage="response"; byte[] body=Read(s,size);
+        Stage="end"; Wait(s,SelectMode.SelectRead);
+        Require(s.Receive(new byte[1])==0,"TRAILING_DATA");
+        Remaining(); Stage="verify";
+        return body;
+    }
+ }
+}

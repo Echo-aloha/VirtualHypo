@@ -1,0 +1,120 @@
+# Invoked only by the verified fixed SYSTEM lifecycle while holding its lock.
+function Read-WindowsPreservingPlan($Path,[string]$Release,$Budget) {
+    $file=Get-WindowsRuntimePlainItem $Path
+    Require ($file -is [IO.FileInfo] -and $file.Length -le 8192) 'WINDOWS_PRESERVING_PLAN'
+    $plan=Read-WindowsRuntimeJson $Path
+    $now=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    Require ($plan.Version -eq 1 -and $plan.VmId -ceq "$vmId" -and $plan.ReleaseDigest -ceq $Release.ToLowerInvariant() -and
+        $plan.PreviousRelease -cmatch '^[A-F0-9]{64}$' -and $plan.PreviousRelease -cne $Release -and
+        $plan.OriginalInvocation -cmatch '^[0-9a-f]{32}$' -and $plan.OriginalSession -cmatch '^[0-9a-f]{32}$' -and
+        $plan.OriginalEnvironment -cmatch '^[0-9a-f]{32}$' -and $plan.FileId -cmatch '^0x[0-9a-f]{16,32}$' -and
+        $plan.VhdId -match '^[0-9a-f-]{36}$' -and $plan.OldRunId -cmatch '^[0-9a-f-]{36}$' -and
+        $plan.RunId -cmatch '^[0-9a-f-]{36}$' -and $plan.RunId -cne $plan.OldRunId -and
+        $plan.AuthoritySession -cmatch '^[0-9a-f]{32}$' -and $plan.Generation -ge 1 -and
+        $plan.LedgerSha256 -cmatch '^[A-F0-9]{64}$' -and $plan.BudgetPin -ceq $Budget.Pin -and
+        $plan.Expires -gt $now -and $plan.Expires -le $now+1800000) 'WINDOWS_PRESERVING_PLAN'
+    $plan
+}
+
+function Test-WindowsPreservingPhase($Plan,$Runtime) {
+    if($Plan.Phase -ceq 'ARMED_RESET' -and $Plan.Attempts -eq 0 -and $Runtime -and
+        $Runtime.Phase -ceq 'ACTIVE' -and $Runtime.EnvironmentId -ceq $Plan.OriginalEnvironment -and
+        $Runtime.SessionId -ceq $Plan.OriginalSession -and $Runtime.FileId -ceq $Plan.FileId -and
+        $Runtime.VhdId -ieq $Plan.VhdId -and $Runtime.ReleaseSha256 -ceq $Plan.PreviousRelease){return 'RESET'}
+    if($Plan.Phase -ceq 'ARMED_FRESH' -and $Plan.Attempts -eq 1 -and -not $Runtime){return 'FRESH'}
+    throw 'WINDOWS_PRESERVING_PHASE'
+}
+
+function Confirm-WindowsPreservingIsolation($Plan) {
+    $isolated=Read-WindowsRuntimeJson (Join-Path $automatic ('reset-'+$Plan.OriginalEnvironment+'\isolation.json'))
+    $saved=Read-WindowsRuntimeJson (Join-Path $automatic ('reset-'+$Plan.OriginalEnvironment+'\runtime.json'))
+    $reset=Read-WindowsRuntimeJson (Join-Path $automatic 'last-reset.json')
+    $prior=Ledger 'auto-preflight'
+    $child=Join-Path $budget.PreservedRoot ('runtime-'+$Plan.OriginalEnvironment+'.vhdx')
+    Require ($isolated.EnvironmentId -ceq $Plan.OriginalEnvironment -and $isolated.SessionId -ceq $Plan.OriginalSession -and
+        $isolated.Disposition -ceq 'PRESERVED_DETACHED' -and $isolated.FileId -ceq $Plan.FileId -and
+        $isolated.VhdId -ieq $Plan.VhdId -and $isolated.Power -ceq 'Off' -and $isolated.DiskAttached -eq $false -and
+        $isolated.Child -ieq $child -and $saved.Phase -ceq 'ISOLATED' -and $saved.BudgetPin -ceq $Plan.BudgetPin -and
+        $reset.EnvironmentId -ceq $Plan.OriginalEnvironment -and $reset.Disposition -ceq 'ISOLATED' -and
+        $reset.Admission -ceq 'CLOSED' -and $reset.Generation -eq $Plan.Generation -and
+        $reset.LedgerSessionId -ceq $Plan.AuthoritySession -and $prior.generation -eq $Plan.Generation -and
+        $prior.sessionId -ceq $Plan.AuthoritySession -and
+        (Get-FileHash -LiteralPath (Join-Path $security 'ledger\authority.sqlite')).Hash -ceq $Plan.LedgerSha256 -and
+        -not (Read-WindowsRuntimeState $automatic)) 'WINDOWS_PRESERVING_ISOLATION'
+    $obs=Read-WindowsPowerObservation $vmId
+    $image=Get-VHD -Path $child -ErrorAction Stop
+    Require ((Get-WindowsPowerVerdict $obs $true).Off -and -not @(Get-VMHardDiskDrive -VM $obs.Vm).Count -and
+        (Get-WindowsRuntimeFileId $child) -ceq $Plan.FileId -and $image.DiskIdentifier -eq [guid]$Plan.VhdId -and
+        -not $image.Attached -and $null -eq $image.DiskNumber) 'WINDOWS_PRESERVING_ISOLATION'
+    Assert-WindowsRuntimeAcl $child 'PreservedFile'
+}
+
+function Invoke-WindowsPreservingReset($Plan,$Runtime) {
+    Assert-WindowsRuntimeLock $runtimeLock $automatic
+    $active=Read-WindowsRuntimeJson $guard
+    $old=Read-WindowsRuntimeJson $acceptanceWindow
+    $claimed=Read-WindowsRuntimeJson $acceptanceClaim
+    $originalCase=Join-Path $automatic $Plan.OriginalInvocation
+    $failed=Read-WindowsRuntimeJson (Join-Path $originalCase 'package-acceptance-failure.json')
+    $open=Ledger 'auto-preflight'
+    Require ($active.Invocation -ceq $Plan.OriginalInvocation -and $active.PersistentRuntime -eq $true -and
+        $old.RunId -ceq $Plan.OldRunId -and $old.ReleaseDigest -ceq $Plan.PreviousRelease.ToLowerInvariant() -and
+        $old.EnvironmentId -ceq $Plan.OriginalEnvironment -and $old.FileId -ceq $Plan.FileId -and $old.VhdId -ieq $Plan.VhdId -and
+        $claimed.Invocation -ceq $active.Invocation -and $claimed.RunId -ceq $old.RunId -and $claimed.ReleaseDigest -ceq $old.ReleaseDigest -and
+        $failed.SessionId -ceq $Runtime.SessionId -and $failed.Admission -ceq 'CLOSED' -and $failed.G3 -ceq 'UNRESOLVED' -and
+        $failed.Generation -eq $null -and $failed.Power -ceq 'Off' -and
+        $failed.Reason -ceq 'WINDOWS_RUNTIME_START_REFUSED' -and
+        $open.generation -eq $Plan.Generation -and $open.sessionId -ceq $Plan.AuthoritySession -and
+        (Get-FileHash -LiteralPath (Join-Path $security 'ledger\authority.sqlite')).Hash -ceq $Plan.LedgerSha256 -and
+        -not (Test-Path -LiteralPath (Join-Path $security 'business.json')) -and
+        -not @(Get-Service -Name $controller,$adapter | Where-Object Status -NE Stopped).Count) 'WINDOWS_PRESERVING_FENCE'
+    $child=Get-WindowsRuntimeDiskPath $budget.Root $Runtime
+    $parent='@@VH_LOCATION_1@@\@@VH_HOSTNAME_2@@\recovery\windows-base.vhdx'
+    $power=Read-WindowsPowerEvidence $automatic $Runtime $Runtime.SessionId 'START' $runtimeLock
+    Require ($power.Status -ceq 'FAILED' -and $power.JobId -ceq $Plan.StartJobId -and $power.JobState -eq $Plan.StartJobState -and
+        $power.JobError -eq $Plan.StartJobError -and
+        (Wait-WindowsRuntimePower $automatic $Runtime $Runtime.SessionId 'VERIFY_OFF' $child $parent $runtimeLock) -ceq 'OFF') 'WINDOWS_PRESERVING_POWER'
+    Assert-WindowsRuntimeStorageReserve $budget.Free 0
+    Require (([IO.DriveInfo]::new('@@VH_DRIVE_3@@\')).AvailableFreeSpace -ge 32GB -and
+        (Get-WindowsRuntimeFileId $child) -ceq $Plan.FileId -and (Get-VHD -Path $child).DiskIdentifier -eq [guid]$Plan.VhdId) 'WINDOWS_PRESERVING_SPACE_OR_DISK'
+    $Plan.Phase='RESET_STARTED'
+    $Plan.Attempts=1
+    Write-WindowsRuntimeJson $preservingPlanPath $Plan
+    Publish 'RECOVERING' @{Reason='WINDOWS_APPROVED_PRESERVING_RESET';Power='Off'}
+    $null=& (Join-Path $deploy 'windows-runtime-reset.ps1') -HeldRuntimeLock $runtimeLock -Reason 'WINDOWS_APPROVED_PRESERVING_RESET'
+    Confirm-WindowsPreservingIsolation $Plan
+    foreach($path in $acceptanceWindow,$acceptanceClaim,$guard){
+        $archived=Join-Path $originalCase ('preserved-'+(Split-Path -Leaf $path))
+        $sum=(Get-FileHash -LiteralPath $path).Hash
+        [IO.File]::Move($path,$archived)
+        Require ((Get-FileHash -LiteralPath $archived).Hash -ceq $sum) 'WINDOWS_PRESERVING_ARCHIVE'
+    }
+    $Plan.Phase='RESET_DONE'
+    Write-WindowsRuntimeJson $preservingPlanPath $Plan
+    Publish 'RESET_DONE' @{Reason='WINDOWS_APPROVED_PRESERVING_RESET';Power='Off';Generation=$Plan.Generation;
+        ResetEnvironment=$Plan.OriginalEnvironment}
+}
+
+function Bind-WindowsFreshAcceptance($Plan,$Receipt) {
+    $current=Read-WindowsRuntimeState $automatic
+    Require ($current -and $current.Phase -ceq 'ACTIVE' -and $current.EnvironmentId -cne $Plan.OriginalEnvironment -and
+        $current.ReleaseSha256.ToLowerInvariant() -ceq $Plan.ReleaseDigest -and $current.BudgetPin -ceq $Plan.BudgetPin -and
+        $Receipt.RuntimeReused -eq $false -and $Receipt.Automatic -eq $true -and
+        $Receipt.EnvironmentId -ceq $current.EnvironmentId -and $Receipt.SessionId -ceq $current.SessionId -and
+        $Receipt.ChildFileId -ceq $current.FileId -and $Receipt.ChildDiskId -ieq $current.VhdId -and
+        $Receipt.ParentFullReads -eq 1 -and
+        (Get-WindowsRuntimeFileId (Get-WindowsRuntimeDiskPath $budget.Root $current)) -ceq $current.FileId) 'WINDOWS_PRESERVING_FRESH_BINDING'
+    $pending=Read-WindowsRuntimeJson $acceptanceWindow
+    $claim=Read-WindowsRuntimeJson $acceptanceClaim
+    Require ($pending.RunId -ceq $Plan.RunId -and $claim.RunId -ceq $Plan.RunId -and $claim.Invocation -ceq $invocation -and
+        $pending.ReleaseDigest -ceq $Plan.ReleaseDigest -and $claim.ReleaseDigest -ceq $Plan.ReleaseDigest -and
+        ($null -eq $pending.EnvironmentId -or $pending.EnvironmentId -ceq $current.EnvironmentId) -and
+        ($null -eq $claim.EnvironmentId -or $claim.EnvironmentId -ceq $current.EnvironmentId)) 'WINDOWS_PRESERVING_FRESH_BINDING'
+    $pending.EnvironmentId=$current.EnvironmentId
+    $pending.FileId=$current.FileId
+    $pending.VhdId=$current.VhdId
+    $claim.EnvironmentId=$current.EnvironmentId
+    Write-WindowsRuntimeJson $acceptanceWindow $pending
+    Write-WindowsRuntimeJson $acceptanceClaim $claim
+    $pending
+}

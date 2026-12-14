@@ -1,0 +1,313 @@
+"""Offline console provisioning. Only a detached staging copy is attached as sdb."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import sys
+import time
+import uuid
+
+SEED = Path("/mnt/vhdesk")
+ROOT = Path("/mnt") / ("target-desktop-" + uuid.uuid4().hex)
+sys.path.insert(0, str(SEED / "guest"))
+import c1_probe as probe
+
+STATE = {"step": "startup"}
+KEY = (SEED / "channel.key").read_bytes()
+PIN = probe.decode((SEED / "binding.json").read_bytes())
+probe.validate_binding(PIN)
+
+
+def need(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def run(*args):
+    return subprocess.run(args, capture_output=True, check=True, text=True, timeout=30).stdout
+
+
+def report(server, phase, seconds):
+    # Only authenticated hello can read the fixed bootstrap result. It carries no commands.
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        try:
+            server.settimeout(probe.remaining(end))
+            conn, peer = server.accept()
+            with conn:
+                stop = min(end, time.monotonic() + 6)
+                need(peer[0] == socket.VMADDR_CID_HOST, "CID")
+                length = int.from_bytes(probe.read_exact(conn, 4, stop), "big")
+                need(0 < length <= probe.LIMIT, "SIZE")
+                q = probe.unpack(KEY, probe.read_exact(conn, length, stop))
+                now = time.time_ns() // 1_000_000
+                need(q.keys() == probe.FIELDS and q["op"] == "hello" and q["payload"] == {}
+                     and q["major"] == 3 and q["minor"] == 0 and q["binding"] == PIN
+                     and probe.valid_uuid(q["requestId"]) and now < q["deadlineUtc"] <= now+10000,
+                     "REQUEST")
+                reply = {**q, "payload": {"phase": phase, **STATE}}
+                conn.settimeout(probe.remaining(stop))
+                conn.sendall(probe.pack(KEY, reply, "guest"))
+                return
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            continue
+    raise TimeoutError("BOOTSTRAP_TIMEOUT")
+
+
+def disks():
+    return json.loads(run("lsblk", "--bytes", "--json", "-o",
+                          "NAME,TYPE,SIZE,FSTYPE,MOUNTPOINT,PATH"))["blockdevices"]
+
+
+def attach():
+    STATE["step"] = "wait-copy"
+    for _ in range(90):
+        ds = [d for d in disks() if d["type"] == "disk"]
+        need(len(ds) in (1, 2), "DISK_COUNT")
+        if len(ds) == 2:
+            target, = [d for d in ds if int(d["size"]) == 32*1024**3]
+            need(target["path"] == "/dev/sdb" and not target["mountpoint"], "DISK")
+            run("udevadm", "settle", "--timeout=10")
+            parts = [p for p in disks() if p["name"] == target["name"]][0].get("children", [])
+            if parts:
+                need(all(not p["mountpoint"] for p in parts), "MOUNTED")
+                expected = {1: 33284931072, 14: 4194304, 15: 111149056, 16: 957350400}
+                layout = {p["path"]: int(p["size"]) for p in parts if p["type"] == "part"}
+                if len(parts) < 4:
+                    time.sleep(1)
+                    continue
+                need(len(parts) == 4 and layout == {f"/dev/sdb{k}": n for k, n in expected.items()},
+                     "PARTITION_LAYOUT")
+                ext = {p["path"] for p in parts if p["fstype"] == "ext4"}
+                need(ext == {"/dev/sdb1", "/dev/sdb16"}, "PARTITION_FS")
+                STATE["rootPartition"] = 1
+                return "/dev/sdb1"
+        time.sleep(1)
+    raise TimeoutError("NO_TARGET")
+
+
+def safe(name):
+    p = ROOT / name
+    need(not Path(name).is_absolute() and ".." not in Path(name).parts and
+         p.parent.resolve().is_relative_to(ROOT) and p.parent == p.parent.resolve(), "PATH")
+    return p
+
+
+def regular(name):
+    p = safe(name)
+    need(not p.is_symlink() and p.is_file() and p.stat().st_nlink == 1, "FILE")
+    return p
+
+
+def create(name, content, mode=0o644):
+    p = safe(name)
+    with p.open("xb") as out:
+        os.fchmod(out.fileno(), mode)
+        out.write(content)
+        out.flush()
+        os.fsync(out.fileno())
+
+
+import sqlite3
+from contextlib import ExitStack
+from shutil import disk_usage
+
+VM = '@@VH_GUID_1@@'
+ATTEMPT = '@@VH_GUID_2@@'
+DB = 'var/lib/vh3receipts/'
+FENCE = '@@VH_HEX_3@@'
+PLAN = '@@VH_HEX_4@@'
+SOURCE = '@@VH_HEX_5@@'
+UPDATES = {'libgl1-mesa-dri','libglx-mesa0','libgbm1','mesa-libgallium'}
+def sha(p):
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+def serve(phase, seconds):
+    with socket.socket(socket.AF_VSOCK,socket.SOCK_STREAM) as srv:
+        srv.bind((socket.VMADDR_CID_ANY,probe.PORT))
+        srv.listen(2)
+        report(srv,phase,seconds)
+
+def evidence():
+    need(sha(regular('etc/vh3d/er2.json')) == FENCE and not os.path.lexists(safe('etc/vh3d/er2.json.m1')),
+         'FENCE')
+    need(not safe('var/lib/vh3work').is_symlink() and not any(safe('var/lib/vh3work').iterdir()) and
+         not os.path.lexists(safe(DB+'launch-'+ATTEMPT+'.json')), 'WORKSPACE')
+    db = regular(DB+'receipts.db')
+    need(not any(os.path.lexists(str(db)+post) for post in ('-wal','-journal','-shm')), 'SIDE_LOG')
+    head = json.loads(regular(DB+'head').read_bytes())
+    need(head[:2] == ['@@VH_GUID_6@@',125], 'HEAD')
+    c = sqlite3.connect(db.as_uri()+'?mode=ro&immutable=1',uri=True)
+    try:
+        c.execute('pragma trusted_schema=off')
+        need(c.execute('pragma quick_check').fetchall()==[('ok',)],'SQLITE')
+        (store,chain), = c.execute('select * from identity')
+        need(store == head[0], 'IDENTITY')
+        seq = 0
+        for i,a,k,t,b,h in c.execute('select * from audit order by seq'):
+            raw = json.dumps([chain,i,a,k,t,hashlib.sha256(b).hexdigest()],separators=(',',':')).encode()
+            need(i==seq+1 and a!=ATTEMPT and hashlib.sha256(raw).hexdigest()==h,'CHAIN')
+            seq,chain=i,h
+        need([store,seq,chain]==head,'TAIL')
+    finally:
+        c.close()
+    names = [DB+'receipts.db', DB+'writer.json', DB+'head','etc/vh3d/er2.json']
+    names += ['usr/local/lib/vh3d/'+n+'.py' for n in ('d_agent','d_runner','d_supervisor','d_gate','d_model')]
+    return {n:sha(regular(n)) for n in names}
+
+def packages():
+    state={}
+    for record in regular('var/lib/dpkg/status').read_text().split('\n\n'):
+        if re.search(r'(?m)^Status: (?:install|hold) ok installed$',record):
+            name=re.search(r'(?m)^Package: (.+)$',record)[1]
+            version=re.search(r'(?m)^Version: (.+)$',record)[1]
+            state[name]=version
+    return state
+
+def replace(name, pairs, cut=None):
+    p=regular(name)
+    text=p.read_text()
+    if cut:
+        need(text.count(cut)==1,'SECTION')
+        text=text.split(cut)[0]
+    for k,v in pairs:
+        need(text.splitlines().count(k)==1, 'CONFIG_SHAPE')
+        text=text.replace('\n'+k+'\n','\n'+v+'\n')
+        need(v in text.splitlines(),'CONFIG_WRITE')
+    p.write_text(text)
+
+def configure():
+    STATE['step']='configure'
+    replace('etc/xrdp/xrdp.ini',[
+        # 0.9.24 converts the implicit 0.0.0.0 to CID 0. Hyper-V needs VMADDR_CID_ANY.
+        ('port=3389','port=vsock://-1:3389'),
+        ('security_layer=negotiate','security_layer=rdp'),
+        ('rdpdr=true','rdpdr=false'),('rdpsnd=true','rdpsnd=false'),
+        ('drdynvc=true','drdynvc=false'),('rail=true','rail=false'),
+        ('xrdpvr=true','xrdpvr=false'),('tcutils=true','tcutils=false')], '[Xvnc]')
+    ini=regular('etc/xrdp/xrdp.ini').read_text().splitlines()
+    globals_only=ini[ini.index('[Globals]')+1:ini.index('[Logging]')]
+    need([k for k in globals_only if k.strip().lower().startswith('port=')]==['port=vsock://-1:3389']
+         and all(k in ini for k in ('use_vsock=false','security_layer=rdp','crypt_level=high','cliprdr=true','[Xorg]')),
+         'CHANNELS')
+    replace('etc/xrdp/sesman.ini',[
+        ('EnableUserWindowManager=true','EnableUserWindowManager=false'),
+        ('AllowRootLogin=true','AllowRootLogin=false'),('MaxSessions=50','MaxSessions=1'),
+        ('RestrictOutboundClipboard=none','RestrictOutboundClipboard=file,image'),
+        ('RestrictInboundClipboard=none','RestrictInboundClipboard=file,image'),
+        ('#EnableFuseMount=false','EnableFuseMount=false'),
+        ('DefaultWindowManager=startwm.sh','DefaultWindowManager=vhdesk.sh')])
+    need('ListenAddress=127.0.0.1' in regular('etc/xrdp/sesman.ini').read_text().splitlines(),'LOOPBACK')
+    pam=regular('etc/pam.d/xrdp-sesman')
+    text=pam.read_text()
+    need(text.count('@include common-auth')==1 and '@include common-account' in text,'PAM')
+    pam.write_text(text.replace('@include common-auth','auth requisite pam_succeed_if.so user = @@VH_SERVICE_ACCOUNT_7@@\n@include common-auth'))
+    create('etc/xrdp/vhdesk.sh', b'#!/bin/sh\nset -eu\n[ "$(id -un)" = @@VH_SERVICE_ACCOUNT_8@@ ] || exit 1\nunset SESSION_MANAGER DBUS_SESSION_BUS_ADDRESS\nexport XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=XFCE\nexec /usr/bin/dbus-run-session -- /usr/bin/xfce4-session\n',0o755)
+    for u in ('xrdp','xrdp-sesman'):
+        path='etc/systemd/system/'+u+'.service.d'
+        safe(path).mkdir(mode=0o755)
+        cfg='[Unit]\nConditionPathExists=/etc/vh3d/er2.json\nAfter=systemd-modules-load.service\n'
+        if u=='xrdp':
+            cfg+='[Service]\nRestrictAddressFamilies=AF_VSOCK AF_UNIX AF_INET AF_INET6 AF_NETLINK\n'
+        create(path+'/vhdesk.conf',cfg.encode())
+    create('etc/modules-load.d/vhdesk.conf',b'hv_sock\n')
+    for item in ('usr/sbin/xrdp','usr/sbin/xrdp-sesman','usr/sbin/xrdp-chansrv','usr/bin/dbus-run-session',
+                 'usr/bin/xfce4-session','usr/bin/xfce4-terminal','usr/bin/xfwm4','usr/lib/xorg/Xorg',
+                 'usr/lib/xorg/modules/drivers/xrdpdev_drv.so'):
+        need(safe(item).is_file(),'MISSING_BINARY')
+    run('systemctl','--root='+str(ROOT),'enable','xrdp.service')
+    need(safe('etc/systemd/system/multi-user.target.wants/xrdp.service').is_symlink(),'UNIT')
+    need(run('chroot',str(ROOT),'/usr/bin/id','-un','@@VH_SERVICE_ACCOUNT_9@@').strip()=='@@VH_SERVICE_ACCOUNT_10@@','ACCOUNT')
+
+def install(plan):
+    STATE['step']='prepare'
+    need(disk_usage(ROOT).free > 2*1024**3, 'FREE_SPACE')
+    before=packages()
+    wanted={r['Package']:r['Version'] for r in plan}
+    need(len(wanted)==87 and set(before)&set(wanted)==UPDATES,'PACKAGE_SCOPE')
+    env=dict(PATH='/usr/sbin:/usr/bin:/sbin:/bin',LANG='C',LC_ALL='C',HOME='/root',
+             DEBIAN_FRONTEND='noninteractive',SYSTEMD_OFFLINE='1',NEEDRESTART_MODE='l')
+    with ExitStack() as stack:
+        for fs,source,target,flags in [('proc','proc','proc','ro,nodev,nosuid,noexec'),
+                                       ('sysfs','sysfs','sys','ro,nodev,nosuid,noexec'),
+                                       ('tmpfs','tmpfs','run','nodev,nosuid,mode=755')]:
+            run('mount','-t',fs,'-o',flags,source,str(safe(target)))
+            stack.callback(run,'umount',str(safe(target)))
+        run('mount','--bind','/dev',str(safe('dev')))
+        stack.callback(run,'umount',str(safe('dev')))
+        safe('run/vhpkgs').mkdir()
+        run('mount','--bind',str(SEED/'debs'),str(safe('run/vhpkgs')))
+        stack.callback(run,'umount',str(safe('run/vhpkgs')))
+        create('usr/sbin/policy-rc.d',b'#!/bin/sh\nexit 101\n',0o755)
+        stack.callback(safe('usr/sbin/policy-rc.d').unlink)
+        options=['chroot',str(ROOT),'/usr/bin/apt-get','-y','--no-install-recommends','--no-remove',
+                 '-o','Dir::Etc::sourcelist=/dev/null','-o','Dir::Etc::sourceparts=-',
+                 '-o','Dir::State::lists=/run/vh-empty','-o','Acquire::Retries=0',
+                 '-o','Dpkg::Use-Pty=0','-o','APT::Get::List-Cleanup=false']
+        safe('run/vh-empty').mkdir()
+        files=['/run/vhpkgs/p%03d.deb'%i for i in range(len(plan))]
+        for sim in (True,False):
+            STATE['step']='simulate' if sim else 'install'
+            args=options+(['-s'] if sim else [])+['install']+files
+            result=subprocess.run(args,capture_output=True,text=True,env=env,timeout=480)
+            if result.returncode:
+                STATE['aptExit']=result.returncode
+                STATE['related']=sorted(set(re.findall(r'(?m)^ ([a-z0-9.+-]+) : ',result.stdout+result.stderr)))[:8]
+                raise ValueError('APT_FAILED')
+            if sim:
+                names=re.findall(r'(?m)^Inst ([a-z0-9.+-]+)(?::amd64)? ',result.stdout)
+                need(set(names)==set(wanted) and len(names)==87 and 'Remv ' not in result.stdout,'SIMULATION')
+        need(not run('chroot',str(ROOT),'/usr/bin/dpkg','--audit').strip(),'DPKG_AUDIT')
+    need(packages()=={**before,**wanted},'PACKAGE_DRIFT')
+    configure()
+
+def main():
+    STATE.update(probeContract=True,maintenanceId=PIN['controllerInstanceId'])
+    try:
+        need(PIN['vmId']==VM and probe.network()['offline'] and len(KEY)==32,'BIND')
+        need(sha(SEED/'plan.json')==PLAN,'PLAN')
+        plan=json.loads((SEED/'plan.json').read_bytes())
+        for i,r in enumerate(plan):
+            p=SEED/'debs'/('p%03d.deb'%i)
+            need(p.stat().st_size==int(r['Size']) and sha(p)==r['SHA256'],'PACKAGE')
+        ds=[d for d in disks() if d['type']=='disk']
+        need(len(ds)==1 and int(ds[0]['size'])==3758096384,'HELPER')
+        serve('DESK_READY',240)
+        part=attach()
+        ROOT.mkdir(mode=0o700)
+        for mode in ('ro,noload','rw','ro,noload'):
+            run('mount','-t','ext4','-o',mode+',nodev,nosuid',part,str(ROOT))
+            try:
+                if mode=='rw':
+                    need(evidence()==initial and probe.network()['offline'],'BEFORE_WRITE')
+                    install(plan)
+                    need(evidence()==initial,'EVIDENCE_CHANGED')
+                    STATE['installed']=True
+                elif not STATE.get('installed'):
+                    STATE['step']='inspect'
+                    need(sha(regular('var/lib/dpkg/status'))==SOURCE,'BASE')
+                    initial=evidence()
+                else:
+                    need(evidence()==initial and probe.network()['offline'],'FINAL')
+                    STATE.update(step='verified',packages=len(plan),receipts=initial[DB+'receipts.db'],high=125)
+            finally:
+                run('umount',str(ROOT))
+        ROOT.rmdir()
+        serve('DESK_INSTALLED',240)
+    except Exception as exc:
+        import traceback
+        STATE['error']=str(exc) if re.fullmatch('[A-Z_]{2,40}',str(exc)) else type(exc).__name__
+        frames=traceback.extract_tb(exc.__traceback__)
+        STATE['line']=next(fr.lineno for fr in reversed(frames) if fr.filename==__file__ and fr.name!='need')
+        STATE['errno']=getattr(exc,'errno',None)
+        if isinstance(exc,subprocess.CalledProcessError):
+            STATE['program']=Path(exc.cmd[0]).name
+            STATE['exit']=exc.returncode
+        serve('FAILED',180)
+        raise
+
+if __name__=='__main__':
+    main()

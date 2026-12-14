@@ -1,0 +1,186 @@
+// Only synthetic state inside VH_BUILD. No service, network or privileged calls.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {randomUUID as id} from 'node:crypto';
+import {linuxTransport} from '../src/e-transport.mjs';
+import {target,storeId,deploymentId} from '../src/e-profile.mjs';
+import {serviceId} from '../src/c1-controller.mjs';
+import {canonical,digest} from '../src/task-model.mjs';
+import {RecoveryManager} from '../src/recovery-manager.mjs';
+import {result as outcome,receipt as proof,alice,connect,initialize,observation,peer,restart,submit} from './b1-fixture.mjs';
+import {ProjectStore,provision} from '../src/project-store.mjs';
+import {collect,download} from '../src/project-client.mjs';
+import {requestFor,B} from '../src/project-model.mjs';
+import {hash} from '../src/request.mjs';
+
+if(process.platform==='win32')assert.equal(process.env.VH_ISOLATED,'temporary-sqlite');
+else assert.equal(process.getuid(),38102);
+const dir=fs.realpathSync(process.env.VH_BUILD);
+const pin={vmId:target.vmId,nodeId:target.nodeId,deploymentId,serviceId,configGeneration:2,
+  controllerInstanceId:id(),controllerEpoch:100};
+const session={...pin,...peer()},binding={...session,jobId:id(),attemptId:id()};
+const calls=[];
+let patch={},high=200;
+const rpc=linuxTransport({pin,prior:{controllerEpoch:1},audit(){},
+  development:{history(){assert.fail('historical lookup');},permit:{type:'PERMANENT'}},
+  journal:{update(sql,n,prev,instance){assert.equal(instance,storeId);assert.ok(n>=high);high=n;}},
+  async exchange(q){
+    calls.push(q.op);
+    if(['ensure','inspect'].includes(q.op))return {...observation,ok:true,requestId:q.requestId};
+    assert.ok(['hello','health','run'].includes(q.op));
+    const body=q.op==='run'?{status:'ACCEPTED',targetBinding:binding,duplicate:false,storeId,highWater:high}:
+      {status:'ONLINE',storeId,highWater:high,writerConfirmed:true,active:null,fenced:false,zero:true,workEmpty:true,
+       cgroupV2:true,runner:38102,freeBytes:1e9,selftest:{oldAgentMasked:true,c1Disabled:true,sudoCheck:'EXPLICIT_DENIAL'},
+       uid:38101,gid:38101,pid:2,network:{offline:true,loopback:true,nonLoopback:0,externalRoutes:0},python:'3',
+       machineDigest:'@@VH_HEX_1@@',port:49921,
+       dispatchable:false,operations:[],...(q.op==='health'?patch:{})};
+    return {ok:true,requestId:q.requestId,sent:1,peer:pin.vmId+'/'+serviceId,
+      reply:{...q,binding:session,payload:{data:Buffer.from(canonical(body)).toString('base64')}}};
+  }});
+const run=(b=binding)=>rpc('run',{binding:b,input:{}});
+await rpc('hello');
+assert.deepEqual(calls,['ensure','hello','health']);
+assert.equal(rpc.status().historyCount,0);
+await assert.rejects(run({...binding,agentInstanceId:id()}),/STALE_GRANT/);
+await run();
+await assert.rejects(run(),/STALE_GRANT/);
+for(patch of [{active:id()},{fenced:true},{zero:false},{workEmpty:false},{highWater:199},{storeId:id()}]){
+  await assert.rejects(rpc('hello'),/BUSY|HIGH_WATER|STORE_IDENTITY/);
+  await assert.rejects(run(),/STALE_GRANT/);
+}
+patch={};
+await rpc.reconnect(binding,performance.now()+30000);
+await assert.rejects(run(),/STALE_GRANT/);
+await rpc('hello');rpc.resetPower();
+await assert.rejects(run(),/STALE_GRANT/);
+assert.equal(calls.filter(x=>x==='run').length,1);
+
+const lab=path.join(dir,'test-output','B1-verify');
+fs.mkdirSync(lab,{recursive:true});
+const cwd=process.cwd();
+process.chdir(lab);
+for(const sent of [false,true]){
+  const opt=initialize(fs.mkdtempSync(path.join(lab,'run-')));
+  let s=connect(opt);
+  const job=submit(s,id(),'linux');
+  s.observeFixture(observation);
+  const slot=s.claim();s.prepare(slot);
+  if(sent)s.intent(slot,peer());
+  const next=restart(opt,s.inspect().checkpoint);s.close();s=connect(next);
+  const reads=[];
+  const query=Object.assign(async op=>{reads.push(op);return {status:'UNKNOWN'};},{currentOnly:true});
+  await new RecoveryManager(s,query).startup();
+  assert.deepEqual(reads,sent?['queryExecution']:[]);
+  assert.equal(s.get(alice,job).job.verdict,sent?'INDETERMINATE':'FAILED');
+  assert.equal(!!s.inspect().slot,sent);
+  assert.deepEqual(s.inspect().queued,[]);
+  if(sent)assert.equal(s.inspect().node.eligibility,'QUARANTINED');
+  s.close();
+}
+// Use the same journal admission branch, with no service installation.
+const opts=initialize(fs.mkdtempSync(path.join(lab,'run-')));
+opts.journal={reconcile(){},prepare(){},publish(){}};
+let s=connect(opts);
+for(let i=0;i<128;i++)s.cancel(alice,submit(s,id(),'linux'));
+const live=submit(s,id(),'linux');
+s.observeFixture(observation);
+const slot=s.claim();assert.equal(slot.jobId,live);s.prepare(slot);
+const attempt=s.intent(slot,peer());
+s.result(attempt.token,outcome(attempt.binding));
+const cleaning=s.cleanupIntent(attempt.token);
+const late=proof(attempt.binding,cleaning);
+s.uncertain(attempt.token);s.exhaust(attempt.token);
+const next=restart(opts,s.inspect().checkpoint);s.close();s=connect(next);
+const operations=[];
+const reader=Object.assign(async op=>{operations.push(op);return {status:'PRESENT',body:late};},{currentOnly:true});
+await new RecoveryManager(s,reader).startup();
+assert.deepEqual(operations,['queryCleanupReceipt']);
+assert.equal(s.get(alice,live).job.verdict,'INDETERMINATE');
+assert.equal(s.inspect().slot,null);
+s.observeFixture(observation);
+const fresh=submit(s,id(),'linux');
+assert.equal(s.claim().jobId,fresh);s.close();
+process.chdir(cwd);
+
+const file=path.join(dir,'parts.db'),sid='fixture';
+const jobId=id(),attemptId=id(),cleanupOpId=id(),key=id(),uploadId=id();
+const content=Buffer.from('isolated'),header=Buffer.from(canonical([{path:'main.py',size:content.length,sha256:hash(content)}]));
+const data=Buffer.concat([Buffer.alloc(4),header,content]);data.writeUInt32BE(header.length);
+const task={entrypoint:'main.py',platform:'linux',idempotencyKey:key,artifacts:['proof.txt']};
+const project={size:data.length,count:1,sha256:hash(data)};
+const {requestDigest}=requestFor(task,project);
+const targetBinding={jobId,attemptId,requestDigest};
+const f={path:'proof.txt',size:content.length,sha256:hash(content),external:true};
+const result={targetBinding,files:[f],execution:'SUCCEEDED',exitCode:0};
+const manifestDigest=digest([{path:f.path,size:f.size,sha256:f.sha256,status:'VERIFIED'}]);
+const receipt={targetBinding,cleanupOpId,manifestDigest,source:'LINUX_CGROUP_V2',resultDigest:digest(result),success:true,
+  processesZero:true,workspaceRemoved:true,protectedRootVerified:true};
+const job={jobId,attemptId,requestDigest,cleanupOpId,manifestDigest,cancel:'NONE',phase:'CLOSED',cleanup:'CONFIRMED',
+  verdict:'PASSED',artifacts:'VERIFIED',resultDigest:digest(result),receiptDigest:digest(receipt)};
+const view={node:{eligibility:'READY'},queued:[],slot:null};
+provision(file);
+const db=new ProjectStore(file,{get:()=>({job,result,receipt}),inspect:()=>view,lookup:()=>jobId},sid);
+db.run("INSERT INTO uploads VALUES(?,?,?,?,?,?,?,?,?)",uploadId,sid,key,requestDigest,
+  canonical({action:'begin',task,project,releaseVersion:2}),Date.now()+60000,data.length,jobId,'GUEST_SEALED');
+db.insertParts(uploadId,0,data,B.local);
+const outId=digest([targetBinding,f]);
+db.run('INSERT INTO outputs VALUES(?,?,?,?,?,?,1)',outId,jobId,f.path,f.size,f.sha256,f.size);
+db.insertParts(outId,0,content,B.chunk);
+const visible={...job,result,cleanupSucceeded:true};
+const send=q=>db.local(q,true);
+await assert.rejects(collect(visible,dir,async()=>{throw Error('unconfirmed');},send),/unconfirmed/);
+assert.equal(db.one('SELECT count(*) n FROM parts').n,2);
+const r=await collect(visible,dir,(i,n,p)=>download(i,n,p,send),send);
+assert.equal(r.delivery.state,'RELEASED');
+assert.deepEqual(fs.readFileSync(path.join(dir,f.path)),content);
+assert.equal(db.one('SELECT count(*) n FROM parts').n,0);
+assert.equal(db.one('SELECT count(*) n FROM outputs').n,0);
+// A failed build with a missing expected file has a real empty delivery.
+for(const execution of ['FAILED','CANCELLED','TIMED_OUT']){
+  result.execution=execution;result.exitCode=execution==='FAILED'?1:null;
+  if(execution==='FAILED')result.stages= {compile:{state:'FAILED',exitCode:1,elapsedMs:4},run:{state:'NOT_RUN',exitCode:null,elapsedMs:0}};
+  else delete result.stages;
+  result.files=[{path:f.path,missing:true}];
+  job.execution=execution;job.artifacts='MISSING';job.verdict='FAILED';
+  receipt.manifestDigest=job.manifestDigest=digest([{path:f.path,status:'MISSING'}]);
+  receipt.resultDigest=job.resultDigest=digest(result);job.receiptDigest=digest(receipt);
+  db.run("UPDATE uploads SET phase='GUEST_SEALED',meta=?",canonical({task,project,releaseVersion:2}));
+  db.insertParts(uploadId,0,data,B.local);
+  view.slot={jobId};
+  await assert.rejects(collect({...job,result,cleanupSucceeded:true},dir,assert.fail,send),/BUSY/);
+  assert.equal(db.one('SELECT count(*) n FROM parts').n,1);
+  view.slot=null;
+  await collect({...job,result,cleanupSucceeded:true},dir,assert.fail,send);
+  assert.equal(db.one('SELECT count(*) n FROM parts').n,0);
+}
+db.run("UPDATE uploads SET phase='UPLOADING',meta=?",canonical({task,project,releaseVersion:2}));
+db.insertParts(uploadId,0,data,B.local);
+db.run("INSERT INTO intents VALUES(?,1,'{}')",uploadId);
+db.store.get=() => ({job:{jobId,requestDigest,phase:'CLOSED',execution:'NOT_STARTED',cleanup:'NOT_REQUIRED',verdict:'CANCELLED'}});
+db.sweep();
+assert.equal(db.one('SELECT count(*) n FROM parts').n,0);
+assert.equal(db.one('SELECT count(*) n FROM intents').n,0);
+assert.throws(()=>send({action:'archive',id:jobId}));
+db.run("UPDATE uploads SET phase='GUEST_SEALED',meta=?",canonical({task,project,releaseVersion:2}));
+db.insertParts(uploadId,0,data,B.local);
+db.store.get=()=>({job,result,receipt,closedAt:Date.now()});
+db.sweep();assert.equal(db.one('SELECT count(*) n FROM parts').n,1);
+db.store.get=()=>({job,result,receipt,closedAt:Date.now()-86401000});
+db.sweep();assert.equal(JSON.parse(db.row(uploadId).meta).reason,'EXPIRED');
+assert.equal(db.one('SELECT count(*) n FROM parts').n,0);
+// Cancellation while open() is in flight must not read the already released bytes.
+db.run("UPDATE uploads SET phase='QUEUED',meta=?",canonical({task,project,releaseVersion:2}));
+db.insertParts(uploadId,0,data,B.local);
+let active=true;
+db.store.get=()=>({job:{jobId,requestDigest,phase:'CLOSED',execution:'NOT_STARTED',cleanup:'NOT_REQUIRED',verdict:'CANCELLED'}});
+await assert.rejects(db.upload(jobId,{snapshot:{uploadId,requestDigest},request:requestFor(task,project).request},
+  {controllerEpoch:4},async data=>{
+    assert.equal(data.action,'open');active=false;db.discardInput(jobId);
+    return {status:'TRANSFER',meta:{offset:0,sealed:false,sha256:project.sha256}};
+  },()=>active),/TRANSFER_PAUSED/);
+assert.equal(db.one('SELECT count(*) n FROM parts').n,0);
+db.close();
+const report={uid:process.getuid?.()??null,closedBeforeSubmit:128,late:operations,missingFiles:true,cancelledUpload:true,expired:true,inFlightCancel:true,historyRPC:0,interrupted:['FAILED','INDETERMINATE'],delivery:r.delivery.state,parts:0};
+fs.writeFileSync(path.join(process.env.VH_OUT,'summary.json'),JSON.stringify(report));
+console.log(JSON.stringify(report));

@@ -1,0 +1,248 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import {spawn} from 'node:child_process';
+import {createInterface} from 'node:readline';
+import {randomUUID as id} from 'node:crypto';
+import {initialize,observation,peer,receipt,result,submit} from './b1-fixture.mjs';
+import {TaskStore} from '../src/task-store.mjs';
+import {ProjectStore,provision} from '../src/project-store.mjs';
+import {captureProject,uploadProject,download} from '../src/project-client.mjs';
+import {B,packet,requestFor,block,descriptor,safeNames,unframe} from '../src/project-model.mjs';
+import {hash} from '../src/request.mjs';
+import {packLocal,unpackLocal} from '../src/e-profile.mjs';
+import {digest} from '../src/task-model.mjs';
+const lab=fs.realpathSync(process.cwd());
+assert.equal(path.basename(lab),'B1-verify');
+assert.equal(path.basename(path.dirname(lab)),'test-output');
+const sid='S-1-5-21-100-200-300-1001';
+const root=fs.mkdtempSync(path.join(lab,'run-'));
+const src=path.join(root,'project');
+const task={platform:'linux',project:true,source:src,entrypoint:'app/main.py',artifacts:['empty.bin','large.bin'],idempotencyKey:'project-unit'};
+const file=path.join(root,'project.sqlite');
+const abc=Buffer.from('abc');
+test('language, argument, timeout and profile are digest-bound',()=>{
+  const p={size:9,count:1,sha256:hash(abc)};
+  for(const [language,entrypoint,resourceProfile] of [['node','main.mjs','dev'],['bash','a.sh','dev'],['python','p.py','dev'],['c','c.c','build'],['cpp','main.cpp','build'],['make','Makefile','build']]){
+    const t={language,entrypoint,platform:'linux',resourceProfile,idempotencyKey:'unit',timeoutSeconds:resourceProfile==='build'?300:120};
+    const a=requestFor(t,p);
+    assert.equal(a.request.profile,'linux-tools-offline');
+    assert.notEqual(requestFor({...t,arguments:['x']},p).requestDigest,a.requestDigest);
+    for(const patch of [{entrypoint:'bad.exe'},{profile:'root'},{timeoutSeconds:t.timeoutSeconds+1},{resourceProfile:'unbounded'},{cpu:4}])
+      assert.throws(()=>requestFor({...t,...patch},p));
+  }
+});
+test('bounded compressed blocks, trailing data and raw fallback',async()=>{
+  const n=B.local,bytes=Buffer.alloc(n*8,1),x=packet(n,bytes,n);
+  assert.deepEqual(unframe(x,n*9,n),bytes);
+  for(const patch of [{length:n*9},{data:x.data+'AAAA'},{sha256:hash(abc)},{codec:'unknown'}])
+    assert.throws(()=>unframe({...x,...patch},n*9,n));
+  const raw=(await import('node:crypto')).randomBytes(n*8);
+  assert.equal(packet(n,raw,n).length,n);
+});
+test('name policy and collisions',()=>{
+  for(const p of [['../p'],['x\\a'],['a','A'],['a','a/b'],['.env'],['a.key'],['nul.txt'],['abc:ads'],['d/a','D/b']])
+    assert.throws(()=>safeNames(p));
+});
+test('descriptor and block integrity',()=>{
+  const x=block(0,abc);
+  assert.deepEqual(unframe(x,3),abc);
+  for(const bad of [{length:0},{offset:1},{index:1},{sha256:'f'.repeat(64)},{data:'YQ=='},{extra:true}])
+    assert.throws(()=>unframe({...x,...bad},3));
+  for(const [count,size] of [[513,5],[0,6],[1,2],[1,B.input+B.header+5]])
+    assert.throws(()=>descriptor({count,size,sha256:x.sha256}));
+});
+test('selective snapshot, changed file, link and capacity',async()=>{
+  fs.mkdirSync(path.join(src,'app'),{recursive:true});
+  const main=path.join(src,'app','main.py');
+  fs.writeFileSync(main,'# original\n');
+  fs.writeFileSync(path.join(src,'.env'),'excluded fixture');
+  const input=await captureProject({...task,include:['app/main.py']});
+  fs.writeFileSync(main,'# data only\n');
+  await assert.rejects(async()=>{for await(const _ of input.chunks()){}});
+  const link=path.join(src,'alias');
+  fs.linkSync(main,link);
+  await assert.rejects(captureProject(task),/UNSAFE_OBJECT/);
+  fs.unlinkSync(link);
+  const other=path.join(root,'other');fs.mkdirSync(other);
+  fs.symlinkSync(other,link,'junction');
+  await assert.rejects(captureProject(task),/UNSAFE_OBJECT/);
+  fs.unlinkSync(link);
+  fs.writeFileSync(path.join(src,'binary.dat'),Buffer.alloc(B.input,255));
+  await assert.rejects(captureProject(task),/PROJECT_LIMIT/);
+  fs.truncateSync(path.join(src,'binary.dat'),B.input-fs.statSync(main).size);
+  for(let i=0;i<510;i++)fs.writeFileSync(path.join(src,'f'+i), '');
+});
+test('real bytes through Node and Python SQLite, interrupt both directions, no business execution',async t=>{
+  const start=performance.now();
+  const opts=initialize(root,'linux',2);
+  const open=o=>new TaskStore(o,x=>x===sid?x:null);
+  let store=open(opts);
+  provision(file);
+  let projects=new ProjectStore(file,store,sid);
+  const python=spawn(process.env.VH_UNIT_PYTHON,['-IB','test/project-peer.py'],{stdio:['pipe','pipe','inherit']});
+  const lines=createInterface({input:python.stdout})[Symbol.asyncIterator]();
+  t.after(()=>{python.stdin.end();projects.close();store.close();});
+  let writer={...opts.owner,...peer(),vmId:opts.deployment.vmId};
+  const ref={scope:'unit',id:id()};
+  let calls=0;
+  async function send(q,w=writer){
+    calls++;
+    python.stdin.write(JSON.stringify({q:{...q,development:ref},writer:w})+'\n');
+    const answer=await lines.next();
+    assert(!answer.done,'peer exited');
+    const r=JSON.parse(answer.value);
+    if(r.error)throw Error(r.error);
+    return r;
+  }
+  for(const [language,entrypoint,resourceProfile] of [['node','a.cjs','dev'],['bash','x.sh','dev'],['python','a.py','dev'],['c','a.c','build'],['cpp','a.cpp','build'],['make','Makefile','build']]){
+    const spec={language,entrypoint,resourceProfile,profile:'linux-tools-offline'};
+    assert.equal((await send({action:'policy',spec})).limit,resourceProfile==='dev'?120:300);
+    await assert.rejects(send({action:'policy',spec:{...spec,resourceProfile:'other'}}),/TOOL_PROFILE/);
+  }
+  calls=0;
+  const local=q=>unpackLocal(packLocal(projects.local(unpackLocal(packLocal(q)),true)));
+  const captured=await captureProject(task);
+  assert.equal(captured.descriptor.count,512);
+  const begin={action:'begin',task:captured.task,project:captured.descriptor};
+  assert.throws(()=>projects.local(begin,false));
+  const {uploadId}=local(begin);
+  const first=(await captured.chunks().next()).value;
+  const put={action:'put',uploadId,block:first};
+  local(put);local(put);
+  assert.throws(()=>local({...put,block:block(0,Buffer.alloc(B.local),B.local)}),/CONFLICT/);
+  assert.throws(()=>local({action:'commit',uploadId}),/INCOMPLETE/);
+  assert.throws(()=>local({...begin,project:{...begin.project,sha256:hash(abc)}}),/CONFLICT/);
+  projects.close();projects=new ProjectStore(file,store,sid);
+  let blocks=0;
+  const submitted=await uploadProject(task,q=>{if(q.action==='put')blocks++;return local(q);});
+  const {jobId}=submitted;
+  assert.ok(blocks>0&&blocks<=Math.ceil(begin.project.size/B.local)-1);
+  assert.equal(local(begin).jobId,jobId);
+  assert.equal(store.inspect().queued.length,1);
+  function claim(){
+    store.observeFixture(observation);
+    const token=store.claim();store.prepare(token);
+    return [token,store.readInput(token)];
+  }
+  let [token,input]=claim();
+  let old;
+  await assert.rejects(projects.upload(jobId,input,writer,async q=>{
+    const r=await send(q);
+    if(q.action==='put'){
+      old=q;assert.equal((await send(q)).meta.offset,B.chunk);
+      await assert.rejects(send({...q,block:block(0,Buffer.alloc(B.chunk))}),/CONFLICT/);
+      throw Error('DISCONNECT');
+    }
+    return r;
+  },()=>true),/DISCONNECT/);
+  assert.equal(store.inspect().slot.attemptId,null);
+  assert.throws(()=>local({action:'archive',id:jobId}),/RETAIN/);
+  const checkpoint=store.inspect().checkpoint;
+  const last=writer;
+  const owner={controllerEpoch:2,controllerInstanceId:id()};
+  writer={...writer,...owner};
+  projects.close();store.close();
+  store=open({...opts,owner,checkpoint});
+  assert.equal(store.takeover(),'REQUEUED');
+  projects=new ProjectStore(file,store,sid);
+  [token,input]=claim();
+  let resume;
+  await projects.upload(jobId,input,writer,async q=>{
+    const r=await send(q);
+    if(q.action==='open')resume=r.meta.offset;
+    return r;
+  },()=>true);
+  assert.equal(resume,B.chunk);
+  await assert.rejects(send(old,last),/STALE_TRANSFER/);
+  const {binding,token:active}=store.intent(token,{agentInstanceId:writer.agentInstanceId,bootId:writer.bootId});
+  const staged=await send({action:'stage',binding,input});
+  const body=result(binding,{files:staged.files});
+  await assert.rejects(projects.receive(binding,body.files,async q=>{
+    if(q.offset===B.chunk)throw Error('DISCONNECT');
+    return send({...q,binding});
+  }),/DISCONNECT/);
+  projects.close();projects=new ProjectStore(file,store,sid);
+  let firstOffset;
+  await projects.receive(binding,body.files,q=>{
+    firstOffset??=q.offset;
+    return send({...q,binding});
+  });
+  assert.equal(firstOffset,B.chunk);
+  store.running(active);
+  const saved=store.result(active,body);
+  assert.equal(saved.manifestDigest,digest(staged.manifest));
+  const intent=store.cleanupIntent(active);
+  store.receipt(active,receipt(binding,intent));
+  assert.equal(store.get(sid,jobId).job.verdict,'PASSED');
+  const out=path.join(root,'output.bin');
+  await assert.rejects(download(jobId,'large.bin',out,q=>{
+    if(q.offset===B.local)throw Error('CLIENT_EXIT');
+    return local(q);
+  }),/CLIENT_EXIT/);
+  const proof=await download(jobId,'large.bin',out,local);
+  assert.equal(proof.size,B.output);
+  assert.equal(hash(fs.readFileSync(out)),proof.sha256);
+  assert.throws(()=>local({action:'stat',id:id(),name:'large.bin'}));
+  const savedArchive=local({action:'archive',id:jobId}).rows[0];
+  assert.equal(savedArchive.state,'ARCHIVED');
+  assert.equal(savedArchive.previewBytes,0);
+  assert.equal(local({action:'archive',id:jobId}).rows[0].sha256,savedArchive.sha256);
+  assert.equal(local({action:'storage'}).rows[0].state,'ARCHIVE_PRESENT');
+  const loose=local({...begin,task:{...begin.task,idempotencyKey:'expire-me'}});
+  local({...put,uploadId:loose.uploadId});
+  projects.run('UPDATE uploads SET expires=1');
+  assert.equal(local({action:'storage'}).rows[1].previewBytes,B.local);
+  projects.sweep();
+  assert.equal(local({action:'storage'}).rows.length,1);
+  projects.run('UPDATE parts SET sum=? WHERE id=? AND pos=0','bad',uploadId);
+  assert.throws(()=>projects.bytes(uploadId,0,4),/SPOOL_DAMAGED/);
+  console.log(JSON.stringify({packed:begin.project.size,files:512,output:proof.size,sha256:proof.sha256,
+    peerCalls:calls,localBlocks:blocks+1,ms:Math.round(performance.now()-start),rssKiB:process.resourceUsage().maxRSS}));
+});
+
+test('D1 and project input freeze, no execution',async()=>{
+  const {examples}=await import('./project-examples.mjs');
+  const dir=fs.mkdtempSync(path.join(lab,'run-'));
+  const data=await examples(dir);
+  assert.equal(data.descriptor.count,512);
+  console.log('PLAN '+JSON.stringify(data));
+});
+test('project transport budgets, reply binding and live schema in memory',async()=>{
+  const {openLinuxGuest}=await import('../src/d-transport.mjs');
+  const {serviceId}=await import('../src/c1-controller.mjs');
+  const {target,deploymentId}=await import('../src/e-profile.mjs');
+  const {canonical}=await import('../src/task-model.mjs');
+  const {validate,version}=await import('../src/local-protocol.mjs');
+  const pin={vmId:target.vmId,nodeId:target.nodeId,configGeneration:2,controllerInstanceId:id(),
+    controllerEpoch:2,deploymentId,serviceId};
+  const session={...pin,...peer()},storeId=id();
+  let mismatch=false;
+  const rpc=openLinuxGuest(pin,async q=>{
+    const p=JSON.parse(Buffer.from(q.payload.data,'base64'));
+    const encoded=Buffer.from(JSON.stringify(q)).toString('base64');
+    const wire=JSON.stringify({body:encoded,mac:'f'.repeat(64)}).replaceAll('+','\\u002B');
+    assert(wire.length<524288);
+    assert(packLocal({q,id:id(),owner:pin,pid:123}).length+66<600000);
+    const status=q.op==='hello'?{status:'ONLINE',writerConfirmed:true,active:null,fenced:false,zero:true,
+      workEmpty:true,cgroupV2:true,runner:38102,freeBytes:999999,selftest:{},uid:38101,gid:38101,pid:1,
+      network:{loopback:true,offline:true,externalRoutes:0,nonLoopback:0},python:'3',port:49921,dispatchable:false,
+      machineDigest:'@@VH_HEX_1@@',operations:['projectV2']}:
+      {status:'TRANSFER',targetBinding:mismatch?{}:p.binding,meta:{block:p.block,sha256:p.block.sha256}};
+    const payload={data:Buffer.from(canonical({...status,storeId,highWater:1})).toString('base64')};
+    return {ok:true,requestId:q.requestId,peer:pin.vmId+'/'+serviceId,sent:wire.length,
+      reply:{...q,binding:session,payload}};
+  },()=>{},{projects:true,priorEpoch:1,deploymentId,nodeId:target.nodeId,storeId,observe(){}});
+  await rpc('hello',{});
+  const q={binding:{jobId:id(),uploadId:id()},block:block(0,Buffer.alloc(B.chunk,0xff))};
+  assert.equal((await rpc('projectV2',q)).status,'TRANSFER');
+  await assert.rejects(rpc('run',q),/FRAME_LIMIT/);
+  mismatch=true;
+  await assert.rejects(rpc('projectV2',q),/ORIGINAL_BINDING/);
+  const local={version,op:'project',requestId:id(),platform:'linux',deadlineUtc:Date.now()+4000,
+    payload:{scope:'linux-dev',data:packLocal({...q,block:block(0,Buffer.alloc(B.local),B.local)})}};
+  validate(local,'linux',false,'linux-dev');
+  assert.throws(()=>validate(local,'linux',false,'e1'));
+  assert.throws(()=>validate(local,'windows',false,'linux-dev'));
+});

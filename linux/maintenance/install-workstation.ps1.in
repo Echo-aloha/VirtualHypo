@@ -1,0 +1,236 @@
+#requires -Version 7.5
+#requires -RunAsAdministrator
+param([Parameter(Mandatory)][ValidatePattern('^[A-F0-9]{64}$')][string]$InstallerSha256)
+$ErrorActionPreference='Stop'
+$package='VH-LINUX-FRESH-@@VH_PERIOD_1@@'
+$work='@@VH_ARCHIVE_2@@'
+$freshVmName='@@VH_NAMESPACE_3@@'
+$freshAssets="@@VH_LOCATION_4@@\$freshVmName"
+$freshData='@@VH_HOST_ROOT_5@@\@@VH_NAMESPACE_6@@'
+$legacy='@@VH_HOST_ROOT_7@@\VirtualHypoV3-E1'
+$identity=[Security.Principal.WindowsIdentity]::GetCurrent()
+if($identity.User.Value -cne '@@VH_SID_8@@' -or
+ $env:NODE_OPTIONS -or $env:NODE_PATH -or $env:VH3_SCOPE -or $env:VH3_TEST_TRANSPORT){throw 'OPERATOR_SCOPE'}
+$common='@@VH_HOST_ROOT_9@@\VirtualHypoV3-Dev\A1\Adapter\dev-common.ps1'
+if((Get-FileHash -LiteralPath $common).Hash -cne '@@VH_HEX_10@@'){throw 'COMMON'}
+. $common
+function Record($line){Write-Verbose $line}
+$stage='INSTALL_PREFLIGHT'
+function Status($state,$detail=@{}){
+ $script:stage=$state
+ $publicReceipt=[ordered]@{workPackage=$package;status=$state;at=[DateTimeOffset]::Now.ToString('o');summary=$detail}
+ $temp="$work\ubuntu-status-$PID.tmp"
+ SaveText $temp ($publicReceipt|ConvertTo-Json -Depth 12)
+ [IO.File]::Move($temp,"$work\WORKSTATION-INSTALL-STATUS.json",$true)
+}
+function NewPrivateDirectory($dir){
+ Need (!(Test-Path -LiteralPath $dir)) 'FRESH_PATH_OCCUPIED'
+ Plain (Split-Path -Parent $dir)
+ $acl=[Security.AccessControl.DirectorySecurity]::new()
+ $acl.SetOwner($admins);$acl.SetAccessRuleProtection($true,$false)
+ foreach($sid in $admins,$system){$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow'))}
+ [void][IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($dir),$acl)
+ Private $dir
+}
+function GrantNewVm($path,$sid,$rights){
+ Private $path
+ $acl=Get-Acl -LiteralPath $path
+ $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,$rights,'Allow'))
+ Set-Acl -LiteralPath $path -AclObject $acl
+ $found=@((Get-Acl -LiteralPath $path).GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])|Where-Object {
+  $_.IdentityReference -eq $sid -and $_.AccessControlType -eq 'Allow' -and ($_.FileSystemRights -band $rights) -eq $rights})
+ Need ($found.Count -eq 1) 'VM_ACL_READBACK'
+}
+function PasswordHash {
+ $helpers='@@VH_ARCHIVE_11@@'
+ $source=[IO.File]::ReadAllBytes("$helpers\PrepareSecretShort.cs")
+ $verifier=[IO.File]::ReadAllBytes("$helpers\prepare-yescrypt-short.py")
+ Need ((Hash $source) -ceq '@@VH_HEX_12@@' -and
+  (Hash $verifier) -ceq '@@VH_HEX_13@@') 'CREDENTIAL_HELPER_HASH'
+ Add-Type -TypeDefinition ($utf.GetString($source))
+ $secret=$null
+ do {
+  $first=$null;$second=$null
+  try{
+   $first=Read-Host '输入新 Linux @@VH_SERVICE_ACCOUNT_14@@ 口令（掩码，至少 6 个字符）' -AsSecureString
+   $second=Read-Host '再次输入同一口令（掩码）' -AsSecureString
+   $secret=[VhPrepareSecretShort]::Match($first,$second)
+  }catch{
+   $message=$_.Exception.GetBaseException().Message
+   if($message -cnotin 'SECRET_LENGTH','SECRET_CONFIRMATION','SECRET_FORMAT'){throw}
+   Write-Host '两次输入必须一致，口令至少 6 个字符且 UTF-8 最多 128 字节。'
+   if((Read-Host '输入 RETRY 重新输入，或按 Enter 暂停') -cne 'RETRY'){throw 'OWNER_PAUSED'}
+  }finally{if($first){$first.Dispose()};if($second){$second.Dispose()}}
+ }until($secret)
+ $start=[Diagnostics.ProcessStartInfo]::new('@@VH_SYSTEM_ROOT_15@@\System32\wsl.exe')
+ $start.UseShellExecute=$false;$start.CreateNoWindow=$true
+ $start.RedirectStandardInput=$true;$start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true
+ foreach($arg in '-d','Ubuntu-24.04','--cd','/','--exec','/usr/bin/python3','-I','-B','-c',($utf.GetString($verifier).Replace("`r",''))){[void]$start.ArgumentList.Add($arg)}
+ $child=$null
+ try{
+  $child=[Diagnostics.Process]::Start($start)
+  $readHash=$child.StandardOutput.ReadToEndAsync();$readError=$child.StandardError.ReadToEndAsync()
+  $child.StandardInput.BaseStream.Write($secret);$child.StandardInput.Close()
+  Need ($child.WaitForExit(45000) -and $child.ExitCode -eq 0) 'PASSWORD_VERIFIER'
+  [void]$readError.GetAwaiter().GetResult()
+  $hash=$readHash.GetAwaiter().GetResult()
+  Need ($hash -cmatch '^\$y\$[./A-Za-z0-9]+\$[./A-Za-z0-9]+\$[./A-Za-z0-9]+$' -and $hash.Length -le 256) 'PASSWORD_VERIFIER'
+  return $hash
+ }finally{[Security.Cryptography.CryptographicOperations]::ZeroMemory($secret);if($child){$child.Dispose()}}
+}
+
+try{
+ $prior="$legacy\admin\dr-02\domain-@@VH_GUID_16@@"
+ Private "$prior\abandoned-fresh-deploy.json"
+ $archive=Json "$prior\abandoned-fresh-deploy.json"
+ Need ($archive.workPackage -ceq $package -and $archive.disposition -ceq 'ABANDONED_BY_OWNER' -and
+  $archive.approvalSha256 -ceq '@@VH_HEX_17@@' -and
+  [IO.File]::ReadAllText("$legacy\admin\dev-a1\revoked") -ceq $package -and
+  [IO.File]::ReadAllText("$legacy\linux\config\dev.revoked") -ceq $package) 'OLD_LINUX_NOT_SEALED'
+ Need ((Get-VM -Id ([guid]'@@VH_GUID_18@@')).State -eq 'Off' -and
+  (Get-VM -Id ([guid]'@@VH_GUID_19@@')).State -eq 'Off') 'PRESERVATION_POWER_STATE'
+ $sourceIso="$work\@@VH_NAMESPACE_20@@-24.04.5-install.iso"
+ Need ((Digest $sourceIso) -ceq $InstallerSha256) 'INSTALLER_DIGEST'
+ Need (!(Get-VM -Name $freshVmName -ErrorAction SilentlyContinue) -and !(Test-Path -LiteralPath $freshAssets) -and
+  !(Test-Path -LiteralPath $freshData)) 'FRESH_ASSET_EXISTS'
+ $seedBuilder=@("$legacy\admin\New-SeedIso.ps1",'@@VH_HOST_ROOT_21@@\VirtualHypoV3-C1\New-SeedIso.ps1')|Where-Object {
+  (Test-Path -LiteralPath $_ -PathType Leaf) -and (Digest $_) -ceq '@@VH_HEX_22@@'
+ }|Select-Object -First 1
+ Need (!!$seedBuilder) 'PINNED_SEED_ISO_BUILDER'
+ Private $seedBuilder
+ $guard=Join-Path $PSScriptRoot 'protect-workstation-boundary.ps1'
+ Private $guard
+ Need ((Digest $guard) -ceq '@@VH_HEX_23@@') 'WORKSTATION_BOUNDARY_PIN'
+ . $guard
+ Check-WorkstationWindows 'WORKSTATION-WINDOWS-BEFORE.json'
+ Park-PreviousWorkstation
+ Need ((Get-VMHost).EnableEnhancedSessionMode -eq $true) 'ENHANCED_SESSION_HOST_POLICY'
+ Status 'WAITING_FOR_NEW_VHADMIN'
+ $password=PasswordHash
+ Status 'CREATING_NEW_VM'
+ NewPrivateDirectory $freshData
+ NewPrivateDirectory "$freshData\admin"
+ NewPrivateDirectory "$freshData\admin\seed"
+ NewPrivateDirectory $freshAssets
+ foreach($folder in 'vm','disks','provision'){NewPrivateDirectory "$freshAssets\$folder"}
+ $systemDisk="$freshAssets\disks\ubuntu-base.vhdx"
+ $installer="$freshAssets\provision\ubuntu-install.iso"
+ $seedIso="$freshAssets\provision\ubuntu-seed.iso"
+ [IO.File]::Copy($sourceIso,$installer,$false)
+ Need ((Digest $installer) -ceq $InstallerSha256) 'INSTALLER_COPY_DIGEST'
+ $created=New-VM -Name $freshVmName -Generation 2 -NoVHD -MemoryStartupBytes 4GB -Path "$freshAssets\vm"
+ $newId=$created.Id
+ Need ($newId -and "$newId" -cne '@@VH_GUID_24@@' -and
+  "$newId" -cne '@@VH_GUID_25@@' -and $created.State -eq 'Off') 'NEW_VM_IDENTITY'
+ SaveText "$freshData\admin\vm-created.json" (@{workPackage=$package;vmId="$newId";vmName=$freshVmName;assets=$freshAssets}|ConvertTo-Json -Compress)
+ foreach($adapter in @(Get-VMNetworkAdapter -VM $created)){Remove-VMNetworkAdapter -VMNetworkAdapter $adapter -Confirm:$false}
+ Set-VM -VM $created -ProcessorCount 2 -StaticMemory -MemoryStartupBytes 4GB -AutomaticStartAction Nothing `
+  -AutomaticStopAction ShutDown -AutomaticCheckpointsEnabled $false -CheckpointType Disabled
+ $serialEndpoint='@@VH_NAMESPACE_26@@-Install'
+ Set-VMComPort -VM $created -Number 1 -Path "\\.\pipe\$serialEndpoint"
+ Set-VM -VM $created -EnhancedSessionTransportType HvSocket
+ $identityScript=Join-Path $PSScriptRoot 'workstation-identity.ps1'
+ Private $identityScript
+ Need ((Digest $identityScript) -ceq '@@VH_HEX_27@@') 'WORKSTATION_IDENTITY_PIN'
+ Status 'WAITING_FOR_NEW_PERMIT' @{vmId="$newId";dispatchable=$false}
+ $enrollment=& $identityScript -Vm $created -DataPath $freshData -ProgramPath '@@VH_HOST_ROOT_28@@\@@VH_NAMESPACE_29@@\Controller' -WorkPath $work
+ Need ($enrollment -and $enrollment.enrollmentSha256 -cmatch '^[a-f0-9]{64}$') 'WORKSTATION_ENROLLMENT'
+ $freshId=[guid]::NewGuid().ToString('D')
+ $userData=@'
+#cloud-config
+autoinstall:
+  version: 1
+  locale: en_US.UTF-8
+  keyboard:
+    layout: us
+  refresh-installer:
+    update: false
+  apt:
+    geoip: false
+    fallback: offline-install
+  ssh:
+    install-server: false
+  storage:
+    layout:
+      name: direct
+  identity:
+    hostname: @@VH_NAMESPACE_30@@
+    username: @@VH_SERVICE_ACCOUNT_31@@
+    password: 'PASSWORD_HASH'
+  early-commands:
+    - >-
+      test "$(systemd-detect-virt)" = microsoft && test "$(ls -1 /sys/class/net)" = lo &&
+      test "$(lsblk --nodeps --noheadings --output TYPE | grep -cx disk)" -eq 1
+  late-commands:
+    - /bin/bash /cdrom/vh-desktop/install-workstation-additions.sh
+  error-commands:
+    - printf 'VH_FRESH_INSTALL_STOPPED\n' > /dev/ttyS0
+  shutdown: poweroff
+'@
+ SaveText "$freshData\admin\seed\user-data" ($userData.Replace('PASSWORD_HASH',$password)+"`n")
+ $password=$null
+ SaveText "$freshData\admin\seed\meta-data" "instance-id: $freshId`nlocal-hostname: @@VH_NAMESPACE_32@@`n"
+ & $seedBuilder -Source "$freshData\admin\seed" -Destination $seedIso -Label CIDATA
+ Private $seedIso
+ $null=New-VHD -Path $systemDisk -Dynamic -SizeBytes 32GB
+ $vmSid=[Security.Principal.NTAccount]::new("NT VIRTUAL MACHINE\$newId").Translate([Security.Principal.SecurityIdentifier])
+ GrantNewVm $systemDisk $vmSid ([Security.AccessControl.FileSystemRights]::Modify)
+ foreach($imagePath in $installer,$seedIso){GrantNewVm $imagePath $vmSid ([Security.AccessControl.FileSystemRights]::ReadAndExecute)}
+ Add-VMHardDiskDrive -VM $created -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 0 -Path $systemDisk
+ Add-VMDvdDrive -VM $created -ControllerNumber 0 -ControllerLocation 2 -Path $installer
+ Add-VMDvdDrive -VM $created -ControllerNumber 0 -ControllerLocation 3 -Path $seedIso
+ $cd=Get-VMDvdDrive -VM $created|Where-Object ControllerLocation -EQ 2
+ Set-VMFirmware -VM $created -EnableSecureBoot On -SecureBootTemplate MicrosoftUEFICertificateAuthority -FirstBootDevice $cd
+ $created=Get-VM -Id $newId
+ $fw=Get-VMFirmware -VM $created
+ $hdd=@(Get-VMHardDiskDrive -VM $created)
+ Need ($created.Name -ceq $freshVmName -and $created.State -eq 'Off' -and $created.Generation -eq 2 -and
+  $created.ProcessorCount -eq 2 -and $created.MemoryStartup -eq 4GB -and !$created.DynamicMemoryEnabled -and
+  !@(Get-VMNetworkAdapter -VM $created).Count -and $fw.SecureBoot -eq 'On' -and
+  $fw.SecureBootTemplate -ieq 'MicrosoftUEFICertificateAuthority' -and $hdd.Count -eq 1 -and $hdd[0].Path -ieq $systemDisk -and
+  @(Get-VMDvdDrive -VM $created).Count -eq 2) 'NEW_VM_BOOT_LAYOUT'
+ $baseId=[DrFile]::Id($systemDisk)
+ Status 'UBUNTU_INSTALL_RUNNING' @{vmId="$newId";vmName=$freshVmName;disk=$systemDisk;fileId=$baseId;mediaSha256=$InstallerSha256;nicCount=0;dispatchable=$false}
+ Start-VM -VM $created
+ $serial=[IO.Pipes.NamedPipeClientStream]::new('.', $serialEndpoint, [IO.Pipes.PipeDirection]::In)
+ try{
+  $serial.Connect(25000)
+  $lines=[IO.StreamReader]::new($serial)
+  $next=$lines.ReadLineAsync()
+  $success=$false
+   $reported=$null
+   $certificate=$null
+   $serialTrace=[Collections.Generic.Queue[string]]::new()
+  $limit=[DateTimeOffset]::UtcNow.AddMinutes(60)
+  while([DateTimeOffset]::UtcNow -lt $limit){
+   if($next.Wait(2000)){
+    $line=$next.GetAwaiter().GetResult()
+    if($line -match '^VH_FRESH_INSTALL_STOPPED\s*$'){throw 'UBUNTU_INSTALLER_FAILURE'}
+    if($null -ne $line){
+     if($serialTrace.Count -ge 48){[void]$serialTrace.Dequeue()}
+     $serialTrace.Enqueue(($line -replace '[\x00-\x08\x0B-\x1F\x7F]','?'))
+    }
+    if($line -cmatch '^VH_WORKSTATION_ENROLLMENT (\{.{1,4096}\})\s*$'){
+     $reported=$Matches[1]|ConvertFrom-Json -AsHashtable
+    }
+    if($line -cmatch '^VH_WORKSTATION_COMPLETED ([A-F0-9]{64})\s*$'){
+     $certificate=$Matches[1];$success=$true
+    }
+    if($null -ne $line){$next=$lines.ReadLineAsync()}else{Start-Sleep -Seconds 2}
+   }
+   if((Get-VM -Id $newId).State -eq 'Off'){break}
+  }
+ }finally{$serial.Dispose()}
+ Need ($success -and (Get-VM -Id $newId).State -eq 'Off') 'UBUNTU_INSTALL_UNVERIFIED'
+ $finishScript=Join-Path $PSScriptRoot 'finish-workstation-install.ps1'
+ Private $finishScript
+ Need ((Digest $finishScript) -ceq '@@VH_HEX_33@@') 'WORKSTATION_FINISH_PIN'
+ & $finishScript -Created $created -SystemDisk $systemDisk -BaseId $baseId -Installer $installer -SeedIso $seedIso -Enrollment $enrollment -Reported $reported -Certificate $certificate
+}catch{
+ $e=$_.Exception.GetBaseException()
+ $reason=if($e.Message -cmatch '^[A-Z_0-9]{3,80}$'){$e.Message}else{$e.GetType().Name}
+ if($serialTrace -and $serialTrace.Count){SaveText "$work\WORKSTATION-INSTALL-TRACE-$PID.txt" ($serialTrace.ToArray() -join [Environment]::NewLine)}
+ Status 'BLOCKED' @{checkpoint=$stage;error=$reason;line=$_.InvocationInfo.ScriptLineNumber;vmId=if($newId){"$newId"}}
+ Write-Host "Ubuntu installation stopped: $reason."
+}
+[void](Read-Host 'Press Enter to close this maintenance window')

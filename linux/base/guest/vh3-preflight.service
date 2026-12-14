@@ -1,0 +1,16 @@
+[Unit]
+Description=VirtualHypo local admission checks
+Requires=vh3tasks.slice var-lib-vh3work.mount
+Wants=dbus.service
+After=vh3tasks.slice var-lib-vh3work.mount dbus.service
+ConditionVirtualization=microsoft
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+UMask=0077
+User=root
+# systemd-run --wait --pipe needs the system bus even when PID 1 is alive.
+ExecStartPre=/usr/bin/busctl --system --timeout=3s --quiet --auto-start=no call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.DBus.Peer Ping
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/vh3d/d_checks.py
+TimeoutStartSec=25

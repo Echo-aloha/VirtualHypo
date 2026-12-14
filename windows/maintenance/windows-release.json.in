@@ -1,0 +1,220 @@
+{
+  "VmId": "@@VH_GUID_1@@",
+  "Source": "WINDOWS_DEV",
+  "AutomaticHostPower": true,
+  "PersistentRuntime": true,
+  "Dispatchable": false,
+  "DeploymentBaseline": "@@VH_HEX_2@@",
+  "SourceCommit": "@@VH_HEX_3@@",
+  "WindowsFileStream": 1,
+  "PackageDataServiceId": "@@VH_GUID_4@@",
+  "DeploymentAuthorized": @@VH_AUTHORIZATION_9001@@,
+  "Files": [
+    {
+      "Sha256": "@@VH_HEX_5@@",
+      "RelativePath": "cli.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_6@@",
+      "RelativePath": "mcp.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_7@@",
+      "RelativePath": "deploy\\initialize.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_8@@",
+      "RelativePath": "src\\local-protocol.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_9@@",
+      "RelativePath": "src\\service-core.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_10@@",
+      "RelativePath": "src\\service-storage.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_11@@",
+      "RelativePath": "src\\task-model.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_12@@",
+      "RelativePath": "src\\task-schema.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_13@@",
+      "RelativePath": "src\\task-store.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_14@@",
+      "RelativePath": "src\\scheduler.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_15@@",
+      "RelativePath": "src\\recovery-manager.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_16@@",
+      "RelativePath": "src\\request.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_17@@",
+      "RelativePath": "src\\project-model.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_18@@",
+      "RelativePath": "src\\project-store.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_19@@",
+      "RelativePath": "src\\windows-service.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_20@@",
+      "RelativePath": "src\\windows-task-link.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_21@@",
+      "RelativePath": "src\\node-entry.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_22@@",
+      "RelativePath": "src\\service-config.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_23@@",
+      "RelativePath": "src\\project-client.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_24@@",
+      "RelativePath": "src\\e-profile.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_25@@",
+      "RelativePath": "build\\VhController-R1.exe"
+    },
+    {
+      "Sha256": "@@VH_HEX_26@@",
+      "RelativePath": "build\\node.exe"
+    },
+    {
+      "Sha256": "@@VH_HEX_27@@",
+      "RelativePath": "deploy\\windows-security-state.ps1"
+    },
+    {
+      "Sha256": "@@VH_HEX_28@@",
+      "RelativePath": "deploy\\windows-business-session.ps1"
+    },
+    {
+      "Sha256": "@@VH_HEX_29@@",
+      "RelativePath": "deploy\\windows-g3.ps1"
+    },
+    {
+      "Sha256": "@@VH_HEX_30@@",
+      "RelativePath": "deploy\\windows-preserve-incident.ps1"
+    },
+    {
+      "Sha256": "@@VH_HEX_31@@",
+      "RelativePath": "deploy\\windows-archive-incident.ps1"
+    },
+    {
+      "Sha256": "@@VH_HEX_32@@",
+      "RelativePath": "deploy\\windows-g1.ps1"
+    },
+    {
+      "Sha256": "@@VH_HEX_33@@",
+      "RelativePath": "deploy\\windows-job-state.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_34@@",
+      "RelativePath": "deploy\\windows-open-session.ps1"
+    },
+    {
+      "Sha256": "@@VH_HEX_35@@",
+      "RelativePath": "deploy\\windows-run-automatic.ps1"
+    },
+    {
+      "Sha256": "@@VH_HEX_36@@",
+      "RelativePath": "deploy\\windows-stage-cold-boot.ps1"
+    },
+    {
+      "Sha256": "@@VH_HEX_37@@",
+      "RelativePath": "src\\access.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_38@@",
+      "RelativePath": "src\\windows-authority.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_39@@",
+      "RelativePath": "src\\windows-business.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_40@@",
+      "RelativePath": "src\\windows-demand.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_41@@",
+      "RelativePath": "adapter\\VirtualHypo.Windows.dll"
+    },
+    {
+      "Sha256": "@@VH_HEX_42@@",
+      "RelativePath": "adapter\\VirtualHypo.Windows.runtimeconfig.json"
+    },
+    {
+      "Sha256": "@@VH_HEX_43@@",
+      "RelativePath": "adapter\\VirtualHypo.Windows.deps.json"
+    },
+    {
+      "Sha256": "@@VH_HEX_44@@",
+      "RelativePath": "src\\dev-policy.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_45@@",
+      "RelativePath": "deploy\\windows-runtime-state.ps1"
+    },
+    {
+      "Sha256": "@@VH_HEX_46@@",
+      "RelativePath": "deploy\\windows-runtime-reset.ps1"
+    },
+    {
+      "Sha256": "@@VH_HEX_47@@",
+      "RelativePath": "deploy\\windows-harness.ps1"
+    },
+    {
+      "Sha256": "@@VH_HEX_48@@",
+      "RelativePath": "deploy\\windows-migrate-runtime-storage.ps1"
+    },
+    {
+      "Sha256": "@@VH_HEX_49@@",
+      "RelativePath": "deploy\\windows-runtime-volume.ps1"
+    },
+    {
+      "Sha256": "@@VH_HEX_50@@",
+      "RelativePath": "deploy\\windows-package-maintenance.ps1"
+    },
+    {
+      "Sha256": "@@VH_HEX_51@@",
+      "RelativePath": "src\\windows-file-stream.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_52@@",
+      "RelativePath": "package-harness.sid"
+    },
+    {
+      "Sha256": "@@VH_HEX_53@@",
+      "RelativePath": "src\\windows-package-acceptance.mjs"
+    },
+    {
+      "Sha256": "@@VH_HEX_54@@",
+      "RelativePath": "deploy\\windows-preserving-maintenance.ps1"
+    },
+    {
+      "RelativePath": "src\\er-lifecycle.mjs",
+      "Sha256": "@@VH_HEX_55@@"
+    }
+  ],
+  "WindowsPreservingMaintenance": 1,
+  "MaintenanceApprovalSha256": "@@VH_HEX_56@@"
+}

@@ -1,0 +1,460 @@
+[
+  {
+    "stored": "base/cli.mjs",
+    "sha256": "92F8B2ACBA1CDC15D99C9D235A91BDF7487F09C55BEEF11B7663CEEB11D02F5E",
+    "roles": [
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/deploy/initialize.mjs.in",
+    "sha256": "DDCE569EB40B6B4E39F129ED3554386DCB6235EED270735A31E7515ACA294E57",
+    "roles": [
+      "windows",
+      "linux"
+    ]
+  },
+  {
+    "stored": "base/mcp.mjs",
+    "sha256": "01247BFE832187014F36D7B432F7B1FCDCAFE615D169E6F241DFCC05CDCF9D9A",
+    "roles": [
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/native/build.ps1",
+    "sha256": "1F4687A3B4FFDB0D84219CCBB36A9B2379F9AF284B671A4DBC8B422D5A650BC9",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/native/ControllerHost.cs",
+    "sha256": "9339C1AD666B5238F684233DFBC32633584791FD553275DF7896B91AAECF54B5",
+    "roles": [
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/native/DevRecovery.cs",
+    "sha256": "17797A6167086111B60115B7906495DDFC8516D492A4AB32EBF18B8868BB5D34",
+    "roles": [
+      "windows",
+      "linux"
+    ]
+  },
+  {
+    "stored": "base/native/Er2Status.cs.in",
+    "sha256": "AF9B01901DD2344E1F7CAF07BB50C290FAA16130F7CCDC6CB6D08391F1B00739",
+    "roles": [
+      "windows",
+      "linux"
+    ]
+  },
+  {
+    "stored": "base/native/Er3Proof.cs",
+    "sha256": "D8221CE427CD7C69638FB731DF9F5714D11C47E0D32DE46F9B6A356357E5F3A1",
+    "roles": [
+      "windows",
+      "linux"
+    ]
+  },
+  {
+    "stored": "base/native/PipeEndpoint.cs",
+    "sha256": "4B119300F774730A60E6848FD79C513E719E478D19D85C662E61464954B5D98F",
+    "roles": [
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/package-lock.json",
+    "sha256": "69C8EC8FA6791C7D25861FE9864153F35A815085247D6A75CF5EF163A0293A32",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/package.json",
+    "sha256": "92CF7A91671B8E1B356E4871A761D38CB887A69D7D1E59B6DC1E8CC0C901DA0F",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/c1-controller.mjs.in",
+    "sha256": "D413548E614BB66B94F7184B719E1F18B30EBDC69E606BBCE09FD0F355BF35DC",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/controller.mjs",
+    "sha256": "3949745FF1A278A81B28673B1C4B3B04E8215273F500D79B72A51BCAAD6D7911",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/d-transport.mjs.in",
+    "sha256": "F0CE7D689064EEC8FC544D61E00CA1779342E463E1A2F61AFEEAC505263FFC2F",
+    "roles": [
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/dev-demand.mjs.in",
+    "sha256": "8829F1EE73BFD8DC66CE422C9394551045210AE76295D5415DAB35C9B338216F",
+    "roles": [
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/dev-entry.mjs.in",
+    "sha256": "8E039BBBB4055C17A40E2BE073D29204DC486BF1C560F1B5AB801D416A366675",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/dev-policy.mjs.in",
+    "sha256": "D0688E7B361D031FC7118561D51BE25FFEC266C545B234B4248FD3DEB6BD8B69",
+    "roles": [
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/e-link.mjs",
+    "sha256": "CE0726E0FB2A60707DD92F5D3575F1340C861A75889F82FC8ED201B7E309ED37",
+    "roles": [
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/e-profile.mjs.in",
+    "sha256": "48C746E12E553FFECA41EE3F0375839462F0173B6F0ECFBA9F0609DF0B55F6AD",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/e-service.mjs.in",
+    "sha256": "3E0D79EC59D29CD7CC9EE11B2120C491A5C0EB60531CB1F0210821732E218782",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/er-lifecycle.mjs.in",
+    "sha256": "D28EA60870F9D6089983A1DF9387CAB9C4AC992A426990E2967D5430212DBAF5",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/fixture-authority.mjs",
+    "sha256": "35D9D91B1FCC867E59B0775276951EF42D04C5664D22352D5F8C4EAC521BB313",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/fixture-store.mjs",
+    "sha256": "F251431D3A120D08074539A4D275A106BB56D70ED50758EB749465F8ED742ACB",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/guest.mjs",
+    "sha256": "38F5545C5ECACECF04E3DA1F058ADB55D9240EE46AAA02B80C14D148AA3B512C",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/linux-domain.mjs",
+    "sha256": "0DBC013A1C5F8EEF0B552A4DEB942F2EA4539B847C65C011B08F05C83A8FC09D",
+    "roles": [
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/linux-recovery.mjs",
+    "sha256": "D0397CD72BB5ACEC3A190BB07108C30AEF49D96C09FC0B6CAC766553EF7301E5",
+    "roles": [
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/local-protocol.mjs",
+    "sha256": "36CA49AD8174D37FB0B0A04B342775DF2664FEC372EB4189110DC82481936D37",
+    "roles": [
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/maint-audit-review.mjs.in",
+    "sha256": "909DEE15D4DAA3320BEE7459B1AD2AFAA2148DB5506779A6767A82FDE0A47991",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/node-entry.mjs.in",
+    "sha256": "B1D1C212873F7FC7C92EA9F97234B5C323EBEA1B29D0CA0D0D0AB7E8C1760D8A",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/project-model.mjs",
+    "sha256": "BDFD69A4BA72FAAB87B100264E53D7134755E8C0AE50D7F8FBE40F8F3668EBC4",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/recovery-manager.mjs",
+    "sha256": "64FA51C9CC37B38E5C084EAC29AA845EF0E68ECE004C7904014E1F0FC8B04004",
+    "roles": [
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/request.mjs",
+    "sha256": "3752F8F1CECEF8FF89347689611EF1FDDCE85EFBB940EED193A8AF64DF56AFC2",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/service-config.mjs.in",
+    "sha256": "3EA6BE7D536E06476FE3BC9E6BD5F28E8145BA73A8874EA9D162F34B5EFC96B3",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/service-core.mjs",
+    "sha256": "8F817F8EA1D2260199D0273581F11A0C7B440A085229716894FC0F066DD145F8",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/service-storage.mjs",
+    "sha256": "09556CFDF3EC4C338D8960540B8953026637C69ED2036F75352097E68308FF88",
+    "roles": [
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/store.mjs",
+    "sha256": "1F32134CF329D2AB403869DC52A9B49EECBD9505BED6EE38102C879D9556CF30",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/task-model.mjs",
+    "sha256": "913AEA1C7CCAC457467C64E27A7F80C43320DD674B302853120491D4D3D477D5",
+    "roles": [
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/task-schema.mjs",
+    "sha256": "FE98DF2B6E86180D094F70C42C5A48E3B94421C2B6E4F63B10A69E4C44B51B8D",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/transport.mjs",
+    "sha256": "68C36F44C5DD6AF76728E8C0B27E33702DB4088416917545128E897664319A38",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/windows-authority.mjs.in",
+    "sha256": "1B022326893F159B483FB38B7CD312C66A717B4AA3B23EDFD781E38BAFD9E4E8",
+    "roles": [
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/windows-business.mjs",
+    "sha256": "1C0F97ED29C68CD8F4D0B5B7F589DC5EE7CBFDAFFCB770B0D02C1E9D0A0CD52C",
+    "roles": [
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/windows-demand.mjs.in",
+    "sha256": "A0ACD45FE5A85252A0885D7568A2058F6E2200D26BF67C7B85618DCECA40BCBF",
+    "roles": [
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/windows-service.mjs.in",
+    "sha256": "32781E65804AE13B161F03AF28F79AB97B00A092FDE650A7A8F72A4BA435884D",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/windows-task-link.mjs",
+    "sha256": "42CAE0B33B2251372834F9CAB17AE7259EE6C90E0AE218F66936DDE04E5E45DB",
+    "roles": [
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/test/b1-fixture.mjs",
+    "sha256": "E322F44E7AC1C7E3E0C6D7C07227AC5171CD8E4E51EB69F12981DFE6CEBE72EA",
+    "roles": [
+      "windows",
+      "linux"
+    ]
+  },
+  {
+    "stored": "base/test/b2-fixture.mjs",
+    "sha256": "059154E15C511A2C0549F6FD4874E28756EB5422A1E17CCC7DC36E8E5F8C993F",
+    "roles": [
+      "windows",
+      "linux"
+    ]
+  },
+  {
+    "stored": "base/test/fixture-pipe.mjs",
+    "sha256": "6EC34762805FAEC44826929A4EFFA6199CF78AA4F4FA5BBDCB02AA9993D0ACD3",
+    "roles": [
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/test/fixture-service.mjs",
+    "sha256": "06AA44A56983F9928F0D2DEE9D21D3BB486D46AEB887457DAE59031D088D8FB5",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/test/identity-contract.test.mjs",
+    "sha256": "B185A6DC99E04D4CB51761D18A44B5DE88A4E888DC1BDDF2A0EB17DC1F898C6F",
+    "roles": [
+      "windows",
+      "linux"
+    ]
+  },
+  {
+    "stored": "base/test/mcp-stdio.test.mjs",
+    "sha256": "C72A5632100EDEAB7A010F91138760EFCD2EFCA1878B0946D062B8D301E47A0D",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/test/native-host.mjs",
+    "sha256": "CC1FD5A1A79FA73BF57C5F0A3CCA705490C77D70E1DE69FC09791C1426A930C1",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/test/service-storage.test.mjs",
+    "sha256": "7BEDC16A620712897EEB6BFCD85467DE590BDD0E14817845BDBEE42B8F6E347F",
+    "roles": [
+      "windows",
+      "linux"
+    ]
+  },
+  {
+    "stored": "base/test/service.test.mjs",
+    "sha256": "F15D9D5A8322477C692127196D2174EB1CC218C04BD2010E6831EC9FB762655A",
+    "roles": [
+      "windows",
+      "linux"
+    ]
+  },
+  {
+    "stored": "base/tools.json.in",
+    "sha256": "58762D52AF5952FB523034B23BE2BEDF55722E77C87FBC2C44F99EDCDDFDED39",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  }
+]

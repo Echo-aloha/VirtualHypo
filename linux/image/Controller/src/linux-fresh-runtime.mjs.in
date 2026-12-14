@@ -1,0 +1,41 @@
+// Loaded only by the new Linux installation. No historical execution is imported.
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
+import {canonical,digest,requireThat as need,shape,uuid} from './task-model.mjs';
+
+const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+const hex = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+
+export function readFreshRegistration(read, dir, anchor, cfg, ids) {
+  const data = read(path.join(dir,'fresh-registration.json'),32768);
+  const reg = JSON.parse(data);
+  shape(reg,['kind','operationId','planDigest','dbId','installation','vmId','nodeId','storeId','deploymentId',
+    'initialHigh','floorEpoch','chain','permitId','permitHash','revision','tools','taskKey','maintenanceKey','release','file','pair','keyPin']);
+  need(data.toString()===canonical(reg)&&hash(data)===read(path.join(dir,'fresh-registration.sha256'),64).toString()&&
+    reg.kind==='FRESH_LINUX_ENROLLMENT'&&uuid(reg.operationId)&&uuid(reg.permitId)&&reg.dbId===cfg.dbId&&
+    cfg.purpose==='E1_LINUX'&&digest(cfg.deployment)===digest(ids.target)&&reg.vmId===ids.target.vmId&&
+    reg.nodeId===ids.target.nodeId&&reg.installation===ids.installation&&reg.deploymentId===ids.deploymentId&&
+    reg.storeId===ids.storeId&&reg.floorEpoch===@@VH_HISTORIC_1@@&&reg.initialHigh===@@VH_HISTORIC_2@@&&reg.revision===2&&
+    typeof reg.file==='string'&&/^[0-9a-f]{8}-[0-9a-f]{16}$/i.test(reg.file)&&reg.taskKey!==reg.maintenanceKey&&
+    [reg.planDigest,reg.chain,reg.permitHash,reg.tools,reg.taskKey,reg.maintenanceKey,reg.release,reg.pair,reg.keyPin].every(hex),
+    'FRESH_REGISTRATION','AUTH');
+  const db=new DatabaseSync(anchor,{readOnly:true,timeout:0});
+  try{
+    const head=db.prepare('SELECT instance,high FROM guest_head WHERE k=1').get();
+    need(head?.instance===reg.storeId&&head.high>=reg.initialHigh,'FRESH_GUEST_HEAD','AUTH');
+  }finally{db.close();}
+  return reg;
+}
+
+export function readFreshGenesis(read,dir,cfg,permit,reg){
+  const bytes=read(path.join(dir,'fresh-enrollment.json'),8192);
+  const e=JSON.parse(bytes);
+  need(bytes.toString()===canonical(e)&&hash(bytes)===permit.historyDigest&&
+    e.kind===reg.kind&&e.operationId===reg.operationId&&e.dbId===cfg.dbId&&e.storeId===reg.storeId&&
+    e.installation===reg.installation&&hex(e.archiveSha256)&&e.floorEpoch===reg.floorEpoch&&e.highWater===reg.initialHigh&&
+    e.prior.vmId===reg.vmId&&e.prior.nodeId===reg.nodeId&&e.prior.deploymentId===reg.deploymentId&&
+    e.prior.serviceId==='0000c351-facb-11e6-bd58-64006a7986d3'&&e.prior.configGeneration===2&&
+    e.prior.controllerEpoch===reg.floorEpoch&&uuid(e.prior.controllerInstanceId), 'FRESH_GENESIS','AUTH');
+  return e.prior;
+}

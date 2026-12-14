@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import {createHash, generateKeyPairSync} from 'node:crypto';
+import {lstatSync, readFileSync, realpathSync, writeFileSync} from 'node:fs';
+import path from 'node:path';
+import {canonical, shape, uuid} from '../src/task-model.mjs';
+
+const install = String.raw`@@VH_HOST_ROOT_1@@\@@VH_NAMESPACE_2@@\Controller\deploy`;
+const home = String.raw`@@VH_HOST_ROOT_3@@\@@VH_NAMESPACE_4@@`;
+const vmId = '@@VH_GUID_5@@';
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+const hash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const cfg = path.join(home,'linux','config');
+const admin = path.join(home,'admin');
+const read = (file,max) => {
+  const stat=lstatSync(file);
+  assert.ok(stat.isFile() && stat.nlink===1 && stat.size>0 && stat.size<=max && realpathSync(file)===file,'REGISTRATION_FILE');
+  return readFileSync(file);
+};
+const save = (file,content) => writeFileSync(file,content,{flag:'wx',flush:true});
+
+assert.ok(process.platform==='win32' && import.meta.dirname===install && process.cwd()===home &&
+  process.argv.length===3 && process.argv[2]==='--publish-closed','WORKSTATION_REGISTRATION_SCOPE');
+read(path.join(cfg,'dev.pause'),256);
+const factsRaw=read(path.join(admin,'workstation-registration-input.json'),16384);
+const facts=JSON.parse(factsRaw);
+shape(facts,['operationId','dbId','installation','vmId','nodeId','storeId','deploymentId',
+  'initialHigh','floorEpoch','chain','permitId','permitHash','revision','tools','taskKey','maintenanceKey','release','file','pair']);
+const genesis=JSON.parse(read(path.join(cfg,'fresh-enrollment.json'),8192));
+const permitRaw=read(path.join(cfg,'dev.json'),8192);
+const permit=JSON.parse(permitRaw);
+assert.ok(facts.vmId===vmId && facts.vmId===genesis.prior.vmId && facts.vmId===permit.vmId &&
+  facts.dbId===genesis.dbId && facts.dbId===permit.dbId && facts.installation===genesis.installation &&
+  facts.operationId===genesis.operationId && facts.storeId===genesis.storeId && facts.storeId===permit.storeId &&
+  facts.nodeId===genesis.prior.nodeId && facts.deploymentId===genesis.prior.deploymentId &&
+  facts.initialHigh===@@VH_HISTORIC_6@@ && facts.floorEpoch===@@VH_HISTORIC_7@@ && facts.revision===2 &&
+  facts.permitId===permit.id && permit.type==='PERMANENT' && permit.production===false &&
+  facts.permitHash===sha256(permitRaw) && /^[0-9a-f]{8}-[0-9a-f]{16}$/i.test(facts.file) &&
+  [facts.operationId,facts.dbId,facts.installation,facts.nodeId,facts.storeId,facts.deploymentId,facts.permitId].every(uuid) &&
+  [facts.chain,facts.tools,facts.taskKey,facts.maintenanceKey,facts.release,facts.pair].every(hash) &&
+  facts.taskKey!==facts.maintenanceKey,'WORKSTATION_REGISTRATION_INPUT');
+const signer=generateKeyPairSync('ed25519');
+const publicDer=signer.publicKey.export({format:'der',type:'spki'});
+save(path.join(admin,'workstation-open-signer.pk8'),signer.privateKey.export({format:'der',type:'pkcs8'}));
+save(path.join(admin,'workstation-open-signer.der'),publicDer);
+const record={kind:'FRESH_LINUX_ENROLLMENT',planDigest:sha256(factsRaw),...facts,keyPin:sha256(publicDer)};
+const body=canonical(record);
+save(path.join(cfg,'fresh-registration.json'),body);
+save(path.join(cfg,'fresh-registration.sha256'),sha256(body));
+save(path.join(admin,'dev-a1','domain.current.json'),body);
+console.log(JSON.stringify({vmId,registrationSha256:sha256(body),dispatchable:false}));

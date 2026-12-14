@@ -1,0 +1,611 @@
+# Host-side state for the Windows runtime disk. Callers hold the runtime lock
+# across a read, its Hyper-V operations, and the resulting state transitions.
+
+
+. (Join-Path $PSScriptRoot 'windows-runtime-volume.ps1')
+
+function Assert-WindowsRuntimePolicy($Policy,[switch]$AllowLegacy) {
+    if ($Policy.Version -eq 3) {
+        if ($Policy -isnot [System.Collections.IDictionary] -or $Policy.Count -ne 8 -or
+            $Policy.DomainSha256 -cnotmatch '^[0-9a-f]{64}$' -or
+            $Policy.DiskUniqueId -cnotmatch '^eui\.[0-9A-Fa-f]{16,32}$' -or
+            $Policy.PartitionId -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or
+            $Policy.VolumeUniqueId -cnotmatch '^.{8,200}$' -or
+            $Policy.VolumePath -notmatch '^\\\\\?\\Volume\{[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\}\\$' -or
+            $Policy.RuntimeDirectoryId -cnotmatch '^[0-9A-F]{48}$' -or
+            $Policy.PreservedDirectoryId -cnotmatch '^[0-9A-F]{48}$' -or
+            $Policy.RuntimeDirectoryId -ceq $Policy.PreservedDirectoryId) { throw 'WINDOWS_RUNTIME_POLICY' }
+        return
+    }
+    if ($Policy.DomainSha256 -cnotmatch '^[0-9a-f]{64}$' -or $Policy.VolumeUniqueId -cnotmatch '^.{8,200}$' -or
+        $Policy.BackingDiskId -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$') {
+        throw 'WINDOWS_RUNTIME_POLICY'
+    }
+    if ($AllowLegacy -and $Policy.Version -eq 1 -and $Policy.Count -eq 5 -and $Policy.VolumeLetter -cmatch '^[E-Z]$') {
+        return
+    }
+    if ($Policy.Version -ne 2 -or $Policy.Count -ne 12 -or
+        $Policy.BackingPath -cne (Get-WindowsBudgetPath) -or $Policy.MountPath -cne (Get-WindowsBudgetMountPath) -or
+        $Policy.BackingFileId -cnotmatch '^0x[0-9a-f]{16,32}$' -or $Policy.MountDirectoryId -cnotmatch '^[0-9A-F]{48}$' -or
+        $Policy.PartitionId -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or
+        $Policy.VolumePath -notmatch '^\\\\\?\\Volume\{[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\}\\$' -or
+        $Policy.BackingBytes -ne 144GB -or $Policy.VolumeBytes -lt 143GB -or $Policy.VolumeBytes -gt $Policy.BackingBytes) {
+        throw 'WINDOWS_RUNTIME_POLICY'
+    }
+}
+
+function Enter-WindowsRuntimeLock([string]$Directory) {
+    $item = Get-Item -LiteralPath $Directory -Force
+    if ($item -isnot [IO.DirectoryInfo]) { throw 'WINDOWS_RUNTIME_STORAGE' }
+    for ($parent = $item; $parent; $parent = $parent.Parent) {
+        if ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'WINDOWS_RUNTIME_STORAGE' }
+    }
+    Assert-WindowsPrivateDirectory $Directory
+    $path = Join-Path $Directory 'runtime.lock'
+    if (Test-Path -LiteralPath $path) {
+        $lockFile = Get-Item -LiteralPath $path -Force
+        if ($lockFile -isnot [IO.FileInfo] -or ($lockFile.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'WINDOWS_RUNTIME_STORAGE'
+        }
+    }
+    [IO.File]::Open($path,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+}
+
+function Assert-WindowsPrivateDirectory([string]$Directory) {
+    $acl = Get-Acl -LiteralPath $Directory
+    $rules = @($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+    $owners = @($rules | ForEach-Object {$_.IdentityReference.Value} | Sort-Object)
+    if (-not $acl.AreAccessRulesProtected -or ($owners -join ',') -cne 'S-1-5-18,S-1-5-32-544' -or
+        @($rules | Where-Object {$_.AccessControlType -ne 'Allow' -or
+            $_.FileSystemRights -ne [Security.AccessControl.FileSystemRights]::FullControl}).Count) {
+        throw 'WINDOWS_RUNTIME_STORAGE_ACL'
+    }
+}
+
+function Assert-WindowsRuntimeLock([IO.FileStream]$Lock,[string]$Directory) {
+    if (-not $Lock -or -not $Lock.CanWrite -or $Lock.Name -ine (Join-Path $Directory 'runtime.lock')) {
+        throw 'WINDOWS_RUNTIME_LOCK_REQUIRED'
+    }
+}
+
+function Read-WindowsRuntimeJson([string]$Path) {
+    $value=Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+    if ($value -isnot [PSCustomObject]) { throw 'WINDOWS_RUNTIME_STORAGE' }
+    $fields=[ordered]@{}
+    foreach ($field in $value.PSObject.Properties) { $fields[$field.Name]=$field.Value }
+    $fields
+}
+
+function Read-WindowsRuntimePolicy([string]$Directory,[switch]$AllowLegacy) {
+    $path = Join-Path $Directory 'runtime-policy.json'
+    $file = Get-Item -LiteralPath $path -Force
+    if ($file -isnot [IO.FileInfo] -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $file.Length -gt 4096) { throw 'WINDOWS_RUNTIME_POLICY' }
+    $acl=Get-Acl -LiteralPath $path
+    $rules=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+    if (-not $rules.Count -or @($rules | Where-Object {
+        $_.IdentityReference.Value -notin 'S-1-5-18','S-1-5-32-544' -or $_.AccessControlType -ne 'Allow'
+    }).Count) { throw 'WINDOWS_RUNTIME_POLICY_ACL' }
+    $policy = Read-WindowsRuntimeJson $path
+    Assert-WindowsRuntimePolicy $policy -AllowLegacy:$AllowLegacy
+    $policy
+}
+
+function Assert-WindowsRuntimeState($State) {
+    $fields = @('Version','VmId','EnvironmentId','TrustDomain','ReleaseSha256','ParentSha256',
+        'FileId','VhdId','SessionId','Phase','BudgetPin')
+    if ($State -isnot [System.Collections.IDictionary] -or $State.Count -ne $fields.Count) {
+        throw 'WINDOWS_RUNTIME_STATE'
+    }
+    foreach ($field in $fields) {
+        if (-not $State.Contains($field)) { throw 'WINDOWS_RUNTIME_STATE' }
+    }
+    $identity = [guid]::Empty
+    if ($State.Version -ne 1 -or
+        -not ([guid]::TryParseExact([string]$State.VmId,'D',[ref]$identity)) -or $identity -eq [guid]::Empty -or
+        -not ([guid]::TryParseExact([string]$State.EnvironmentId,'N',[ref]$identity)) -or $identity -eq [guid]::Empty -or
+        $State.EnvironmentId -cnotmatch '^[0-9a-f]{32}$' -or
+        $State.TrustDomain -cnotmatch '^[0-9a-f]{64}$' -or
+        $State.BudgetPin -cnotmatch '^[0-9A-F]{64}$' -or $State.ReleaseSha256 -cnotmatch '^[0-9A-F]{64}$' -or $State.ParentSha256 -cnotmatch '^[0-9A-F]{64}$' -or
+        $State.Phase -cnotin 'PREPARING','STAGED','ACTIVE','REUSABLE','RESETTING','ISOLATED') {
+        throw 'WINDOWS_RUNTIME_STATE'
+    }
+    $pinned = $State.FileId -cmatch '^0x[0-9a-f]{16,32}$' -and
+        [guid]::TryParseExact([string]$State.VhdId,'D',[ref]$identity) -and $identity -ne [guid]::Empty
+    $unpinned = $null -eq $State.FileId -and $null -eq $State.VhdId
+    if (($State.Phase -ceq 'PREPARING' -and -not $unpinned) -or
+        ($State.Phase -cin 'STAGED','ACTIVE','REUSABLE' -and -not $pinned) -or
+        ($State.Phase -cin 'RESETTING','ISOLATED' -and -not ($pinned -or $unpinned))) {
+        throw 'WINDOWS_RUNTIME_DISK_IDENTITY'
+    }
+    if ($State.Phase -ceq 'ACTIVE' -or ($State.Phase -cin 'RESETTING','ISOLATED' -and $null -ne $State.SessionId)) {
+        if ($State.SessionId -cnotmatch '^[0-9a-f]{32}$' -or
+            -not ([guid]::TryParseExact([string]$State.SessionId,'N',[ref]$identity)) -or
+            $identity -eq [guid]::Empty -or $State.SessionId -ceq $State.EnvironmentId) {
+            throw 'WINDOWS_RUNTIME_SESSION'
+        }
+    } elseif ($null -ne $State.SessionId) {
+        throw 'WINDOWS_RUNTIME_SESSION'
+    }
+}
+
+function Read-WindowsRuntimeState([string]$Directory) {
+    $path = Join-Path $Directory 'runtime.json'
+    if (-not (Test-Path -LiteralPath $path)) { return $null }
+    $file = Get-Item -LiteralPath $path -Force
+    if ($file -isnot [IO.FileInfo] -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $file.Length -lt 2 -or $file.Length -gt 4096) { throw 'WINDOWS_RUNTIME_STORAGE' }
+    $state = Read-WindowsRuntimeJson $path
+    Assert-WindowsRuntimeState $state
+    $state
+}
+
+function Write-WindowsRuntimeJson([string]$Path,$Value,[int]$DepthOverride=8) {
+    $temp = Join-Path (Split-Path -Parent $Path) ('runtime-' + [guid]::NewGuid().ToString('N') + '.partial')
+    $bytes = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $Value -Depth $DepthOverride -Compress))
+    $stream = [IO.File]::Open($temp,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    try {
+        $stream.Write($bytes,0,$bytes.Length)
+        $stream.Flush($true)
+    } finally { $stream.Dispose() }
+    if (Test-Path -LiteralPath $Path) {
+        [IO.File]::Replace($temp,$Path,[System.Management.Automation.Language.NullString]::Value)
+    } else {
+        [IO.File]::Move($temp,$Path)
+    }
+}
+
+function Write-WindowsRuntimeState([string]$Directory, $State) {
+    Assert-WindowsRuntimeState $State
+    Write-WindowsRuntimeJson (Join-Path $Directory 'runtime.json') $State
+}
+
+function New-WindowsRuntimeState([guid]$VmId,[string]$TrustDomain,[string]$ReleaseSha256,[string]$ParentSha256,[string]$BudgetPin) {
+    $state = [ordered]@{Version=1; VmId=$VmId.ToString('D'); EnvironmentId=[guid]::NewGuid().ToString('N')
+        TrustDomain=$TrustDomain; ReleaseSha256=$ReleaseSha256; ParentSha256=$ParentSha256
+        FileId=$null; VhdId=$null; SessionId=$null; Phase='PREPARING'; BudgetPin=$BudgetPin}
+    Assert-WindowsRuntimeState $state
+    $state
+}
+
+function Set-WindowsRuntimePhase($State,[string]$Phase,[string]$FileId,[string]$VhdId,[string]$SessionId) {
+    Assert-WindowsRuntimeState $State
+    $prior = $State.Phase
+    $permitted = switch -CaseSensitive ($prior) {
+        'PREPARING' { @('STAGED','RESETTING') }
+        'STAGED' { @('ACTIVE','RESETTING') }
+        'ACTIVE' { @('REUSABLE','RESETTING') }
+        'REUSABLE' { @('ACTIVE','RESETTING') }
+        'RESETTING' { @('ISOLATED') }
+        default { @() }
+    }
+    if ($Phase -cnotin $permitted -or ($Phase -cne 'STAGED' -and ($FileId -or $VhdId)) -or
+        ($Phase -cne 'ACTIVE' -and $SessionId)) { throw 'WINDOWS_RUNTIME_TRANSITION' }
+
+    $next = [ordered]@{}
+    foreach ($name in $State.Keys) { $next[$name] = $State[$name] }
+    $next.Phase = $Phase
+    if ($Phase -cnotin 'RESETTING','ISOLATED') { $next.SessionId = $null }
+    if ($Phase -ceq 'STAGED') {
+        $next.FileId = $FileId
+        $next.VhdId = $VhdId
+    }
+    if ($Phase -ceq 'ACTIVE') { $next.SessionId = $SessionId }
+    Assert-WindowsRuntimeState $next
+    $next
+}
+
+function Get-WindowsRuntimeDiskPath([string]$DiskRoot, $State) {
+    Assert-WindowsRuntimeState $State
+    Join-Path $DiskRoot ('runtime-' + $State.EnvironmentId + '.vhdx')
+}
+
+function Assert-WindowsRuntimeStorageReserve([long]$VolumeFree,[long]$ChildBytes) {
+    if ($VolumeFree -lt 12GB -or $ChildBytes -lt 0 -or $ChildBytes -ge 88GB -or
+        $VolumeFree + $ChildBytes -lt 104GB) { throw 'WINDOWS_RUNTIME_STORAGE_RESERVE' }
+}
+
+
+function Assert-WindowsRuntimeDirectReserve([long]$Free,[long]$ChildBytes,[switch]$FirstStart) {
+    # New environments budget for the maximum 96 GiB virtual disk plus metadata
+    # and staging. A running session continues to enforce the physical @@VH_HOST_DRIVE_9001@@: floor.
+    $minimum=32GB
+    if ($FirstStart) { $minimum+=100GB-$ChildBytes }
+    if ($ChildBytes -lt 0 -or $ChildBytes -ge 88GB -or $Free -lt $minimum) {
+        throw 'WINDOWS_RUNTIME_STORAGE_RESERVE'
+    }
+}
+
+function Read-WindowsRuntimeDirectFirstStart([string]$Directory,$Runtime,$Budget,[string]$Release) {
+    $path=Join-Path $Directory 'storage-first-start.json'
+    $pin=Read-WindowsRuntimeJson $path
+    if ($pin.Version -ne 1 -or $pin.Phase -cnotin 'ARMED','CLAIMED' -or
+        $pin.OriginalInvocation -cnotmatch '^[0-9a-f]{32}$' -or
+        $pin.OriginalG1Sha256 -cnotmatch '^[A-F0-9]{64}$' -or
+        $pin.ChildSha256 -cnotmatch '^[A-F0-9]{64}$' -or
+        $pin.RunId -cnotmatch '^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$' -or
+        $pin.ReleaseSha256 -cne $Release -or $Runtime.Phase -cne 'ACTIVE' -or
+        $pin.EnvironmentId -cne $Runtime.EnvironmentId -or $pin.SessionId -cne $Runtime.SessionId -or
+        $pin.FileId -cne $Runtime.FileId -or $pin.VhdId -ine $Runtime.VhdId -or
+        $pin.BudgetPin -cne $Budget.Pin -or $Runtime.BudgetPin -cne $Budget.Pin) {
+        throw 'WINDOWS_RUNTIME_DIRECT_FIRST_START_FENCE'
+    }
+    $original=Join-Path $Directory ($pin.OriginalInvocation+'\windows-g1.json')
+    if ((Get-WindowsRuntimePlainItem $original) -isnot [IO.FileInfo] -or
+        (Get-FileHash -LiteralPath $original -Algorithm SHA256).Hash -cne $pin.OriginalG1Sha256) {
+        throw 'WINDOWS_RUNTIME_DIRECT_FIRST_START_FENCE'
+    }
+    if ($pin.ResumeInitialized -eq $true) {
+        $prior=Read-WindowsRuntimeJson $original
+        if ($prior.G1 -cne 'PASS' -or $prior.Admission -cne 'CLOSED' -or $prior.EnvironmentId -cne $Runtime.EnvironmentId -or
+            $prior.ChildFileId -cne $Runtime.FileId -or $prior.ChildDiskId -ine $Runtime.VhdId -or
+            $prior.SessionId -cne $pin.PreviousSession -or $prior.SessionId -ceq $Runtime.SessionId -or
+            $prior.Guest.BootId -cnotmatch '^[a-f0-9-]{36}$' -or $prior.Guest.BootId -cne $pin.PreviousBootId) {
+            throw 'WINDOWS_RUNTIME_DIRECT_FIRST_START_FENCE'
+        }
+    }
+    $pin
+}
+
+function Get-WindowsRecoveryPhase([string]$Code,[bool]$CheckpointMatches,[int]$Attempts) {
+    if ($CheckpointMatches -and $Attempts -ge 1 -and $Attempts -lt 3 -and
+        $Code -cin 'WINDOWS_RUNTIME_STOP_PENDING','WINDOWS_RUNTIME_ARCHIVE_BUSY','WINDOWS_RUNTIME_HANDOFF_BUSY','WINDOWS_RUNTIME_ISOLATION_BUSY') {
+        return 'RECOVERY_PENDING'
+    }
+    'BLOCKED'
+}
+
+function Test-WindowsRuntimeHandoff($State,$Receipt,$Authority) {
+    $Authority.retired -eq $true -and $Receipt.G3 -ceq 'PASS' -and $Receipt.Power -ceq 'Off' -and
+        $Receipt.RuntimeRetained -eq $true -and $Receipt.VmId -ieq $State.VmId -and
+        $Receipt.SessionId -ceq $Authority.sessionId -and $Receipt.RetirementId -ceq $Authority.retirementId -and
+        $Receipt.EnvironmentId -ceq $State.EnvironmentId -and $Authority.environmentId -ceq $State.EnvironmentId -and
+        $Receipt.ChildFileId -ceq $State.FileId -and $Authority.fileId -ceq $State.FileId -and
+        $Receipt.ChildDiskId -ieq $State.VhdId -and $Authority.vhdId -ieq $State.VhdId -and
+        $Receipt.ParentSha256 -ceq $State.ParentSha256 -and
+        (($State.Phase -ceq 'ACTIVE' -and $State.SessionId -ceq $Receipt.SessionId) -or
+            ($State.Phase -ceq 'REUSABLE' -and $null -eq $State.SessionId))
+}
+
+# The protected lifecycle switchboard retains each dispatch intent until CIM
+# has returned a definitive result or its exact asynchronous job has settled.
+function Get-WindowsPowerVerdict($Observation,[bool]$ControlSettled) {
+    $idle=$ControlSettled -and $Observation.RequestedState -in 5,12 -and
+        ($null -eq $Observation.TransitioningToState -or $Observation.TransitioningToState -eq 12) -and
+        $Observation.ActiveJobs -eq 0
+    [ordered]@{Idle=$idle;
+        Off=($idle -and $Observation.State -ceq 'Off' -and $Observation.EnabledState -eq 3 -and -not $Observation.WorkerId);
+        Running=($idle -and $Observation.State -ceq 'Running' -and $Observation.EnabledState -eq 2 -and $Observation.WorkerId -gt 0);
+        CanStop=($idle -and (($Observation.State -ceq 'Running' -and $Observation.EnabledState -eq 2) -or
+            ($Observation.State -ceq 'Paused' -and $Observation.EnabledState -eq 32768) -or
+            ($Observation.State -cin 'RunningCritical','PausedCritical' -and $Observation.EnabledState -in 2,32768)) -and
+            $Observation.WorkerId -gt 0)}
+}
+
+function Read-WindowsPowerObservation([guid]$VmId) {
+    $target=Get-VM -Id $VmId -ErrorAction Stop
+    if ($VmId -ne [guid]'@@VH_GUID_1@@' -or $target.Id -ne $VmId -or
+        $target.Name -cne '@@VH_HOSTNAME_2@@' -or $target.Generation -ne 2 -or $target.AutomaticCheckpointsEnabled -or
+        @(Get-VMSnapshot -VM $target -ErrorAction Stop).Count -or @(Get-VMNetworkAdapter -VM $target -ErrorAction Stop).Count) {
+        throw 'WINDOWS_RUNTIME_POWER_IDENTITY'
+    }
+    try {
+        $systems=@(Get-CimInstance -Namespace root/virtualization/v2 -ClassName Msvm_ComputerSystem -Filter "Name='$VmId'" -OperationTimeoutSec 4 -ErrorAction Stop)
+        if ($systems.Count -ne 1 -or $systems[0].Name -ine "$VmId" -or $systems[0].ElementName -cne $target.Name -or
+            $null -eq $systems[0].RequestedState -or $null -eq $systems[0].CimInstanceProperties['ProcessID']) {
+            throw 'WINDOWS_RUNTIME_POWER_IDENTITY'
+        }
+        $system=$systems[0]
+        $jobs=@(Get-CimAssociatedInstance -InputObject $system -Association Msvm_AffectedJobElement -ResultClassName Msvm_ConcreteJob -OperationTimeoutSec 4 -ErrorAction Stop)
+    } catch [Microsoft.Management.Infrastructure.CimException] {
+        throw 'WINDOWS_RUNTIME_STOP_PENDING'
+    }
+    [ordered]@{Vm=$target;System=$system;State=$target.State.ToString();EnabledState=$system.EnabledState;
+        RequestedState=$system.RequestedState;TransitioningToState=$system.TransitioningToState;WorkerId=$system.ProcessID;
+        ActiveJobs=@($jobs|Where-Object {$_.JobState -notin 7,8,9,10}).Count}
+}
+
+function Read-WindowsPowerEvidence([string]$Directory,$Runtime,[string]$Session,[string]$Operation,[IO.FileStream]$Lock) {
+    Assert-WindowsRuntimeLock $Lock $Directory
+    Assert-WindowsRuntimeState $Runtime
+    if (-not $Session) { return }
+    if ($Session -cnotmatch '^[a-f0-9]{32}$' -or ($Runtime.SessionId -and $Runtime.SessionId -cne $Session) -or
+        $Operation -cnotin 'START','GRACEFUL','FORCE') { throw 'WINDOWS_RUNTIME_POWER_RECORD' }
+    $path=Join-Path $Directory ('power-'+$Runtime.EnvironmentId+'-'+$Session+'-'+$Operation+'.json')
+    if (-not (Test-Path -LiteralPath $path)) { return }
+    $record=Read-WindowsRuntimeJson $path
+    if ($record.VmId -ine $Runtime.VmId -or $record.EnvironmentId -cne $Runtime.EnvironmentId -or
+        $record.SessionId -cne $Session -or $record.Operation -cne $Operation -or
+        ($record.Deadline -isnot [long] -and $record.Deadline -isnot [int]) -or
+        $record.Status -cnotin 'INTENT','UNKNOWN','JOB','SUCCEEDED','FAILED') { throw 'WINDOWS_RUNTIME_POWER_RECORD' }
+    if ($record.Status -ceq 'JOB') {
+        if ($record.JobId -cnotmatch '^[A-Za-z0-9:_{}.-]{1,200}$') { throw 'WINDOWS_RUNTIME_POWER_RECORD' }
+        try {
+            $job=@(Get-CimInstance -Namespace root/virtualization/v2 -ClassName Msvm_ConcreteJob -Filter "InstanceID='$($record.JobId)'" -OperationTimeoutSec 4 -ErrorAction Stop)
+        } catch [Microsoft.Management.Infrastructure.CimException] { return $record }
+        if ($job.Count -eq 1 -and $job[0].InstanceID -ceq $record.JobId -and $job[0].JobState -in 7,8,9,10) {
+            $record.JobState=[int]$job[0].JobState
+            $record.JobError=$job[0].ErrorCode
+            $record.Status=if($record.JobState -eq 7 -and $null -ne $record.JobError -and $record.JobError -eq 0){'SUCCEEDED'}else{'FAILED'}
+            Write-WindowsRuntimeJson $path $record
+        }
+    }
+    $record
+}
+
+function Start-WindowsPowerRequest([string]$Directory,$Runtime,[string]$Session,[string]$Operation,$Observed,
+    [string]$Child,[string]$Parent,[IO.FileStream]$Lock,[int]$WaitSeconds,$Timing) {
+    Assert-WindowsRuntimeLock $Lock $Directory
+    if ((Read-WindowsPowerEvidence $Directory $Runtime $Session $Operation $Lock) -or -not $Session -or
+        $Runtime.SessionId -cne $Session -or $Observed.Vm.Id -ne [guid]$Runtime.VmId) { throw 'WINDOWS_RUNTIME_POWER_RECORD' }
+    $drives=@(Get-VMHardDiskDrive -VM $Observed.Vm -ErrorAction Stop)
+    $raw=& "$env:SystemRoot\System32\fsutil.exe" file queryfileid $Child
+    $file=[regex]::Match(($raw -join ' '),'(?i)\b0x[a-f0-9]{16,32}\b')
+    if ($LASTEXITCODE -ne 0 -or -not $file.Success -or $file.Value.ToLowerInvariant() -cne $Runtime.FileId -or
+        $drives.Count -ne 1 -or $drives[0].Path -ine $Child -or $drives[0].ControllerType -ne 'SCSI' -or
+        $drives[0].ControllerNumber -ne 0 -or $drives[0].ControllerLocation -ne 0) { throw 'WINDOWS_RUNTIME_POWER_DISK' }
+    if ($Operation -ceq 'START') {
+        $disk=Get-VHD -Path $Child -ErrorAction Stop
+        if ($disk.VhdType -ne 'Differencing' -or $disk.ParentPath -ine $Parent -or
+            $disk.DiskIdentifier -ne [guid]$Runtime.VhdId) { throw 'WINDOWS_RUNTIME_POWER_DISK' }
+    }
+    $component=$null
+    if ($Operation -ceq 'GRACEFUL') {
+        $parts=@(Get-CimAssociatedInstance -InputObject $Observed.System -Association Msvm_SystemDevice -ResultClassName Msvm_ShutdownComponent -OperationTimeoutSec 4 -ErrorAction Stop)
+        if ($parts.Count -gt 1 -or ($parts.Count -eq 1 -and $parts[0].SystemName -ine $Runtime.VmId)) {
+            throw 'WINDOWS_RUNTIME_POWER_IDENTITY'
+        }
+        if ($parts.Count) { $component=$parts[0] }
+    }
+    $fresh=Read-WindowsPowerObservation ([guid]$Runtime.VmId)
+    $verdict=Get-WindowsPowerVerdict $fresh $true
+    if ($fresh.State -cne $Observed.State -or $fresh.WorkerId -ne $Observed.WorkerId -or
+        ($Operation -ceq 'START' -and -not $verdict.Off) -or
+        ($Operation -cne 'START' -and -not $verdict.CanStop)) { throw 'WINDOWS_RUNTIME_STOP_PENDING' }
+    $path=Join-Path $Directory ('power-'+$Runtime.EnvironmentId+'-'+$Session+'-'+$Operation+'.json')
+    $now=[DateTimeOffset]::UtcNow
+    $record=[ordered]@{Operation=$Operation;Status='INTENT';VmId=$Runtime.VmId;EnvironmentId=$Runtime.EnvironmentId;
+        SessionId=$Session;RequestedAt=$now.ToString('o');Deadline=$now.AddSeconds($WaitSeconds).ToUnixTimeMilliseconds();
+        ReturnValue=$null;JobId=$null;JobState=$null;JobError=$null;Evidence=$null}
+    if ($Operation -ceq 'GRACEFUL' -and -not $component) {
+        $record.Status='FAILED'
+        $record.Evidence='NO_SHUTDOWN_COMPONENT'
+        Write-WindowsRuntimeJson $path $record
+        return
+    }
+    Write-WindowsRuntimeJson $path $record
+    $requestClock=[Diagnostics.Stopwatch]::StartNew()
+    try {
+        if ($Operation -ceq 'GRACEFUL') {
+            $reply=Invoke-CimMethod -InputObject $component -MethodName InitiateShutdown -Arguments @{
+                Force=$false;Reason='VirtualHypo Windows lifecycle'} -OperationTimeoutSec 4 -ErrorAction Stop
+        } else {
+            $requested=if($Operation -ceq 'START'){[uint16]2}else{[uint16]3}
+            $reply=Invoke-CimMethod -InputObject $Observed.System -MethodName RequestStateChange -Arguments @{
+                RequestedState=$requested} -OperationTimeoutSec 4 -ErrorAction Stop
+        }
+    } catch {
+        $record.Status='UNKNOWN'
+        $record.Evidence='CIM_CALL_DID_NOT_RETURN'
+        Write-WindowsRuntimeJson $path $record
+        throw 'WINDOWS_RUNTIME_STOP_PENDING'
+    } finally {
+        if ($null -ne $Timing) { $Timing.cimStartRequestMs=$requestClock.ElapsedMilliseconds }
+    }
+    if ($null -eq $reply.ReturnValue) {
+        $record.Status='UNKNOWN'
+        $record.Evidence='CIM_RETURN_VALUE_MISSING'
+    } else {
+        $record.ReturnValue=[uint32]$reply.ReturnValue
+        if ($record.ReturnValue -eq 4096) {
+            $ref=$reply.Job
+            if ($ref -is [Microsoft.Management.Infrastructure.CimInstance] -and
+                $ref.CimSystemProperties.ClassName -ceq 'Msvm_ConcreteJob' -and
+                $ref.InstanceID -cmatch '^[A-Za-z0-9:_{}.-]{1,200}$') {
+                $record.JobId=[string]$ref.InstanceID
+                $record.Status='JOB'
+            } else {
+                $record.Status='UNKNOWN'
+                $record.Evidence='CIM_JOB_REFERENCE_MISSING'
+            }
+        } else {
+            $record.Status=if($record.ReturnValue -eq 0){'SUCCEEDED'}else{'FAILED'}
+        }
+    }
+    Write-WindowsRuntimeJson $path $record
+}
+
+function Wait-WindowsRuntimePower([string]$Directory,$Runtime,[string]$Session,[string]$Goal,
+    [string]$Child,[string]$Parent,[IO.FileStream]$Lock,$Timing,[ref]$RunningObservation) {
+    Assert-WindowsRuntimeLock $Lock $Directory
+    if ($Goal -cnotin 'START','RELEASE','RESET','VERIFY_RELEASE','VERIFY_OFF','MAINTENANCE_STOP') { throw 'WINDOWS_RUNTIME_POWER_GOAL' }
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    $last=$null
+    $samples=0
+    do {
+        $start=Read-WindowsPowerEvidence $Directory $Runtime $Session 'START' $Lock
+        if ($null -ne $Timing -and $start.Status -ceq 'SUCCEEDED' -and $null -eq $Timing.startControlSettledAtMs) {
+            $Timing.startControlSettledAtMs=$clock.ElapsedMilliseconds
+            if ($null -ne $Timing.startRequestReturnedAtMs) {
+                $Timing.startJobWaitMs=$Timing.startControlSettledAtMs-$Timing.startRequestReturnedAtMs
+            }
+        }
+        $grace=Read-WindowsPowerEvidence $Directory $Runtime $Session 'GRACEFUL' $Lock
+        $force=Read-WindowsPowerEvidence $Directory $Runtime $Session 'FORCE' $Lock
+        if ($Goal -cin 'RELEASE','VERIFY_RELEASE' -and ($force -or $start.Status -cne 'SUCCEEDED')) {
+            throw 'WINDOWS_RUNTIME_RESET_REQUIRED'
+        }
+        $settled=@(@($start,$grace,$force) | Where-Object {$_ -and $_.Status -cnotin 'SUCCEEDED','FAILED'}).Count -eq 0
+        $sample=Read-WindowsPowerObservation ([guid]$Runtime.VmId)
+        $state=Get-WindowsPowerVerdict $sample $settled
+        $key=if($state.Idle){"$($sample.State)/$($sample.EnabledState)/$($sample.RequestedState)/$($sample.WorkerId)"}else{$null}
+        if (-not $key) { $samples=0 } elseif ($key -ceq $last) { $samples++ } else { $samples=1 }
+        $last=$key
+        $now=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        if ($Goal -ceq 'START') {
+            if ($start.Status -ceq 'FAILED') { throw 'WINDOWS_RUNTIME_START_REFUSED' }
+            if ($samples -ge 3 -and $state.Running -and $start.Status -ceq 'SUCCEEDED') {
+                if ($null -ne $Timing) { $Timing.stableRunningAtMs=$clock.ElapsedMilliseconds }
+                if ($null -ne $RunningObservation) { $RunningObservation.Value=$sample }
+                return
+            }
+            if ($samples -ge 3 -and $state.Off -and -not $start -and -not $grace -and -not $force) {
+                $controlAt=$clock.ElapsedMilliseconds
+                Start-WindowsPowerRequest $Directory $Runtime $Session 'START' $sample $Child $Parent $Lock 35 $Timing
+                if ($null -ne $Timing) {
+                    $Timing.startRequestReturnedAtMs=$clock.ElapsedMilliseconds
+                    $Timing.startRequestAndValidationMs=$Timing.startRequestReturnedAtMs-$controlAt
+                }
+                $samples=0
+            }
+        } else {
+            if ($samples -ge 3 -and $state.Off) {
+                if ($Goal -cin 'RELEASE','VERIFY_RELEASE' -and $grace.Status -cne 'SUCCEEDED') { throw 'WINDOWS_RUNTIME_RESET_REQUIRED' }
+                if ($force) { return 'FORCE' }
+                if ($grace) { return 'GRACEFUL' }
+                return 'OFF'
+            }
+            if ($samples -ge 3 -and $state.CanStop -and $Goal -cin 'RELEASE','RESET','MAINTENANCE_STOP') {
+                if (-not $grace -and -not $force) {
+                    Start-WindowsPowerRequest $Directory $Runtime $Session 'GRACEFUL' $sample $Child $Parent $Lock 20
+                    $samples=0
+                } elseif (-not $force -and ($grace.Status -ceq 'FAILED' -or $now -ge $grace.Deadline)) {
+                    if ($Goal -ceq 'MAINTENANCE_STOP') { throw 'WINDOWS_MAINTENANCE_STOP_UNCONFIRMED' }
+                    if ($Goal -ceq 'RELEASE') { throw 'WINDOWS_RUNTIME_RESET_REQUIRED' }
+                    Start-WindowsPowerRequest $Directory $Runtime $Session 'FORCE' $sample $Child $Parent $Lock 20
+                    $samples=0
+                } elseif ($force -and ($force.Status -ceq 'FAILED' -or $now -ge $force.Deadline)) {
+                    throw 'WINDOWS_RUNTIME_STOP_UNCONFIRMED'
+                }
+            }
+        }
+        if ($clock.Elapsed.TotalSeconds -ge 45) { throw 'WINDOWS_RUNTIME_STOP_PENDING' }
+        Start-Sleep -Milliseconds 500
+    } while ($true)
+}
+function Get-WindowsRuntimeParentIdentity([string]$Parent) {
+    $item=Get-Item -LiteralPath $Parent -Force
+    if ($item -isnot [IO.FileInfo] -or -not $item.IsReadOnly) { throw 'WINDOWS_RUNTIME_PARENT_IDENTITY' }
+    for($part=$item;$part;$part=$(if($part -is [IO.FileInfo]){$part.Directory}else{$part.Parent})){
+        if($part.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'WINDOWS_RUNTIME_PARENT_IDENTITY'}
+    }
+    $vhd=Get-VHD -Path $Parent -ErrorAction Stop
+    $raw=& "$env:SystemRoot\System32\fsutil.exe" file queryfileid $Parent
+    $file=[regex]::Match(($raw -join ' '),'(?i)\b0x[a-f0-9]{16,32}\b')
+    if ($LASTEXITCODE -ne 0 -or -not $file.Success -or $vhd.ParentPath -or
+        $vhd.VhdFormat -ne 'VHDX' -or $vhd.Size -ne 96GB -or
+        $vhd.DiskIdentifier -ne [guid]'@@VH_GUID_3@@') { throw 'WINDOWS_RUNTIME_PARENT_IDENTITY' }
+    Assert-WindowsRuntimeAcl $Parent 'Parent' (Get-WindowsRuntimeVmSid ([guid]'@@VH_GUID_4@@'))
+    [ordered]@{FileId=$file.Value.ToLowerInvariant();VhdId=([guid]$vhd.DiskIdentifier).ToString('D');
+        Length=$item.Length;LastWriteTicks=$item.LastWriteTimeUtc.Ticks}
+}
+
+function Test-WindowsRuntimeParentIdentity($Pin,$Identity) {
+    $Pin -and $Identity -and $Pin.FileId -cmatch '^0x[a-f0-9]{16,32}$' -and $Pin.FileId -ceq $Identity.FileId -and
+        $Pin.VhdId -and $Pin.VhdId -ceq $Identity.VhdId -and
+        $Pin.Length -gt 0 -and $Pin.Length -eq $Identity.Length -and $Pin.LastWriteTicks -and
+        $Pin.LastWriteTicks -ceq $Identity.LastWriteTicks
+}
+
+function Test-WindowsRuntimeParentUse([bool]$Attached,$DiskNumber,[bool]$VerifiedVmReference) {
+    $null -eq $DiskNumber -and (-not $Attached -or $VerifiedVmReference)
+}
+
+function Assert-WindowsRuntimeParentUse([string]$Parent,$Runtime,[string]$Child,$Budget) {
+    $vhd=Get-VHD -Path $Parent -ErrorAction Stop
+    if ($null -eq $vhd.Attached -or $null -eq $vhd.PSObject.Properties['DiskNumber'] -or $null -ne $vhd.DiskNumber) {
+        throw 'WINDOWS_RUNTIME_PARENT_USE'
+    }
+    $verified=$false
+    if ($vhd.Attached -and $Runtime -and $Child) {
+        $sample=Read-WindowsPowerObservation ([guid]$Runtime.VmId)
+        $drives=@(Get-VMHardDiskDrive -VM $sample.Vm -ErrorAction Stop)
+        if ($sample.State -ceq 'Running' -and $drives.Count -eq 1 -and $drives[0].Path -ieq $Child -and
+            $drives[0].ControllerType -eq 'SCSI' -and $drives[0].ControllerNumber -eq 0 -and
+            $drives[0].ControllerLocation -eq 0) {
+            $item=Get-WindowsRuntimePlainItem $Child $Budget
+            if ($item -isnot [IO.FileInfo]) { throw 'WINDOWS_RUNTIME_PARENT_USE' }
+            $image=Get-VHD -Path $Child -ErrorAction Stop
+            $raw=& "$env:SystemRoot\System32\fsutil.exe" file queryfileid $Child
+            $file=[regex]::Match(($raw -join ' '),'(?i)\b0x[a-f0-9]{16,32}\b')
+            $verified=$LASTEXITCODE -eq 0 -and $file.Success -and $file.Value.ToLowerInvariant() -ceq $Runtime.FileId -and
+                $image.DiskIdentifier -eq [guid]$Runtime.VhdId -and $image.VhdType -eq 'Differencing' -and
+                $image.ParentPath -ieq $Parent -and $null -ne $image.PSObject.Properties['DiskNumber'] -and $null -eq $image.DiskNumber
+        }
+    }
+    if (-not (Test-WindowsRuntimeParentUse $vhd.Attached $vhd.DiskNumber $verified)) { throw 'WINDOWS_RUNTIME_PARENT_USE' }
+}
+
+function Read-WindowsRuntimeParentSeal([string]$Directory,$Runtime,[string]$Parent,[IO.FileStream]$Lock,[string]$Child,$Budget) {
+    Assert-WindowsRuntimeLock $Lock $Directory
+    Assert-WindowsRuntimeState $Runtime
+    $seal=Read-WindowsRuntimeJson (Join-Path $Directory ('parent-'+$Runtime.EnvironmentId+'.json'))
+    if ($seal.EnvironmentId -cne $Runtime.EnvironmentId -or $seal.ApprovedSha256 -cne $Runtime.ParentSha256 -or
+        -not $seal.HashedAtMs -or -not (Test-WindowsRuntimeParentIdentity $seal.Identity (Get-WindowsRuntimeParentIdentity $Parent))) {
+        throw 'WINDOWS_RUNTIME_PARENT_IDENTITY'
+    }
+    Assert-WindowsRuntimeParentUse $Parent $Runtime $Child $Budget
+    $seal
+}
+function Get-WindowsRuntimeCapabilitySid {
+    '@@VH_CAPABILITY_9002@@'
+}
+
+function Get-WindowsRuntimeVmSid([guid]$VmId) {
+    if ($VmId -ne [guid]'@@VH_GUID_5@@') { throw 'WINDOWS_RUNTIME_POWER_IDENTITY' }
+    [Security.Principal.NTAccount]::new('NT VIRTUAL MACHINE',"$VmId").Translate([Security.Principal.SecurityIdentifier]).Value
+}
+
+function Test-WindowsRuntimeAcl([Security.AccessControl.RawSecurityDescriptor]$Descriptor,[string]$ObjectKind,[string]$VmSid) {
+    $system='S-1-5-18'
+    $administrators='S-1-5-32-544'
+    $allVms='S-1-5-83-0'
+    $capability=Get-WindowsRuntimeCapabilitySid
+    if ($null -eq $Descriptor.Owner -or $Descriptor.Owner.Value -cnotin $system,$administrators -or
+        $null -eq $Descriptor.DiscretionaryAcl -or
+        -not ($Descriptor.ControlFlags -band [Security.AccessControl.ControlFlags]::DiscretionaryAclProtected)) { return $false }
+
+    # Keys are SID, raw mask and ACE flags. Compare effective and inherit-only
+    # entries separately, without relying on canonical order or SID aliases.
+    $full=2032127
+    $read=1179785
+    $readWrite=1180063
+    $genericAll=268435456
+    $required= switch -CaseSensitive ($ObjectKind) {
+        'Parent' { "$system/$read/0"; "$administrators/$read/0" }
+        'Child' { "$system/$full/0"; "$administrators/$full/0"; "$VmSid/$readWrite/0" }
+        'WorkingDirectory' { "$system/$full/3"; "$administrators/$full/3" }
+        'PreservedFile' { "$system/$full/0"; "$administrators/$full/0" }
+        'PreservedDirectory' { "$system/$full/3"; "$administrators/$full/3" }
+    }
+    if (-not $required) { return $false }
+    $platform=switch -CaseSensitive ($ObjectKind) {
+        'Parent' { "$VmSid/$read/0"; "$allVms/$read/0"; "$capability/$read/0" }
+        'Child' { "$capability/$readWrite/0" }
+        'WorkingDirectory' {
+            "S-1-3-0/$genericAll/11"
+            "$allVms/1179791/0"
+            "$allVms/-2147483642/10"
+            "$capability/$genericAll/11"
+            "$capability/$full/0"
+        }
+    }
+    $actual=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($ace in $Descriptor.DiscretionaryAcl) {
+        if ($ace -isnot [Security.AccessControl.CommonAce] -or $ace.IsCallback -or
+            $ace.AceType -ne [Security.AccessControl.AceType]::AccessAllowed) { return $false }
+        $key="$($ace.SecurityIdentifier.Value)/$($ace.AccessMask)/$([int]$ace.AceFlags)"
+        if (($key -cnotin $required -and $key -cnotin $platform) -or -not $actual.Add($key)) { return $false }
+    }
+    foreach($key in $required){if(-not $actual.Contains($key)){return $false}}
+    $true
+}
+
+function Assert-WindowsRuntimeAcl([string]$Path,[string]$ObjectKind,[string]$VmSid='') {
+    $acl=Get-Acl -LiteralPath $Path
+    $descriptor=[Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(),0)
+    if (-not (Test-WindowsRuntimeAcl $descriptor $ObjectKind $VmSid)) {
+        if ($ObjectKind -ceq 'Parent'){throw 'WINDOWS_RUNTIME_PARENT_ACL'}
+        throw 'WINDOWS_RUNTIME_STORAGE_ACL'
+    }
+}
