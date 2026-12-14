@@ -1,12 +1,14 @@
-# VirtualHypo V3.0.1 — Initial Open Source Release
+# VirtualHypo V3.0.2 — Security Maintenance and Development Governance Update
 
 [简体中文](README.zh-CN.md) · [Prerequisites](PREREQUISITES.md) · [Deployment guide](AI_DEPLOYMENT.md) · [Release notes](RELEASE_NOTES.md)
 
 VirtualHypo provides virtualized development and software testing infrastructure for AI agents. An agent submits a small offline project through a local CLI or Model Context Protocol (MCP) client. A platform controller manages an isolated Hyper-V workspace, controls file exchange, returns requested artifacts and records cleanup. The client verifies artifacts before acknowledging delivery. Trusted recovery checks protect the transition to a new session.
 
-**V3.0.1 is the first public source release on GitHub**, licensed under [Apache-2.0](LICENSE). It includes the DEP-01 security update to `cross-spawn` 7.1.2. The fix covers the [three specified advisories](SECURITY.md#dependency-advisories).
+**V3.0.2 is a public source maintenance release.** V3.0.1 was the first open source release. Project-owned code and documentation use [Apache-2.0](LICENSE).
 
-V3.0.0 is the internal baseline used daily by the author. All historical deployment and acceptance results refer to that version. V3.0.1 has not been deployed, independently compiled or fully tested on a live system.
+At one existing site, DEP-01 upgraded cross-spawn from 7.0.6 to 7.1.2 on Windows, Linux and Client. V3.0.1 already included the corrected locks. This release documents five successful offline projects, recovery after a manual shutdown and the [development and maintenance policy](SOURCE_GOVERNANCE.md). Its scope is limited to the [three advisories](SECURITY.md#dependency-advisories) and those checks. Other sites need their own validation.
+
+[Maintenance summary](docs/maintenance/DEP-01-SUMMARY.md) · [Retrospective](docs/maintenance/DEP-01-RETROSPECTIVE.md) · [Open items](docs/maintenance/BACKLOG.md)
 
 **Project capture still requires a trusted workspace boundary.** L-01 remains open. The caller must restrict the project root and its ancestors independently. Without this protection, do not allow unattended capture. See [the input restrictions](SECURITY.md#project-input-boundary-l-01).
 
@@ -14,7 +16,7 @@ V3.0.0 is the internal baseline used daily by the author. All historical deploym
 
 The deployment model is **AI-Assisted Deployment**. Operators supply the [required host, guest media and tools](PREREQUISITES.md) and use a local engineering agent such as Codex for the [read-only assessment](AI_DEPLOYMENT.md). On a new site, stop at the documented trust boundary. Never fabricate predecessor records, bypass checks or weaken security settings to make an installation succeed.
 
-V3.0.1 has no fully verified path to establish trust on a blank host. Independent first-site enrollment and AI-assisted deployment support are planned for **V3.1.0**. No release date has been set. See [deployment limits](docs/GAPS.md).
+V3.0.2 has no fully verified path to establish trust on a blank host. Independent first-site enrollment and AI-assisted deployment support are planned for **V3.1.0**. No release date has been set. See [deployment limits](docs/GAPS.md).
 
 ## How a job travels
 

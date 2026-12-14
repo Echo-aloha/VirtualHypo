@@ -11,3 +11,5 @@ Only use the following steps on independently reviewed, rendered inputs inside a
 5. Record every staged relative name, source, size, SHA-256, signature status, platform and build environment. Reject case collisions, extra files and symlinks. Hash the approved inventory separately from the staged tree. Installation authorization is a separate gate.
 
 Run the role assembly fixtures and matching source tests after reviewing their prerequisites. Tests that require Hyper-V, local identities, previous installations, service changes or real storage require a separately approved lab. Never run an entire historical test directory indiscriminately.
+
+V3.0.2 retains the five V3.0.1 lockfiles and the same SBOM dependency records. The application label changed. The existing site now runs with cross-spawn 7.1.2, MCP SDK 1.32.2 and the original Node versions. See the [maintenance summary](docs/maintenance/DEP-01-SUMMARY.md).

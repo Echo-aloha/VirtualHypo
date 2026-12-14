@@ -1,5 +1,11 @@
 # Changes
 
+## 3.0.2 — Security Maintenance and Development Governance Update
+
+- Publish the scoped DEP-01 results for Windows, Linux and Client at one existing site, including recovery from an owner-initiated shutdown and two later automatic shutdowns.
+- Separate development rights, release approval and runtime enforcement. Require temporary isolation through cutover and evidence proportionate to the actual change.
+- Keep runtime source, dependency locks and deployment limits unchanged. See [release notes](RELEASE_NOTES.md).
+
 ## 3.0.1 — Initial Open Source Release
 
 - Publish the first GitHub source release under Apache-2.0 with role-specific source, dependency inventory, the recovered seed ISO utility and AI-assisted assessment guides.

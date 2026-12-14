@@ -1,14 +1,14 @@
 {
-  "version": "3.0.1",
-  "scope": "Private source build only. No authority, grant, installation or service transition.",
+  "version": "3.0.2",
+  "scope": "Public source release for isolated builds. No authority, grant, installation or service transition.",
   "profiles": [
     {
       "mode": "first-build",
       "role": "windows",
-      "source": "VirtualHypo-3.0.1-windows-first-build",
-      "masterSHA256": "D3770F65E696D3CD1FD52EB91A2567A7A105F7BE15FB8C5A74016566CBCA0ED0",
+      "source": "VirtualHypo-3.0.2-windows-first-build",
+      "masterSHA256": "DEDEE6251E31D558E0D4AC93C3CAC4A3AE4BD889D3B13899D3797D7EB07F1FE8",
       "file": "assembly/first-build/windows.json",
-      "sha256": "64DFFBAA08C944C579CA83B9C2BCB15C596885A7C4529707A50D81FAFAC43BA6",
+      "sha256": "6BF856D97DA3B95F51BD1B4F6ABE8A4EEE6545CB76C19A46221F38D04840EF22",
       "entries": 77,
       "tokens": 274,
       "unresolvedHistory": []
@@ -16,10 +16,10 @@
     {
       "mode": "maintenance-build",
       "role": "windows",
-      "source": "VirtualHypo-3.0.1-windows-maintenance-build",
-      "masterSHA256": "D3770F65E696D3CD1FD52EB91A2567A7A105F7BE15FB8C5A74016566CBCA0ED0",
+      "source": "VirtualHypo-3.0.2-windows-maintenance-build",
+      "masterSHA256": "DEDEE6251E31D558E0D4AC93C3CAC4A3AE4BD889D3B13899D3797D7EB07F1FE8",
       "file": "assembly/maintenance-build/windows.json",
-      "sha256": "215240CE35078CCAB63A7686316F184F1E62DED6A9D7ACF5E4D4674949C3249D",
+      "sha256": "A92E72425CFCF6F0D68A2A5368B4B730CA9A9E417D6435F10BF99423C4749DC6",
       "entries": 77,
       "tokens": 274,
       "unresolvedHistory": []
@@ -27,10 +27,10 @@
     {
       "mode": "replay",
       "role": "windows",
-      "source": "VirtualHypo-3.0.1-windows",
-      "masterSHA256": "D3770F65E696D3CD1FD52EB91A2567A7A105F7BE15FB8C5A74016566CBCA0ED0",
+      "source": "VirtualHypo-3.0.2-windows",
+      "masterSHA256": "DEDEE6251E31D558E0D4AC93C3CAC4A3AE4BD889D3B13899D3797D7EB07F1FE8",
       "file": "windows/source.json",
-      "sha256": "D3770F65E696D3CD1FD52EB91A2567A7A105F7BE15FB8C5A74016566CBCA0ED0",
+      "sha256": "DEDEE6251E31D558E0D4AC93C3CAC4A3AE4BD889D3B13899D3797D7EB07F1FE8",
       "entries": 219,
       "tokens": 836,
       "unresolvedHistory": [
@@ -41,10 +41,10 @@
     {
       "mode": "first-build",
       "role": "linux",
-      "source": "VirtualHypo-3.0.1-linux-first-build",
-      "masterSHA256": "88C70889AD677A0FC8A5D60584BBDC64F38F5DD53D635F0E85C31D1EBA91F553",
+      "source": "VirtualHypo-3.0.2-linux-first-build",
+      "masterSHA256": "BCC20A37604DD965DDEA2D3A71E7EFEDA94BBC643EC0B4F229B0FCF4AADE5452",
       "file": "assembly/first-build/linux.json",
-      "sha256": "12AEF37E43CA4D80F26F1B16BBDAD844A7CAC4CB6FB9DA541F82EE018F1F12EC",
+      "sha256": "D421B71BD69090E0677E0C28A0803C199F71AF3080DC2DD24642A1A1608FE2D3",
       "entries": 64,
       "tokens": 101,
       "unresolvedHistory": [
@@ -54,10 +54,10 @@
     {
       "mode": "maintenance-build",
       "role": "linux",
-      "source": "VirtualHypo-3.0.1-linux-maintenance-build",
-      "masterSHA256": "88C70889AD677A0FC8A5D60584BBDC64F38F5DD53D635F0E85C31D1EBA91F553",
+      "source": "VirtualHypo-3.0.2-linux-maintenance-build",
+      "masterSHA256": "BCC20A37604DD965DDEA2D3A71E7EFEDA94BBC643EC0B4F229B0FCF4AADE5452",
       "file": "assembly/maintenance-build/linux.json",
-      "sha256": "5755EE808B0EF4752D163C6AA9C1B7A5A4672D16E67C9C8CF1156DBC87E8D69A",
+      "sha256": "2C6C1EF003B935D491025D5E5A74F6545AF650D849F4B275732B9BC627934305",
       "entries": 64,
       "tokens": 101,
       "unresolvedHistory": [
@@ -67,10 +67,10 @@
     {
       "mode": "replay",
       "role": "linux",
-      "source": "VirtualHypo-3.0.1-linux",
-      "masterSHA256": "88C70889AD677A0FC8A5D60584BBDC64F38F5DD53D635F0E85C31D1EBA91F553",
+      "source": "VirtualHypo-3.0.2-linux",
+      "masterSHA256": "BCC20A37604DD965DDEA2D3A71E7EFEDA94BBC643EC0B4F229B0FCF4AADE5452",
       "file": "linux/source.json",
-      "sha256": "88C70889AD677A0FC8A5D60584BBDC64F38F5DD53D635F0E85C31D1EBA91F553",
+      "sha256": "BCC20A37604DD965DDEA2D3A71E7EFEDA94BBC643EC0B4F229B0FCF4AADE5452",
       "entries": 293,
       "tokens": 1214,
       "unresolvedHistory": [
@@ -99,10 +99,10 @@
     {
       "mode": "first-build",
       "role": "client",
-      "source": "VirtualHypo-3.0.1-client-first-build",
-      "masterSHA256": "F324D11BBF219381BF55918A2BA21C8DE9EB18AD538BA6F71B766A3076F9879A",
+      "source": "VirtualHypo-3.0.2-client-first-build",
+      "masterSHA256": "DD87624D340745FA7E89C2BFEF47309D8F22247A0D95C320BFDC9DC90880921F",
       "file": "assembly/first-build/client.json",
-      "sha256": "DFED1770AF7D7A39D3BD6BC35A71B7FB1C30C9BCE04C8986A4706F7F8D84CC39",
+      "sha256": "A701A4066171C0BEFDE525F50038A4A627617933DD7A308DAB23AF09566B5634",
       "entries": 31,
       "tokens": 54,
       "unresolvedHistory": []
@@ -110,10 +110,10 @@
     {
       "mode": "maintenance-build",
       "role": "client",
-      "source": "VirtualHypo-3.0.1-client-maintenance-build",
-      "masterSHA256": "F324D11BBF219381BF55918A2BA21C8DE9EB18AD538BA6F71B766A3076F9879A",
+      "source": "VirtualHypo-3.0.2-client-maintenance-build",
+      "masterSHA256": "DD87624D340745FA7E89C2BFEF47309D8F22247A0D95C320BFDC9DC90880921F",
       "file": "assembly/maintenance-build/client.json",
-      "sha256": "ED64E377862C04AFB2A92D9665A72037FDB294E454AA24290F1AAE8F9B7AD13F",
+      "sha256": "6BF1C6877E0B4904CAF86078DD5D0B1C8EB69ED7C6B98BD8CF79E4ACC98C70BF",
       "entries": 31,
       "tokens": 54,
       "unresolvedHistory": []
@@ -121,10 +121,10 @@
     {
       "mode": "replay",
       "role": "client",
-      "source": "VirtualHypo-3.0.1-client",
-      "masterSHA256": "F324D11BBF219381BF55918A2BA21C8DE9EB18AD538BA6F71B766A3076F9879A",
+      "source": "VirtualHypo-3.0.2-client",
+      "masterSHA256": "DD87624D340745FA7E89C2BFEF47309D8F22247A0D95C320BFDC9DC90880921F",
       "file": "client/source.json",
-      "sha256": "F324D11BBF219381BF55918A2BA21C8DE9EB18AD538BA6F71B766A3076F9879A",
+      "sha256": "DD87624D340745FA7E89C2BFEF47309D8F22247A0D95C320BFDC9DC90880921F",
       "entries": 86,
       "tokens": 148,
       "unresolvedHistory": [

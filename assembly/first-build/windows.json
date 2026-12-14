@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "role": "windows",
-  "source": "VirtualHypo-3.0.1-windows-first-build",
+  "source": "VirtualHypo-3.0.2-windows-first-build",
   "files": [
     {
       "path": "base/guest/windows/AppContainerIdentity.cs",

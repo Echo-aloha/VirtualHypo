@@ -1,28 +1,26 @@
-# VirtualHypo V3.0.1 — Initial Open Source Release
+# VirtualHypo V3.0.2 — Security Maintenance and Development Governance Update
 
-**Source Release · [Apache-2.0](LICENSE)**
+**2026-12-14 · Public source maintenance release · Personal development only**
 
-VirtualHypo provides isolated Hyper-V workspaces, controlled file exchange, verified artifact delivery and trusted recovery for AI agents. This first public source release includes Windows WR, Linux Perf2 and Client Perf1, along with templates, assembly tools and operator documentation. It includes no guest images, third-party runtimes or credentials.
+V3.0.1 was the first open source release. Its five lockfiles already selected cross-spawn 7.1.2. DEP-01 upgraded one existing installation from 7.0.6 to 7.1.2 across Windows WR, Linux Perf2 and Client Perf1. V3.0.2 publishes the results and the development governance policy. It adds no runtime features.
 
-## Security maintenance
+| Evidence | Result |
+| --- | --- |
+| Installed file positions | 3,726 Windows + 3,695 Linux + 3,688 Client = 11,109 |
+| Changes to the previous installation | Seven files per role, 21 positions total |
+| Compatibility | 94 other locked positions, MCP SDK 1.32.2, Node versions, three Windows startup scripts and 51 WR checks retained |
+| Five offline projects | Verified artifacts, cleanup and delivery release in all five |
+| Recovery | After task cleanup and delivery, the owner shut down Linux manually. The controller settled the interrupted session on recovery. Two subsequent Linux sessions shut down automatically. Both nodes returned to on-demand operation. |
 
-- **DEP-01** updates the MCP SDK transitive dependency `cross-spawn` from 7.0.6 to 7.1.2 in all five lockfiles. The update covers the [three specified Windows advisories](SECURITY.md#dependency-advisories). Other locked dependencies are unchanged. Isolated stdio checks used the actual SDK with simulated service boundaries.
-- **L-01 remains open.** The calling harness must independently authorize the workspace and check the project root and its ancestors. Do not enable unattended capture without these controls. See [project input limits](SECURITY.md#project-input-boundary-l-01).
-- Linux build profiles select the checks and preflight unit that match the supervisor at source level. Final guest readback of both remains unverified. See [M-01](linux/README.md).
+Developers can fix the verifier or maintenance process in isolated source. One reviewed candidate, a complete build inventory and owner authorization establish the next trusted release. Temporary isolation protects incomplete updates without adding permanent checks to everyday startup.
 
-## Deployment boundary
+[Maintenance summary](docs/maintenance/DEP-01-SUMMARY.md) · [Engineering retrospective](docs/maintenance/DEP-01-RETROSPECTIVE.md) · [Governance](SOURCE_GOVERNANCE.md) · [Backlog](docs/maintenance/BACKLOG.md)
 
-Operators must prepare the [required environment](PREREQUISITES.md) and use an AI agent with local engineering capabilities for [AI-Assisted Deployment](AI_DEPLOYMENT.md). V3.0.1 does not provide a fully verified path to independent trust enrollment on a blank host. Never invent prior records, bypass checks or weaken security settings. First-site trust enrollment and AI-assisted deployment support are planned for V3.1.0, without a release date.
+DEP-01 closure covers the [three specified advisories](SECURITY.md#dependency-advisories) and the maintenance checks above. These results apply to one existing site. Other environments require independent validation. Production dispatch remains disabled.
 
-## Verification and known limits
+## Open work
 
-V3.0.1 has not been deployed, independently compiled or fully qualified on a live system. Independent dynamic security testing and a comprehensive third-party vulnerability assessment remain outstanding.
+L-01, M-02, L-02 and L-03 remain unresolved. Only these four items are planned for V3.0.3. The additional review findings in the [backlog](docs/maintenance/BACKLOG.md) remain separate candidates. Independent first-site trust enrollment is planned for V3.1.0. No delivery dates are set.
 
-**Historical evidence applies to the internal V3.0.0 baseline only.** The author uses that version daily. Historical Windows release checks passed 12 cases. A recorded run closed eight jobs with six successes, one expected compilation failure and one PowerShell policy denial. All eight had confirmed cleanup and release. Linux and Client validation covered cold operation, CLI/MCP and artifact delivery on that installation.
 
-- No independently verified clean compile, first trust enrollment, third-party deployment or complete rebuild. The exact original adapter SDK distribution and Framework compiler are unverified.
-- The Windows guest's final state and 17 of 22 Linux guest inputs lack final readback. Five Linux inputs have historical observations. Protected Linux installation evidence was historical with a service binding check. Experimental Linux alternatives are excluded.
-- Windows host reboot checkpoints and the entire abnormal recovery chain remain open. An earlier incident remains INDETERMINATE, G3 UNRESOLVED, initial cause UNKNOWN. The policy-denied task is not a success.
-- No new live guest or database inspection was performed for this package. No off-host disaster recovery or production qualification. Isolation is not a guarantee against VM escape.
-
-See [deployment limits](docs/GAPS.md), [privacy](docs/PRIVACY.md), [security](SECURITY.md), the [SBOM](sbom.cdx.json), [licensing](LICENSING.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
+See [deployment limits](docs/GAPS.md), [privacy](docs/PRIVACY.md), [the SBOM](sbom.cdx.json), [Apache-2.0](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).

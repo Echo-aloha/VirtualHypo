@@ -1,14 +1,37 @@
 {
   "project": "VirtualHypo",
-  "version": "3.0.1",
-  "status": "V3.0.1 — Initial Open Source Release (GitHub Source Release, DEP-01). No deployment or live qualification.",
+  "version": "3.0.2",
+  "title": "VirtualHypo V3.0.2 — Security Maintenance and Development Governance Update",
+  "tag": "v3.0.2",
+  "registeredSiteVersion": "3.0.2",
+  "distribution": "Public source maintenance release",
+  "sourceCorrelationSHA256": "62BA2B9C8C7D6E769A8ABB635EF19CACD7A094DEA2DACE80847EE5608893EC3A",
+  "sbomSHA256": "1994DE0F4D3FD9ADDF46DC6393EBE876C7F33CE7897ED6314CF66108FA6B5511",
+  "maintenance": {
+    "issue": "DEP-01",
+    "scope": "Three advisories and the existing-site maintenance acceptance only",
+    "state": "CLOSED",
+    "advisories": ["GHSA-ghv9-86vm-4v8m", "GHSA-m6qr-m48x-3xhh", "GHSA-w3gc-668g-rf8f"],
+    "dependency": "cross-spawn@7.1.2",
+    "priorInstallation": "cross-spawn@7.0.6",
+    "unchangedOtherPositions": 94,
+    "mcpSdk": "1.32.2",
+    "checked": {"windows": 3726, "linux": 3695, "client": 3688, "total": 11109},
+    "changedPerRole": 7,
+    "jobsPassed": 5,
+    "runtimeRedeployedForNaming": false,
+    "summary": "docs/maintenance/DEP-01-SUMMARY.md",
+    "retrospective": "docs/maintenance/DEP-01-RETROSPECTIVE.md",
+    "backlog": "docs/maintenance/BACKLOG.md"
+  },
+  "status": "V3.0.2 publishes the development governance policy and scoped DEP-01 acceptance at one existing site. Other sites require independent validation.",
   "releaseModel": "AI-assisted deployment",
   "productionDispatchable": false,
   "components": {
     "windows": {
       "line": "WR",
       "registry": "windows/source.json",
-      "registrySHA256": "D3770F65E696D3CD1FD52EB91A2567A7A105F7BE15FB8C5A74016566CBCA0ED0",
+      "registrySHA256": "DEDEE6251E31D558E0D4AC93C3CAC4A3AE4BD889D3B13899D3797D7EB07F1FE8",
       "bindingsSHA256": "D83186D49ECBA4177461EA059FE61A7F60C53E801809EC80532813B17D1F9EE6",
       "assemblerSHA256": "CE8FAF375AF266599B56B50A5BA93599A1DB4CA3BEBD8DA30E0CF1BE15B0BE28",
       "entries": 219,
@@ -19,7 +42,7 @@
       "line": "Perf2",
       "registry": "linux/source.json",
       "guestInputsSHA256": "662DC6708D03472D86E6AA069F4B269C43392E1CA4E2DE4F997B9B3AB12132B2",
-      "registrySHA256": "88C70889AD677A0FC8A5D60584BBDC64F38F5DD53D635F0E85C31D1EBA91F553",
+      "registrySHA256": "BCC20A37604DD965DDEA2D3A71E7EFEDA94BBC643EC0B4F229B0FCF4AADE5452",
       "bindingsSHA256": "4F76BF920AE7866F04764D893DC70987FD4A8391AA57CDFEBDBF686C9D040269",
       "assemblerSHA256": "CE8FAF375AF266599B56B50A5BA93599A1DB4CA3BEBD8DA30E0CF1BE15B0BE28",
       "entries": 293,
@@ -35,7 +58,7 @@
     "client": {
       "line": "Perf1",
       "registry": "client/source.json",
-      "registrySHA256": "F324D11BBF219381BF55918A2BA21C8DE9EB18AD538BA6F71B766A3076F9879A",
+      "registrySHA256": "DD87624D340745FA7E89C2BFEF47309D8F22247A0D95C320BFDC9DC90880921F",
       "bindingsSHA256": "AF0027A2E55E84FFE90BE2096E1B67AF54BE60F3292CF490B03B4B2A6C4B1316",
       "assemblerSHA256": "CE8FAF375AF266599B56B50A5BA93599A1DB4CA3BEBD8DA30E0CF1BE15B0BE28",
       "entries": 86,
@@ -49,18 +72,18 @@
     }
   },
   "limitations": [
-    "Daily use and freeze evidence applies to V3.0.0 only. No independent clean compile, full installation, new trust enrollment or end-to-end rebuild.",
+    "Historical baseline evidence remains scoped to its original version. No independent clean compile, full installation, new trust enrollment or end-to-end rebuild.",
     "The exact original .NET SDK distribution and Framework compiler version remain unverified.",
-    "No new VM or live database inspection. Windows guest final state and 17 Linux guest final readbacks remain unverified.",
+    "No additional VM or live database inspection for version naming. Windows guest final state and 17 Linux guest final readbacks remain unverified.",
     "Windows host reboot checkpoints and the full abnormal recovery chain remain open. A prior incident remains INDETERMINATE with G3 UNRESOLVED and initial cause UNKNOWN. A PowerShell task was rejected by guest policy.",
-    "Linux protected installation evidence is historical with a host service binding check. Later experimental optimizations are excluded.",
+    "Linux installation was verified during DEP-01 maintenance. Later experimental optimizations are excluded.",
     "No production qualification or off-host disaster recovery validation."
   ],
   "lockSHA256": "69C8EC8FA6791C7D25861FE9864153F35A815085247D6A75CF5EF163A0293A32",
   "license": "Apache-2.0",
   "assemblyProfiles": {
     "index": "assembly/index.json",
-    "sha256": "F45517581AAE5888A2FE9A4B4099D1DF617A2FD32D242B57AD36AB0B166AE5F1",
+    "sha256": "EF70A8D3080EBFAEBA975DB523E7B86F1D47E4539BC292673CBC32A46604B579",
     "instructions": "assembly/README.md"
   }
 }
