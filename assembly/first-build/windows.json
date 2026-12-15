@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "role": "windows",
-  "source": "VirtualHypo-3.0.2-windows-first-build",
+  "source": "VirtualHypo-3.0.4-windows-first-build",
   "files": [
     {
       "path": "base/guest/windows/AppContainerIdentity.cs",
@@ -45,7 +45,7 @@
       "path": "base/guest/windows/TaskProbe.cs",
       "stored": "base/guest/windows/TaskProbe.cs.in",
       "kind": "stable-source",
-      "digest": "BAA7CA6438C27B9AE1F54C043ABF42A3FBF2B3E51A97BD847EA650DBBA5B0EEA",
+      "digest": "7296CA50A0D2671189F64D7BF44BE6AC47391173D3EC29B3E976FC81A763BEFD",
       "tokens": [
         "@@VH_WORKDIR_1@@",
         "@@VH_HOST_ROOT_2@@",
@@ -162,7 +162,7 @@
       "path": "base/guest/windows/WindowsPackageHost.cs",
       "stored": "base/guest/windows/WindowsPackageHost.cs.in",
       "kind": "stable-source",
-      "digest": "6A6307F5B2801B86CDC1928B1B87635334A9D66BC0A1829D501B7333DE71C17B",
+      "digest": "9FBD26C57789F65F1C1F28CDE58CCABD2301132A030B31E13E2C184055440C7A",
       "tokens": [
         "@@VH_HOST_ROOT_1@@"
       ]
@@ -178,7 +178,7 @@
       "path": "base/guest/windows/WindowsPackageStream.cs",
       "stored": "base/guest/windows/WindowsPackageStream.cs",
       "kind": "stable-source",
-      "digest": "592538B02D0647D8814AC6B6130AE8637EA222503BA4511E290B233EAD72020B",
+      "digest": "C8FE9D401D02A07117F9F196B2AF84BB21630B8A53E4EF2E554A580E4E4F5F48",
       "tokens": []
     },
     {
@@ -225,7 +225,7 @@
       "path": "base/guest/windows/WindowsTaskRunner.cs",
       "stored": "base/guest/windows/WindowsTaskRunner.cs.in",
       "kind": "stable-source",
-      "digest": "7A726E5B2DFEC95E54FB037ADADE9CFAFB44D5FE7782570DFAC54207D4D834FE",
+      "digest": "69A37B0A0B1DBBEE0CBC53038EA41A5ADD344844F6C89A1E60A331DEEADCB7EF",
       "tokens": [
         "@@VH_HOST_ROOT_1@@",
         "@@VH_HOST_ROOT_2@@"
@@ -259,7 +259,7 @@
       "path": "base/guest/windows/WorkspaceFiles.cs",
       "stored": "base/guest/windows/WorkspaceFiles.cs",
       "kind": "stable-source",
-      "digest": "F1AF1E006FFB51600F092579E782AE04E2A327B0340B932874C123FCF459DE79",
+      "digest": "E48187187202BABF4B4E13C09979DB5B9055BC105EF3A5AB4B822017B0CF5950",
       "tokens": []
     },
     {
@@ -308,7 +308,7 @@
       "path": "image/cli.mjs",
       "stored": "image/cli.mjs",
       "kind": "selected-source",
-      "digest": "3AABD51BB65909BFA412FCDBACE69FCBDFD6A7615F1E174C8B09154831D0778D",
+      "digest": "925E3CF5A7D13F46603E52034C8B287A05AA3E43EEAF7AA6F198CDB65C5BB9CE",
       "tokens": []
     },
     {
@@ -387,7 +387,7 @@
       "path": "image/src/scheduler.mjs",
       "stored": "image/src/scheduler.mjs",
       "kind": "selected-source",
-      "digest": "4D6BAF75E2FA9F7771009ABBA9A2EB5C6AA2231E2689BDC6303B3F098B21E18D",
+      "digest": "B80EEE9D125A8458F643437C39AA2032650A9512F92BC06B199E29221AEEF7CF",
       "tokens": []
     },
     {
@@ -408,14 +408,14 @@
       "path": "image/src/project-model.mjs",
       "stored": "image/src/project-model.mjs",
       "kind": "selected-source",
-      "digest": "BDFD69A4BA72FAAB87B100264E53D7134755E8C0AE50D7F8FBE40F8F3668EBC4",
+      "digest": "4835E98E79836872CF3209A08F41FBDD3C1636B26335E17318C20DB547558C32",
       "tokens": []
     },
     {
       "path": "image/src/project-store.mjs",
       "stored": "image/src/project-store.mjs",
       "kind": "selected-source",
-      "digest": "2CBBFB2489090299BEEB0AA1AF5F863241D924C2B895D4C16F268B0C7CEBB1CF",
+      "digest": "0B80A40E8FF9F9C0F81A17AAE1E5510C4F30709356EE2B5684591E7E96C8741F",
       "tokens": []
     },
     {
@@ -453,7 +453,7 @@
       "path": "image/src/service-config.mjs",
       "stored": "image/src/service-config.mjs.in",
       "kind": "selected-source",
-      "digest": "3EA6BE7D536E06476FE3BC9E6BD5F28E8145BA73A8874EA9D162F34B5EFC96B3",
+      "digest": "F8983983E98145B0B194587524E8F088FFDB788407E42F8EE8644B1CF67EE5C4",
       "tokens": [
         "@@VH_HOST_ROOT_1@@"
       ]
@@ -462,7 +462,7 @@
       "path": "image/src/project-client.mjs",
       "stored": "image/src/project-client.mjs.in",
       "kind": "selected-source",
-      "digest": "95F245DF69B75BB98879245895A3F2E6F4E7180FA0C0A4F689245D76E31C95EB",
+      "digest": "6FA8EC12DDEBB142E01F40AE487A8A52677EFE65E4CDF7B1A9989D2F123B8059",
       "tokens": [
         "@@VH_HOST_ROOT_1@@"
       ]
@@ -632,7 +632,7 @@
       "path": "image/deploy/windows-run-automatic.ps1",
       "stored": "image/deploy/windows-run-automatic.ps1.in",
       "kind": "selected-source",
-      "digest": "9D445954C66BE2D457C34BF7A04C26A662A750888F4560129B1D38E11BA02ABA",
+      "digest": "D0584453B25DEB87940BF6F6B4DC96E24D536787C8F1220F36EE0C992606764D",
       "tokens": [
         "@@VH_HOST_ROOT_1@@",
         "@@VH_HOST_ROOT_2@@",
@@ -671,7 +671,7 @@
       "path": "image/src/access.mjs",
       "stored": "image/src/access.mjs.in",
       "kind": "selected-source",
-      "digest": "380A7814F342C6560FF103E76D66082C824599BDC23CF1E1AB27783F2A211809",
+      "digest": "F5984FDFE7E9D2480C0CAA3868563CB993377A7E7C228A684DFA5D8C3B8B5B91",
       "tokens": [
         "@@VH_HOST_ROOT_1@@"
       ]
@@ -691,14 +691,14 @@
       "path": "image/src/windows-business.mjs",
       "stored": "image/src/windows-business.mjs",
       "kind": "selected-source",
-      "digest": "951BE6F044C0CD3DBE791E2FD52F4CAB68A5149CC96F021B7D798FD1DF16C343",
+      "digest": "7F94555E1A3A1F7B160F8991C7D45E5875E00ED8AABBB006B9191220338753AE",
       "tokens": []
     },
     {
       "path": "image/src/windows-demand.mjs",
       "stored": "image/src/windows-demand.mjs.in",
       "kind": "selected-source",
-      "digest": "788F506A70DCBEDD02102E7CE35076E3BB31F0CADD686B58676DC80CF6F0FA31",
+      "digest": "599B44B911D4302B399AEC6DD812D10B2DF305B869B2FF8AB64E42EE87EC1D1F",
       "tokens": [
         "@@VH_HOSTNAME_1@@",
         "@@VH_HOST_ROOT_2@@",
@@ -826,7 +826,7 @@
       "path": "image/src/windows-file-stream.mjs",
       "stored": "image/src/windows-file-stream.mjs",
       "kind": "selected-source",
-      "digest": "7294B41DFC32334FA3016D06075FF0B39DD1AB33D62AADD96BC15718F3B6D342",
+      "digest": "A80EC4158562BD5ED4C6CF9B8E33B61ABC0549A276E1B178AC468451495B6BC0",
       "tokens": []
     },
     {

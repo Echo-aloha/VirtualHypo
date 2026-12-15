@@ -150,8 +150,7 @@ internal static class TaskProbe
             await Fixed(token, observations, mode, "dotnet", dotnet,
                 [@"@@VH_WORKDIR_17@@\job\managed-runtime\Sample.dll", sample], environment, "601");
 
-        var compiler = Directory.GetDirectories(vcTools).Single(directory =>
-            File.Exists(Path.Combine(directory, @"bin\Hostx64\x64\cl.exe")));
+        var compiler = WindowsTaskRunner.SelectCompiler(vcTools);
         var sdk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Windows Kits\10");
         var includes = Directory.GetDirectories(Path.Combine(sdk, "Include"))
             .Where(path => File.Exists(Path.Combine(path, @"ucrt\stdio.h")) &&

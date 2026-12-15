@@ -861,49 +861,49 @@
     "path": "base/deploy/windows-run-automatic.ps1",
     "token": "@@VH_HOSTNAME_6@@",
     "category": "HOSTNAME",
-    "line": 120
+    "line": 131
   },
   {
     "path": "base/deploy/windows-run-automatic.ps1",
     "token": "@@VH_LOCATION_7@@",
     "category": "LOCATION",
-    "line": 240
+    "line": 251
   },
   {
     "path": "base/deploy/windows-run-automatic.ps1",
     "token": "@@VH_HOSTNAME_8@@",
     "category": "HOSTNAME",
-    "line": 240
+    "line": 251
   },
   {
     "path": "base/deploy/windows-run-automatic.ps1",
     "token": "@@VH_DRIVE_9@@",
     "category": "DRIVE",
-    "line": 307
+    "line": 318
   },
   {
     "path": "base/deploy/windows-run-automatic.ps1",
     "token": "@@VH_HOSTNAME_10@@",
     "category": "HOSTNAME",
-    "line": 385
+    "line": 396
   },
   {
     "path": "base/deploy/windows-run-automatic.ps1",
     "token": "@@VH_HOSTNAME_11@@",
     "category": "HOSTNAME",
-    "line": 421
+    "line": 432
   },
   {
     "path": "base/deploy/windows-run-automatic.ps1",
     "token": "@@VH_DRIVE_12@@",
     "category": "DRIVE",
-    "line": 620
+    "line": 633
   },
   {
     "path": "base/deploy/windows-run-automatic.ps1",
     "token": "@@VH_HOSTNAME_13@@",
     "category": "HOSTNAME",
-    "line": 698
+    "line": 711
   },
   {
     "path": "base/deploy/windows-runtime-reset.ps1",
@@ -1353,55 +1353,55 @@
     "path": "base/deploy/windows-supervisor-probe.ps1",
     "token": "@@VH_PROGRAM_ROOT_22@@",
     "category": "PROGRAM_ROOT",
-    "line": 293
+    "line": 302
   },
   {
     "path": "base/deploy/windows-supervisor-probe.ps1",
     "token": "@@VH_WORKDIR_23@@",
     "category": "WORKDIR",
-    "line": 348
+    "line": 357
   },
   {
     "path": "base/deploy/windows-supervisor-probe.ps1",
     "token": "@@VH_DRIVE_24@@",
     "category": "DRIVE",
-    "line": 362
+    "line": 371
   },
   {
     "path": "base/deploy/windows-supervisor-probe.ps1",
     "token": "@@VH_DRIVE_25@@",
     "category": "DRIVE",
-    "line": 363
+    "line": 372
   },
   {
     "path": "base/deploy/windows-supervisor-probe.ps1",
     "token": "@@VH_DRIVE_26@@",
     "category": "DRIVE",
-    "line": 364
+    "line": 373
   },
   {
     "path": "base/deploy/windows-supervisor-probe.ps1",
     "token": "@@VH_WORKDIR_27@@",
     "category": "WORKDIR",
-    "line": 365
+    "line": 374
   },
   {
     "path": "base/deploy/windows-supervisor-probe.ps1",
     "token": "@@VH_WORKDIR_28@@",
     "category": "WORKDIR",
-    "line": 367
+    "line": 376
   },
   {
     "path": "base/deploy/windows-supervisor-probe.ps1",
     "token": "@@VH_WORKDIR_29@@",
     "category": "WORKDIR",
-    "line": 372
+    "line": 381
   },
   {
     "path": "base/deploy/windows-supervisor-probe.ps1",
     "token": "@@VH_DRIVE_30@@",
     "category": "DRIVE",
-    "line": 479
+    "line": 488
   },
   {
     "path": "base/deploy/windows-tools.ps1",
@@ -1617,7 +1617,7 @@
     "path": "base/guest/windows/TaskProbe.cs",
     "token": "@@VH_WORKDIR_18@@",
     "category": "WORKDIR",
-    "line": 173
+    "line": 172
   },
   {
     "path": "base/guest/windows/WindowsColdBoot.cs",
@@ -1929,7 +1929,7 @@
     "path": "base/src/access.mjs",
     "token": "@@VH_HOST_ROOT_1@@",
     "category": "HOST_ROOT",
-    "line": 12
+    "line": 11
   },
   {
     "path": "base/src/c1-controller.mjs",
@@ -1971,19 +1971,19 @@
     "path": "base/src/dev-demand.mjs",
     "token": "@@VH_SYSTEM_ROOT_1@@",
     "category": "SYSTEM_ROOT",
-    "line": 11
+    "line": 12
   },
   {
     "path": "base/src/dev-demand.mjs",
     "token": "@@VH_SYSTEM_ROOT_2@@",
     "category": "SYSTEM_ROOT",
-    "line": 112
+    "line": 115
   },
   {
     "path": "base/src/dev-demand.mjs",
     "token": "@@VH_HOSTNAME_3@@",
     "category": "HOSTNAME",
-    "line": 112
+    "line": 115
   },
   {
     "path": "base/src/dev-entry.mjs",
@@ -2211,13 +2211,13 @@
     "path": "base/src/project-client.mjs",
     "token": "@@VH_HOST_ROOT_1@@",
     "category": "HOST_ROOT",
-    "line": 33
+    "line": 34
   },
   {
     "path": "base/src/service-config.mjs",
     "token": "@@VH_HOST_ROOT_1@@",
     "category": "HOST_ROOT",
-    "line": 12
+    "line": 10
   },
   {
     "path": "base/src/task-store.mjs",
@@ -2319,25 +2319,25 @@
     "path": "base/src/windows-demand.mjs",
     "token": "@@VH_HOSTNAME_1@@",
     "category": "HOSTNAME",
-    "line": 10
+    "line": 11
   },
   {
     "path": "base/src/windows-demand.mjs",
     "token": "@@VH_HOST_ROOT_2@@",
     "category": "HOST_ROOT",
-    "line": 11
+    "line": 12
   },
   {
     "path": "base/src/windows-demand.mjs",
     "token": "@@VH_GUID_3@@",
     "category": "GUID",
-    "line": 29
+    "line": 30
   },
   {
     "path": "base/src/windows-demand.mjs",
     "token": "@@VH_SYSTEM_ROOT_4@@",
     "category": "SYSTEM_ROOT",
-    "line": 40
+    "line": 42
   },
   {
     "path": "base/src/windows-service.mjs",
@@ -2427,7 +2427,7 @@
     "path": "base/test/windows-guest-boot/WindowsPackageTests.cs",
     "token": "@@VH_SID_1@@",
     "category": "SID",
-    "line": 178
+    "line": 204
   },
   {
     "path": "base/test/windows-guest-work-volume.ps1",
@@ -2805,13 +2805,13 @@
     "path": "image/src/service-config.mjs",
     "token": "@@VH_HOST_ROOT_1@@",
     "category": "HOST_ROOT",
-    "line": 12
+    "line": 10
   },
   {
     "path": "image/src/project-client.mjs",
     "token": "@@VH_HOST_ROOT_1@@",
     "category": "HOST_ROOT",
-    "line": 33
+    "line": 34
   },
   {
     "path": "image/src/e-profile.mjs",
@@ -3381,49 +3381,49 @@
     "path": "image/deploy/windows-run-automatic.ps1",
     "token": "@@VH_HOSTNAME_6@@",
     "category": "HOSTNAME",
-    "line": 120
+    "line": 131
   },
   {
     "path": "image/deploy/windows-run-automatic.ps1",
     "token": "@@VH_LOCATION_7@@",
     "category": "LOCATION",
-    "line": 240
+    "line": 251
   },
   {
     "path": "image/deploy/windows-run-automatic.ps1",
     "token": "@@VH_HOSTNAME_8@@",
     "category": "HOSTNAME",
-    "line": 240
+    "line": 251
   },
   {
     "path": "image/deploy/windows-run-automatic.ps1",
     "token": "@@VH_DRIVE_9@@",
     "category": "DRIVE",
-    "line": 307
+    "line": 318
   },
   {
     "path": "image/deploy/windows-run-automatic.ps1",
     "token": "@@VH_HOSTNAME_10@@",
     "category": "HOSTNAME",
-    "line": 385
+    "line": 396
   },
   {
     "path": "image/deploy/windows-run-automatic.ps1",
     "token": "@@VH_HOSTNAME_11@@",
     "category": "HOSTNAME",
-    "line": 421
+    "line": 432
   },
   {
     "path": "image/deploy/windows-run-automatic.ps1",
     "token": "@@VH_DRIVE_12@@",
     "category": "DRIVE",
-    "line": 620
+    "line": 633
   },
   {
     "path": "image/deploy/windows-run-automatic.ps1",
     "token": "@@VH_HOSTNAME_13@@",
     "category": "HOSTNAME",
-    "line": 698
+    "line": 711
   },
   {
     "path": "image/deploy/windows-stage-cold-boot.ps1",
@@ -3489,7 +3489,7 @@
     "path": "image/src/access.mjs",
     "token": "@@VH_HOST_ROOT_1@@",
     "category": "HOST_ROOT",
-    "line": 12
+    "line": 11
   },
   {
     "path": "image/src/windows-authority.mjs",
@@ -3513,25 +3513,25 @@
     "path": "image/src/windows-demand.mjs",
     "token": "@@VH_HOSTNAME_1@@",
     "category": "HOSTNAME",
-    "line": 10
+    "line": 11
   },
   {
     "path": "image/src/windows-demand.mjs",
     "token": "@@VH_HOST_ROOT_2@@",
     "category": "HOST_ROOT",
-    "line": 11
+    "line": 12
   },
   {
     "path": "image/src/windows-demand.mjs",
     "token": "@@VH_GUID_3@@",
     "category": "GUID",
-    "line": 29
+    "line": 30
   },
   {
     "path": "image/src/windows-demand.mjs",
     "token": "@@VH_SYSTEM_ROOT_4@@",
     "category": "SYSTEM_ROOT",
-    "line": 40
+    "line": 42
   },
   {
     "path": "image/src/dev-policy.mjs",
@@ -3951,19 +3951,19 @@
     "path": "compat/src/dev-demand.mjs",
     "token": "@@VH_SYSTEM_ROOT_1@@",
     "category": "SYSTEM_ROOT",
-    "line": 11
+    "line": 12
   },
   {
     "path": "compat/src/dev-demand.mjs",
     "token": "@@VH_SYSTEM_ROOT_2@@",
     "category": "SYSTEM_ROOT",
-    "line": 107
+    "line": 110
   },
   {
     "path": "compat/src/dev-demand.mjs",
     "token": "@@VH_HOSTNAME_3@@",
     "category": "HOSTNAME",
-    "line": 107
+    "line": 110
   },
   {
     "path": "compat/src/dev-entry.mjs",

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "role": "linux",
-  "source": "VirtualHypo-3.0.2-linux-maintenance-build",
+  "source": "VirtualHypo-3.0.4-linux-maintenance-build",
   "files": [
     {
       "path": "base/guest/d_agent.py",
@@ -172,7 +172,7 @@
       "path": "image/A1C/Adapter/dev-adapter.ps1",
       "stored": "image/A1C/Adapter/dev-adapter.ps1.in",
       "kind": "bound-source",
-      "digest": "9C31B3911AF162299F9682C10796DDE6E48F209AC1C2D5EDF756D25E81314224",
+      "digest": "17B10218AD134578212FF7CB0EA830C861EAD986A136CDEA33720E70B5E8DB8A",
       "tokens": [
         "@@VH_HOST_ROOT_1@@",
         "@@VH_NAMESPACE_2@@",
@@ -195,7 +195,7 @@
       "path": "image/Adapter/dev-adapter.ps1",
       "stored": "image/Adapter/dev-adapter.ps1.in",
       "kind": "selected-source",
-      "digest": "5AAC1864DF1291F5E480A7BF935D93CA4FD32FC2C96931DDBFC53267735A9021",
+      "digest": "0F1E6685636EB3459CA143BDA14EEBFE88292A99218AC19F2FE9C943A1F717E7",
       "tokens": [
         "@@VH_HOST_ROOT_1@@",
         "@@VH_HOST_DRIVE_9001@@"
@@ -272,7 +272,7 @@
       "path": "image/Controller/src/access.mjs",
       "stored": "image/Controller/src/access.mjs.in",
       "kind": "selected-source",
-      "digest": "867D7CBD1A67AE58D399F0198831F1D5B4729DB996F1F9374AA0DC54D48153E7",
+      "digest": "DC8575ACC552F19FB1766D54863E8BDD02C15D85F700F5EEEF04EFC4A5BD1950",
       "tokens": [
         "@@VH_HOST_ROOT_1@@"
       ]
@@ -303,7 +303,7 @@
       "path": "image/Controller/src/dev-demand.mjs",
       "stored": "image/Controller/src/dev-demand.mjs.in",
       "kind": "bound-source",
-      "digest": "CDAE3E0704C62C692F06B499DF6F8FEEA340FE2E9142A3C91934D71A894ED58D",
+      "digest": "708486F891655C40BA6634EC7F56643EDF1E4BDCB385798001E328EAD06920CF",
       "tokens": [
         "@@VH_SYSTEM_ROOT_1@@",
         "@@VH_SYSTEM_ROOT_2@@",
@@ -325,7 +325,7 @@
       "path": "image/Controller/src/dev-service.mjs",
       "stored": "image/Controller/src/dev-service.mjs.in",
       "kind": "bound-source",
-      "digest": "C2919A41B237E4120E9D0BAD615B16877EE1F52A79A33586D637522F0536615B",
+      "digest": "A0B8245CE7D1EB072671D29D7EC9EE02DBC886651E9A7FD7B4F6DF1C268BCF65",
       "tokens": [
         "@@VH_HOST_ROOT_1@@",
         "@@VH_NAMESPACE_2@@",
@@ -421,7 +421,7 @@
       "path": "image/Controller/src/project-client.mjs",
       "stored": "image/Controller/src/project-client.mjs.in",
       "kind": "selected-source",
-      "digest": "A20630EABE3B7B6C7FB995C6E4AE570D21FC52521DF848919F9E56FEEF7FC7AC",
+      "digest": "6BF21BCE994810EB2BCD0EF65B5933D315BEFDCF3763BC3837F269C98E59AC2D",
       "tokens": [
         "@@VH_HOST_ROOT_1@@"
       ]
@@ -430,14 +430,14 @@
       "path": "image/Controller/src/project-model.mjs",
       "stored": "image/Controller/src/project-model.mjs",
       "kind": "selected-source",
-      "digest": "BDFD69A4BA72FAAB87B100264E53D7134755E8C0AE50D7F8FBE40F8F3668EBC4",
+      "digest": "4835E98E79836872CF3209A08F41FBDD3C1636B26335E17318C20DB547558C32",
       "tokens": []
     },
     {
       "path": "image/Controller/src/project-store.mjs",
       "stored": "image/Controller/src/project-store.mjs",
       "kind": "selected-source",
-      "digest": "610A37B330A6DA54EB77650E85D4714F5FD8B9C8784172B12B21EF6ED69635CA",
+      "digest": "5479ECC4FB5AFAE6E4DDA5C092C2EF61C369DC6B5C251E1AA1C87854CF3D2C6B",
       "tokens": []
     },
     {
@@ -458,14 +458,14 @@
       "path": "image/Controller/src/scheduler.mjs",
       "stored": "image/Controller/src/scheduler.mjs",
       "kind": "selected-source",
-      "digest": "3FFCF42F432F0850C326D7420BA42A2DA2256BFACB976301D9772B535B8F287D",
+      "digest": "799BF537216BF947C907119BA5CA6F581BFE73C247BABC7FF507D413C0A529DB",
       "tokens": []
     },
     {
       "path": "image/Controller/src/service-config.mjs",
       "stored": "image/Controller/src/service-config.mjs.in",
       "kind": "bound-source",
-      "digest": "564BA878580BAE799FB7E77B867F1B3D29203130E11744E8538F30DB60F7C946",
+      "digest": "CA259205BD078FA2DD703B592D6403E33F77EA88EC3E1C65594F0591BFC41A4C",
       "tokens": [
         "@@VH_HOST_ROOT_1@@",
         "@@VH_NAMESPACE_2@@"

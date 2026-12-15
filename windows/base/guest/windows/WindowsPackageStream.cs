@@ -130,18 +130,7 @@ internal static class WindowsPackageStream
             transferred = true;
         }
 
-        internal Task Send(Stream input, CancellationToken stop) => Send(input, Ticket.Sha256, stop);
-
-        internal Task SendAcceptanceDigestFixture(Stream input, CancellationToken stop)
-        {
-            // This is the single fixed maintenance input with its final payload byte changed.
-            if(Ticket.Acceptance is null || Ticket.Direction!="input" || Ticket.Size!=1048698 ||
-                Ticket.Sha256!="a612ad309db3388f5429617b149c8525661f5e4c4be777a1a398e4b2282a1424")
-                throw new InvalidDataException("PACKAGE_ACCEPTANCE_TICKET");
-            return Send(input, "6190ba45ad8e862af38ce698ae77ebb8124a9a6c17a423b5d8ea16100e62051b", stop);
-        }
-
-        private async Task Send(Stream input, string inputSha256, CancellationToken stop)
+        internal async Task Send(Stream input, CancellationToken stop)
         {
             Start();
             using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -156,7 +145,7 @@ internal static class WindowsPackageStream
                 offset += length;
             }
             if (await input.ReadAsync(page.AsMemory(0,1), stop) != 0 ||
-                !string.Equals(Hex(digest.GetHashAndReset()), inputSha256, StringComparison.Ordinal))
+                !string.Equals(Hex(digest.GetHashAndReset()), Ticket.Sha256, StringComparison.Ordinal))
                 throw new InvalidDataException("PACKAGE_SOURCE_CHANGED");
             await SendFrame(Finish, sequence, offset, [], 0, stop);
             trace?.Mark("fin-sent", Ticket, offset);
@@ -256,7 +245,7 @@ internal static class WindowsPackageStream
     }
 
     internal static async Task<Link> Connect(Stream stream, Ticket ticket, byte[] key, CancellationToken stop,
-        Func<PeerStamp,Action>? attest = null,bool staleAcceptancePeer=false,WindowsPackageTrace? trace=null)
+        Func<PeerStamp,Action>? attest = null,WindowsPackageTrace? trace=null)
     {
         Check(ticket);
         if (key.Length != 32) throw new InvalidDataException("PACKAGE_KEY");
@@ -264,11 +253,6 @@ internal static class WindowsPackageStream
         deadline.CancelAfter(Idle);
         var token = deadline.Token;
         var local=Current();
-        if(staleAcceptancePeer)
-        {
-            if(ticket.Acceptance is null)throw new InvalidDataException("PACKAGE_ACCEPTANCE_TICKET");
-            local=local with {Created=local.Created-1};
-        }
         var hello = JsonSerializer.SerializeToUtf8Bytes(new Hello(ticket, Hex(RandomNumberGenerator.GetBytes(32)),local),Wire);
         var length = new byte[4];
         BinaryPrimitives.WriteInt32BigEndian(length, hello.Length);

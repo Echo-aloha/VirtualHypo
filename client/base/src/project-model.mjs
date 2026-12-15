@@ -18,8 +18,11 @@ const windowsBuild = new Set(['dotnet','c','cpp']);
 export const languages=Object.freeze(Object.keys(suffix));
 export const B=Object.freeze({version:2,files:512,input:8388608,header:131072,artifacts:8,output:4194304,
   local:24576,chunk:196608,retentionSeconds:86400,network:'offline',maxSeconds:60});
-export const excluded=name=>skip(name)||name.startsWith('.')||
-  /^(build|dist|target|out|coverage|vendor|cache|__pycache__|secrets?|tokens?|passwords?|auth|login-information|credentials|id_rsa|id_ed25519)(\.|$)|\.(pyc|pyo|log|vhdx?|avhdx|sqlite3?|db|jks|keystore|p8|der|crt|cer)$/i.test(name);
+export const sensitiveRoot=name=>skip(name)||name.startsWith('.')||
+  /^(secrets?|tokens?|passwords?|auth|login-information|credentials?|id_rsa|id_ed25519|private[-_]?key|(?:api|access|refresh)[-_]?(?:key|token))(\.|$)|\.(jks|keystore|p8|ppk|der|crt|cer)$/i.test(name)||
+  /^(?:mcp_config\.json|private[-_]evidence)$|(?:^|[-_.])(?:backups?|live[-_]candidate)$/i.test(name);
+export const excluded=name=>sensitiveRoot(name)||
+  /^(build|dist|target|out|coverage|vendor|cache|__pycache__)(\.|$)|\.(pyc|pyo|log|vhdx?|avhdx|sqlite3?|db)$/i.test(name);
 export function safeNames(list){
   paths(list);
   need(list.every(x=>x.split('/').every(s=>!excluded(s))),'EXCLUDED_PATH');

@@ -33,6 +33,9 @@ test('Windows project attribute checker inherits normal environment but no domai
   assert.equal(Object.keys(process.env).some(name => name.toUpperCase() === tokenName.toUpperCase()), false);
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'vh3-project-attributes-')));
   t.after(() => rm(root, { recursive: true, force: true }));
+  const prior=process.env.VH3_WORKSPACE_ROOT;
+  process.env.VH3_WORKSPACE_ROOT=path.dirname(root);
+  t.after(()=>{if(prior===undefined)delete process.env.VH3_WORKSPACE_ROOT;else process.env.VH3_WORKSPACE_ROOT=prior;});
   process.env[tokenName] = 'non-secret-test-placeholder';
   process.env.VH3_ATTRIBUTE_TEST_MARKER = 'expected';
   let calls = 0;

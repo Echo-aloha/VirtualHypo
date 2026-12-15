@@ -1,5 +1,16 @@
 # Changes
 
+## 3.0.4 — Security, Reliability and Owner Control Update
+
+- Persist confirmed OFF after Linux Controller takeover when there is no pending session. Preserve the existing observation and retirement checks.
+- Add a [targeted regression](verification/control/README.md) for both Linux Controller selections. Record the [direct service retest](docs/maintenance/V304-SUMMARY.md).
+
+## 3.0.3 — Existing-site milestone included in public V3.0.4
+
+- Add the native owner panel, shared capture policy and global stop control. Preserve on-demand use and trusted recovery.
+- Fix L-01, M-02, L-02 and L-03 and the three field compatibility increments. See [release notes](RELEASE_NOTES.md).
+- Record 8 successful runs, 3 confirmed cancellations and 1 expected compilation rejection across 12 live jobs.
+
 ## 3.0.2 — Security Maintenance and Development Governance Update
 
 - Publish the scoped DEP-01 results for Windows, Linux and Client at one existing site, including recovery from an owner-initiated shutdown and two later automatic shutdowns.

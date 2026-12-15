@@ -22,7 +22,7 @@ internal static class WindowsPackageHost
         RespectRequiredConstructorParameters = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
-    internal sealed record Command(string Action, WindowsPackageStream.Ticket Ticket, string Key,string? Fixture=null);
+    internal sealed record Command(string Action, WindowsPackageStream.Ticket Ticket, string Key);
     private sealed record Active(Command Command, CancellationTokenSource Stop)
     {
         internal WindowsPackageTrace? Trace { get; } = WindowsPackageTrace.For(Command.Ticket);
@@ -34,8 +34,8 @@ internal static class WindowsPackageHost
         if (text.Length != 64) throw new InvalidDataException("PACKAGE_KEY");
         return Convert.FromHexString(text);
     }
-    private static T Decode<T>(byte[] bytes) =>
-        JsonSerializer.Deserialize<T>(bytes, Wire) ?? throw new InvalidDataException("PACKAGE_CONTROL");
+    internal static Command DecodeCommand(byte[] bytes) =>
+        JsonSerializer.Deserialize<Command>(bytes, Wire) ?? throw new InvalidDataException("PACKAGE_CONTROL");
     private static string FileFor(WindowsPackageStream.Ticket ticket) =>
         Path.Combine(Root,ticket.TransferId.ToString("N")+".sealed");
 
@@ -69,12 +69,9 @@ internal static class WindowsPackageHost
         if(n is <1 or >ControlLimit)throw new InvalidDataException("PACKAGE_CONTROL");
         byte[] metadata=new byte[n];
         await input.ReadExactlyAsync(metadata,stop.Token);
-        var command=Decode<Command>(metadata);
+        var command=DecodeCommand(metadata);
         if(command.Action!="client" || (command.Ticket.Direction=="result")!=(localDestination is not null))
             throw new InvalidDataException("PACKAGE_CONTROL");
-        if(command.Fixture is not null && (command.Ticket.Acceptance is null ||
-             command.Fixture is not ("old-instance" or "backpressure" or "disconnect" or "cancel" or "bad-digest")))
-            throw new InvalidDataException("PACKAGE_ACCEPTANCE_TICKET");
         WindowsComponentSecurity.HarnessData();
         using var budget=WindowsPackageStream.Deadline(command.Ticket,stop.Token);
         var sid=WindowsPackageEndpoint.ServiceSid(Controller);
@@ -83,13 +80,9 @@ internal static class WindowsPackageHost
         var key=Key(command.Key);
         try
         {
-            using var link=await WindowsPackageStream.Connect(pipe,command.Ticket,key,budget.Token,peer.Attest,
-                command.Fixture=="old-instance");
+            using var link=await WindowsPackageStream.Connect(pipe,command.Ticket,key,budget.Token,peer.Attest);
             peer.Verify();
-            if(command.Fixture=="disconnect")return 81;
-             if(command.Fixture is "backpressure" or "cancel")await Task.Delay(3300,budget.Token);
-            if(command.Fixture=="bad-digest") await link.SendAcceptanceDigestFixture(input,budget.Token);
-            else if(command.Ticket.Direction=="input")
+            if(command.Ticket.Direction=="input")
                 await link.Send(input,budget.Token);
             else
                 await ReceiveFile(link,Path.GetFullPath(localDestination!),peer.Verify,budget.Token);
@@ -148,7 +141,7 @@ internal static class WindowsPackageHost
             while(Console.ReadLine() is { } line)
             {
                 if(Encoding.UTF8.GetByteCount(line)>ControlLimit)throw new InvalidDataException("PACKAGE_CONTROL");
-                var command=Decode<Command>(Encoding.UTF8.GetBytes(line));
+                var command=DecodeCommand(Encoding.UTF8.GetBytes(line));
                 var id=command.Ticket.TransferId;
                 if(command.Action=="cancel")
                 {

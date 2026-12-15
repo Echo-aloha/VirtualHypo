@@ -84,6 +84,17 @@ internal static class WindowsPackageTests
             catch (UnauthorizedAccessException) { }
         }
 
+        await DisconnectDuringReceive(overall.Token);
+        await IdleReceiveCleansPartial(overall.Token);
+        await RunTransport();
+    }
+
+    internal static async Task RunTransport()
+    {
+        using var overall = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await Fails<System.Text.Json.JsonException>(() => Task.Run(() =>
+            WindowsPackageHost.DecodeCommand(
+                """{"action":"client","ticket":null,"key":"","fixture":"cancel"}"""u8.ToArray())));
         foreach (var pair in new[] { (4 * 1024, "input"), (1024 * 1024, "result"),
             (WindowsPackageStream.InputLimit, "input"), (WindowsPackageStream.ResultLimit, "result") })
         {
@@ -105,14 +116,29 @@ internal static class WindowsPackageTests
         await Fails<InvalidDataException>(() =>
             Task.Run(() => WindowsPackageStream.Check(ticket with { Size = WindowsPackageStream.InputLimit + 1 }), overall.Token));
 
+        await RejectHandshake(ticket, "old instance", overall.Token);
         await RejectHandshake(ticket, "old generation", overall.Token);
         await RejectHandshake(ticket, "direction", overall.Token);
         await RejectHandshake(ticket, "wrong key", overall.Token);
         await RejectHandshake(ticket, "already consumed", overall.Token);
         await RejectRelay(ticket,overall.Token);
         await RejectDigestAtReceiver(overall.Token);
-        await DisconnectDuringReceive(overall.Token);
-        await IdleReceiveCleansPartial(overall.Token);
+        // Interrupt a real stream after one frame, before FIN. File-spool tests
+        // remain in Run(), which also needs a host volume with 128 MiB free.
+        using (var partial = new Hop())
+        {
+            var (sender, receiver) = await partial.Open(Offer(new byte[WindowsPackageStream.Chunk + 1], "input"), overall.Token);
+            using (sender)
+            using (receiver)
+            using (var prefix = new MemoryStream(new byte[WindowsPackageStream.Chunk], false))
+            {
+                var reading = receiver.Receive(Stream.Null, _ => throw new Exception("unexpected seal"), overall.Token);
+                await Fails<EndOfStreamException>(() => sender.Send(prefix, overall.Token));
+                partial.Client.Dispose();
+                await Fails<IOException>(() => reading);
+                Check(receiver.Received == WindowsPackageStream.Chunk, "disconnect during data");
+            }
+        }
 
         using (var hop = new Hop())
         {
@@ -311,17 +337,19 @@ internal static class WindowsPackageTests
         var ticket=ordinary with {RequestId=gate.RunId,Acceptance=gate};
         payload[^1]^=1;
         using var hop=new Hop();
-        var (client,server)=await hop.Open(ticket,stop);
+        // Two test endpoints share the frame key but disagree on the payload digest.
+        // Both use the ordinary sender/receiver. Only the receiver has the original ticket.
+        var waiting=hop.Server.WaitForConnectionAsync(stop);
+        await hop.Client.ConnectAsync(stop);
+        await waiting;
+        var altered=ticket with { Sha256=Convert.ToHexStringLower(SHA256.HashData(payload)) };
         using var output=new MemoryStream();
         using var source=new MemoryStream(payload);
-        using var ordinaryLink=new Link(Stream.Null,ordinary,hop.Key.ToArray());
-        await Fails<InvalidDataException>(()=>ordinaryLink.SendAcceptanceDigestFixture(source,stop));
-
-        using(client)
-        using(server)
+        using(var client=new Link(hop.Client,altered,hop.Key.ToArray()))
+        using(var server=new Link(hop.Server,ticket,hop.Key.ToArray()))
         {
             bool sealedFile=false;
-            var sending=client.SendAcceptanceDigestFixture(source,stop);
+            var sending=client.Send(source,stop);
             try
             {
                 await server.Receive(output,_=>{sealedFile=true;return Task.CompletedTask;},stop);
@@ -402,7 +430,14 @@ internal static class WindowsPackageTests
             {
                 if (reason == "already consumed") throw new UnauthorizedAccessException("TEST_REPLAY");
                 throw new Exception("test connection was accepted");
-            }, null, stop);
+            }, null, stop, reason == "old instance" ? stamp =>
+            {
+                // The test expects a different process creation time, with the same PID.
+                using var process = Process.GetCurrentProcess();
+                if (stamp.Pid == process.Id && stamp.Created != process.StartTime.ToFileTimeUtc() + 1)
+                    throw new UnauthorizedAccessException("TEST_STALE_INSTANCE");
+                throw new Exception("unexpected peer");
+            } : null);
         var outgoing = WindowsPackageStream.Connect(hop.Client, offered, key, stop);
         if (reason == "wrong key")
         {

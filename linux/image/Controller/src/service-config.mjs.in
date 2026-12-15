@@ -7,9 +7,10 @@ export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 export function checkRole(role) {
   if (!roles.includes(role)) throw new Error('INVALID_PLATFORM');
 }
+const programFiles='@@VH_HOST_ROOT_1@@';
 export function scopeFromEnv() {
   const installed = process.platform==='win32' &&
-    import.meta.dirname==='@@VH_HOST_ROOT_1@@\\@@VH_NAMESPACE_2@@\\Controller\\src';
+    import.meta.dirname===programFiles+'\\@@VH_NAMESPACE_2@@\\Controller\\src';
   const scope = process.env.VH3_SCOPE ?? (installed?'linux-dev':'production');
   if (!['a2', 'e1', 'linux-dev', 'windows-dev', 'production', 'development'].includes(scope) && !uuid.test(scope)) throw new Error('INVALID_SCOPE');
   return scope;
@@ -28,4 +29,31 @@ export function fixturePaths(scope, role) {
     }
   }
   return {root, db};
+}
+
+// This location comes from the installed image, never the session environment.
+// The installer protects the directory as well as the document against replacement.
+const control=path.join(programFiles,'VirtualHypoV3-Owner','control.json');
+export function ownerPolicy(){
+  try{
+    const info=fs.lstatSync(control);
+    if(!info.isFile()||info.nlink!==1||info.size<2||info.size>16384)return null;
+    const p=JSON.parse(fs.readFileSync(control,'utf8'));
+    if(p.version!==1||typeof p.enabled!=='boolean'||typeof p.revision!=='string'||
+       !/^[0-9a-f]{32}$/.test(p.revision)||typeof p.root!=='string'||
+       !path.isAbsolute(p.root)||p.root===path.parse(p.root).root||path.resolve(p.root)!==p.root||
+       /^[\\/]{2}/.test(p.root)||process.platform==='win32'&&!/^[A-Za-z]:\\/.test(p.root)||
+       !Array.isArray(p.exclude)||p.exclude.length>64||!p.exclude.every(s=>typeof s==='string'&&
+         s.length<=512&&s.split('/').every(part=>part&&!/[. ]$|[\\:*?"<>|\x00-\x1f]/.test(part))))return null;
+    return p;
+  }catch{return null;}
+}
+export const ownerEnabled=()=>ownerPolicy()?.enabled===true;
+export function requireOwnerEnabled(revision){
+  const policy=ownerPolicy();
+  if(!policy?.enabled||revision!==undefined&&revision!==policy.revision){
+    const code=!policy?'OWNER_CONTROL_UNAVAILABLE':!policy.enabled?'OWNER_DISABLED':'OWNER_POLICY_CHANGED';
+    throw Object.assign(Error(code),{code});
+  }
+  return policy;
 }

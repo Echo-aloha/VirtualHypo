@@ -197,7 +197,19 @@ function VerifyOwner($m){
 function CheckPreparation($context){
  Need ((NowMs)+350 -lt $context.prepareUntil) 'HOST_PREP_DEADLINE'
 }
+function Test-VhBusinessEnabled {
+    # Same protected Program Files tree as the owner panel. Never take a path from a request.
+    try {
+        $file = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'VirtualHypoV3-Owner\control.json'
+        $item = Get-Item -Force -LiteralPath $file -ErrorAction Stop
+        if ($item -isnot [IO.FileInfo] -or $item.LinkType -or ($item.Attributes -band 1024) -or $item.Length -gt 16384) { return $false }
+        $value = [IO.File]::ReadAllText($file) | ConvertFrom-Json -ErrorAction Stop
+        return $value.version -eq 1 -and $value.enabled -is [bool] -and $value.enabled -and
+            $value.revision -cmatch '^[0-9a-f]{32}$' -and $value.root -is [string] -and $value.exclude -is [array]
+    } catch { return $false }
+}
 function BeforeEffect($context) {
+ if($q.op -cin 'ensure','run'){Need (Test-VhBusinessEnabled) 'ADMIN_PAUSED'}
  if($q.op -cin 'ensure','run'){Need (!(Test-Path "$linux\config\dev.pause") -and
   (!$domain -or (Test-Path "$linux\config\dev.open.json"))) 'ADMIN_PAUSED'}
  if($context){CheckPreparation $context}
@@ -389,7 +401,7 @@ function ExchangeD($q,$payload,$context) {
  $wireClock=[Diagnostics.Stopwatch]::StartNew()
  if($context){
   CheckPreparation $context
-  if($op -ceq 'run'){$context.crossed=$true}
+  if($op -ceq 'run'){Need (Test-VhBusinessEnabled) 'ADMIN_PAUSED';$context.crossed=$true}
  }
  try{$answer=$c.Exchange($vmId,$wire,$coldProbe);$wireClock.Stop()}
  catch{

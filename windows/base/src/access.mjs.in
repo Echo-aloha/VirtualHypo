@@ -1,11 +1,10 @@
-import {capture} from './request.mjs';
 import {packLocal,unpackLocal} from './e-profile.mjs';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import {setTimeout as delay} from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { checkRole, roles, scopeFromEnv, uuid } from './service-config.mjs';
+import { checkRole, roles, scopeFromEnv, uuid, ownerEnabled, requireOwnerEnabled } from './service-config.mjs';
 import { failure, frameLimit, version, readReply } from './local-protocol.mjs';
 
 const bridge = fileURLToPath(new URL('../build/VhController-R1.exe', import.meta.url));
@@ -15,6 +14,13 @@ export async function call(role,op,payload={}) {
   const scope=scopeFromEnv();
   if (scope==='windows-dev' && (role!=='windows' || !['nodeStatus','project','getResult','cancel'].includes(op)))
     throw failure('WINDOWS_ADMISSION_CLOSED');
+  if(['windows-dev','linux-dev','e1'].includes(scope)&&!ownerEnabled()){
+    // A status request must not start SCM or the scheduled task while disabled.
+    if(op==='nodeStatus')return {platform:role,scope,state:'BLOCKED',currentBlock:'OWNER_DISABLED',
+      identity:'LOCAL_POLICY',acceptsDevelopmentJobs:false,dispatchable:false};
+    if(!['getResult','cancel','project'].includes(op))requireOwnerEnabled();
+    return wire(role,op,payload,scope);
+  }
   if(scope==='windows-dev' && op==='nodeStatus'){
     const {readWindowsLifecycle}=await import('./windows-demand.mjs');
     const lifecycle=await readWindowsLifecycle();
@@ -147,13 +153,6 @@ export async function nodes() {
     catch(e){return {platform,dispatchable:false,error:{code:e.code??'INTERNAL',message:e.message,diagnostic:e.diagnostic}};}
   }));
 }
-async function submitLinux(input) {
-  if(input.platform!=='linux')throw failure('WINDOWS_GUEST_UNAVAILABLE');
-  const {source,...task}=input;
-  task.timeoutSeconds??=30;
-  const files=await capture(source,task.entrypoint,{maxFiles:8,maxFile:3072,maxTotal:4096,strict:true});
-  return call('linux','submit',{data:packLocal({task,files:files.map(f=>({...f,size:Buffer.byteLength(f.content,'base64')}))})});
-}
 export async function projectCall(q){
   if(scopeFromEnv()==='windows-dev'){
     if(!['begin','put','commit'].includes(q.action))
@@ -166,156 +165,16 @@ export async function projectCall(q){
   return call('linux','project',{data:packLocal(q)});
 }
 async function windowsSubmitStatus() {
+  requireOwnerEnabled();
   const {wakeWindows}=await import('./windows-demand.mjs');
   return wakeWindows(()=>wire('windows','nodeStatus',{},'windows-dev'));
 }
 export async function windowsSessionControl(action, sessionId) {
+  if(action!=='release')requireOwnerEnabled();
   if(scopeFromEnv()!=='windows-dev' || !['prepare','keep','release','reset'].includes(action))
     throw failure('WINDOWS_RUNTIME_ACTION');
   if(action==='prepare')await windowsSubmitStatus();
   return wire('windows','project',{data:packLocal({action:'harnessSession',command:action,...(sessionId?{sessionId}:{})})},'windows-dev');
-}
-export async function windowsPackageAcceptance(runId) {
-  if(scopeFromEnv()!=='windows-dev'||!uuid.test(runId))throw failure('PACKAGE_ACCEPTANCE_CONTEXT');
-  const {acceptanceCode,packageAcceptanceFixtures,packageAcceptanceSteps}=await import('./windows-package-acceptance.mjs');
-  const {clientTransfer,resultPackage}=await import('./windows-file-stream.mjs');
-  const {mkdtemp,unlink,rmdir}=await import('node:fs/promises');
-  const {randomBytes}=await import('node:crypto');
-  const {tmpdir}=await import('node:os');
-  const {join}=await import('node:path');
-  let report;
-  const receipts=[];
-  const send=(step)=>wire('windows','project',{data:packLocal({action:'packageAcceptance',step,
-    ...(step==='status'?{}:{runId})})},'windows-dev',requestId=>{
-    if(report)report.controlRequestIds[step]=requestId;
-  });
-  const deadline=performance.now()+8*60*1000;
-  async function waitUntil(action,accept){
-    while(performance.now()<deadline){
-      const value=await action();
-      if(value?.state==='blocked')throw failure('PACKAGE_ACCEPTANCE_UNRESOLVED');
-      if(value&&accept(value))return value;
-      await delay(175);
-    }
-    throw failure('PACKAGE_ACCEPTANCE_DEADLINE');
-  }
-  const initial=await waitUntil(async ()=>{
-    try{return await send('status');}
-    catch(error){
-      if(error.code!=='SCM_NOT_RUNNING' && error.code!=='PACKAGE_ACCEPTANCE_NOT_ACTIVE' &&
-         !['SERVICE_UNAVAILABLE','WINDOWS_PACKAGE_ACCEPTANCE_NOT_ACTIVE','PIPE_BUSY','PIPE_NOT_FOUND','NO_SERVER'].includes(error.code))throw error;
-      return null;
-    }
-  },s=>s.state==='ready');
-  if(initial.runId!==runId)throw failure('PACKAGE_ACCEPTANCE_CONTEXT');
-  const expected=packageAcceptanceFixtures();
-  const diagnostic=Array.isArray(initial.diagnosticCases);
-  const steps=diagnostic?initial.diagnosticCases:packageAcceptanceSteps;
-  try{
-    for(const phase of steps){
-      const started=performance.now();
-      report={testId:phase,direction:phase==='result'?'result':'input',
-        endpoint:'harness-controller-data-pipe',controlRequestIds:{},client:{},
-        timingMs:{},stage:'open'};
-      const stage=name=>{
-        report.stage=name;
-        report.timingMs[name]=Math.round(performance.now()-started);
-      };
-      const offered=await waitUntil(()=>send('open'),s=>s.state==='ready'&&s.permit);
-      if(offered.step!==phase||offered.permit.ticket.acceptance?.runId!==runId)
-        throw failure('PACKAGE_ACCEPTANCE_CONTEXT');
-      const {permit}=offered;
-      const {transferId,requestId,packageId,sessionId,bootId,generation,size}=permit.ticket;
-      Object.assign(report,{transferId,requestId,packageId,sessionId,bootId,generation,expectedBytes:size});
-      const expectedFailure=phase!=='input'&&phase!=='result';
-      stage('client-transfer');
-      if(phase==='result'){
-        const dir=await mkdtemp(join(tmpdir(),'vh3-acceptance-')), saved=join(dir,'result.sealed');
-        try{
-          await clientTransfer(permit,null,saved,'backpressure',report.client,diagnostic);
-          if(diagnostic&&!report.client.closeObserved)throw failure('PACKAGE_DIAGNOSTIC_CLIENT_UNKNOWN');
-          stage('verify-result');
-          await resultPackage(saved,permit.ticket,expected.result,runId,async (_,chunks)=>{
-            for await(const _part of chunks){}
-          },permit.ticket.acceptance.releaseDigest);
-          report.verifiedBytes=size;
-          report.digestVerified=true;
-          report.sha256=permit.ticket.sha256;
-        }finally{
-          for(const item of [saved,saved+'.partial'])await unlink(item).catch(error=>{if(error.code!=='ENOENT')throw error;});
-          await rmdir(dir);
-          report.localCleanup='ABSENT';
-        }
-      }else{
-        let local=permit, fixture;
-        if(phase==='wrong-key')local={...permit,key:randomBytes(32).toString('hex')};
-        if(phase==='old-generation')local={...permit,ticket:{...permit.ticket,generation:permit.ticket.generation-1}};
-        if(['old-instance','cancel','bad-digest'].includes(phase))fixture=phase;
-        // Exiting immediately after READY races the receiver's live PID check.
-        // Use the normal sender, then end stdin after two full frames (more than
-        // the 64 KiB pipe buffer). The original ticket still requires the whole
-        // package, so the client disconnects mid-transfer without a FIN.
-        const bytes=phase==='disconnect'?expected.input.subarray(0,2*65536):
-          phase==='bad-digest'?Buffer.from(expected.input):expected.input;
-        if(phase==='bad-digest')bytes[bytes.length-1]^=1;
-        async function* input(){for(let offset=0;offset<bytes.length;offset+=65536)yield bytes.subarray(offset,offset+65536);}
-        let succeeded=false;
-        try{
-          const sent=clientTransfer(local,input(),null,fixture,report.client,diagnostic||phase==='disconnect');
-          if(phase==='cancel'&&diagnostic){
-            let ended=false;
-            const tracked=sent.finally(()=>{ended=true;});
-            const requestCancellation=(async()=>{
-              while(!ended&&permit.ticket.expires>Date.now()){
-                const state=(await send('status')).state;
-                if(state==='connected'){
-                  report.cancelRequested=true;
-                  await send('cancel');
-                  return;
-                }
-                if(['failed','rejected','sealed','blocked'].includes(state))return;
-                await delay(175);
-              }
-            })();
-            const [client,cancellation]=await Promise.allSettled([tracked,requestCancellation]);
-            if(cancellation.status==='rejected')report.cancelError=acceptanceCode(cancellation.reason.code);
-            if(client.status==='rejected')throw client.reason;
-          }else if(phase==='cancel'){
-            await Promise.all([sent,(async()=>{
-              await waitUntil(()=>send('status'),s=>s.state==='connected');
-              await send('cancel');
-            })()]);
-          }else await sent;
-          succeeded=true;
-        }
-        catch(error){
-          report.clientError=acceptanceCode(error.code)??acceptanceCode(error.name);
-          if(!expectedFailure)throw error;
-        }
-        if(diagnostic&&!report.client.closeObserved)throw failure('PACKAGE_DIAGNOSTIC_CLIENT_UNKNOWN');
-        if(phase==='disconnect'&&(!report.client.closeObserved||report.client.exitCode!==1||report.client.nativeClass!=='EndOfStreamException'||
-            report.client.stdinPayloadBytes!==bytes.length))throw failure('PACKAGE_ACCEPTANCE_DISCONNECT');
-        if(succeeded===expectedFailure)throw failure('PACKAGE_ACCEPTANCE_UNEXPECTED_TRANSFER');
-      }
-      stage('wait-terminal');
-      const terminal=await waitUntil(()=>send('status'),s=>['sealed','failed','rejected'].includes(s.state));
-      report.controllerState=terminal.state;
-      stage('complete-control');
-      await send('complete');
-      await waitUntil(()=>send('status'),s=>s.state==='complete'||s.state==='ready'&&s.next!==phase);
-      stage('completed');
-      receipts.push(report);
-    }
-    if(diagnostic){
-      await send('finish');
-      return {runId,mode:'DIAGNOSTIC_ONLY',finalizationRequested:true,ordinaryTasksExecuted:0,receipts,dispatchable:false};
-    }
-  }catch(error){
-    if(diagnostic)await send('abort').catch(()=>{});
-    error.diagnostic={runId,case:report,completed:receipts,control:error.diagnostic};
-    throw error;
-  }
-  return {runId,accepted:true,ordinaryTasksExecuted:0,receipts,dispatchable:false};
 }
 function windowsProjectCall(q,grant){
   return wire('windows','project',{data:packLocal(q),grantId:grant.id,grantDigest:grant.sha256,
@@ -374,6 +233,7 @@ async function downloadLinux(id,name,out){
   return download(id,name,out,q=>wire('linux','project',{data:packLocal(q)},'linux-dev'));
 }
 async function projectSubmit(input,scope){
+  requireOwnerEnabled();
   const windows=scope==='windows-dev';
   if(windows && !process.env.VH3_TEST_TRANSPORT){
     const {readWindowsLifecycle,requireWindowsControlRunning}=await import('./windows-demand.mjs');
@@ -407,7 +267,7 @@ export function submit(input) {
   if(scope==='windows-dev' && input.platform!=='windows')throw failure('WINDOWS_ADMISSION_CLOSED');
   if(scope==='linux-dev' && input.platform!=='linux')throw failure('UNSUPPORTED_PLATFORM_OR_ENTRY');
   if(scope==='windows-dev' || scope==='linux-dev')return projectSubmit(input,scope);
-  if(scope==='e1')return submitLinux(input);
+  if(scope==='e1')throw failure('TEMPORARY_PROJECT_REQUIRED');
   if (process.env.VH3_TEST_TRANSPORT!=='b2') {
     if (input.source==='b2:fixture') throw failure('TEST_SCOPE_REQUIRED');
     return call(input.platform,'submit');
@@ -422,6 +282,7 @@ export async function lookup(platform,id,action='result',projectDirectory) {
   if (!uuid.test(id) || !['result','cancel'].includes(action)) throw failure('INVALID_JOB_REFERENCE');
   const current=scopeFromEnv();
   const job=await call(platform,action==='result'?'getResult':'cancel',(['e1','linux-dev','windows-dev'].includes(current)||process.env.VH3_TEST_TRANSPORT==='b2')?{id}:{});
+  if(['linux-dev','windows-dev'].includes(current)&&!ownerEnabled())return job;
   if(projectDirectory!==undefined&&((current==='linux-dev'&&platform==='linux')||
     (current==='windows-dev'&&platform==='windows'))&&action==='result'){
     const {saveResult}=await import('./project-client.mjs');

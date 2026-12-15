@@ -59,9 +59,18 @@ internal static class WindowsTaskRunner
         }
         WindowsProject.Unpack(project, input.Project, input.Entrypoint, workspace);
 
+        string compiler;
+        try { compiler = SelectCompiler(Compilers, input.Language is "c" or "cpp" ? workspace : null); }
+        catch (InvalidDataException error) when (input.Language is "c" or "cpp")
+        {
+            // A bad project pin is an ordinary failed build. Preserve result/cleanup admission.
+            return new Result(new Stage("FAILED", 1, 0), NotRun, new Output("", 0, false),
+                new Output(error.Message, Encoding.UTF8.GetByteCount(error.Message), false),
+                WindowsProject.ReadArtifacts(workspace, input.Artifacts));
+        }
         using var token = TaskAccount.Open();
         using var profile = new TaskProfile(token);
-        var environment = MakeEnvironment(profile, scratch);
+        var environment = MakeEnvironment(profile, scratch, compiler);
         var entry = Path.Combine(workspace, input.Entrypoint.Replace('/', Path.DirectorySeparatorChar));
         var via = Path.Combine(Tools, @"dotnet\dotnet.exe");
         var exe = Path.Combine(scratch, "compiled.exe");
@@ -116,8 +125,8 @@ internal static class WindowsTaskRunner
             }
             else
             {
-                var compiler = Path.Combine(environment["PATH"].Split(';')[0], "cl.exe");
-                compile = await Launch(compiler, ["/nologo", input.Language == "c" ? "/TC" : "/EHsc",
+                var executable = Path.Combine(compiler, @"bin\Hostx64\x64\cl.exe");
+                compile = await Launch(executable, ["/nologo", input.Language == "c" ? "/TC" : "/EHsc",
                     "/MT", "/W4", "/Fe:" + exe, "/Fo:" + Path.Combine(scratch, "compiled.obj"), entry]);
                 if (compile.State == "SUCCEEDED") run = await Launch(exe, input.Arguments);
             }
@@ -148,15 +157,53 @@ internal static class WindowsTaskRunner
         return new Output(text, Encoding.UTF8.GetByteCount(text) + omittedBytes, omittedBytes != 0);
     }
 
-    private static Dictionary<string, string> MakeEnvironment(TaskProfile profile, string scratch)
+    // Installed toolsets are trusted Guest inputs. A project can name a version, never a path.
+    internal static string SelectCompiler(string root, string workspace = null)
+    {
+        static bool Parse(string name, out Version version) =>
+            Version.TryParse(name, out version) && version.Build >= 0 && version.ToString() == name;
+
+        string requested = null;
+        if (workspace != null)
+        {
+            // Unpack verified this fresh directory. No task process has started yet.
+            var pin = new FileInfo(Path.Combine(workspace, "msvc.version"));
+            if (Directory.Exists(pin.FullName)) throw new InvalidDataException("MSVC_VERSION_INVALID");
+            if (pin.Exists)
+            {
+                if (pin.Length > 64) throw new InvalidDataException("MSVC_VERSION_INVALID");
+                requested = File.ReadAllText(pin.FullName).Trim();
+                if (!Parse(requested, out _)) throw new InvalidDataException("MSVC_VERSION_INVALID");
+            }
+        }
+
+        Version best = null;
+        string selected = null;
+        bool found = false;
+        if (!Directory.Exists(root)) throw new InvalidDataException("MSVC_NO_VALID_TOOLSET");
+        foreach (var path in Directory.EnumerateDirectories(root))
+        {
+            var name = Path.GetFileName(path);
+            if ((requested != null && requested != name) || !Parse(name, out var version)) continue;
+            found = true;
+            if ((best != null && version <= best) || !File.Exists(Path.Combine(path, @"bin\Hostx64\x64\cl.exe")) ||
+                !File.Exists(Path.Combine(path, @"bin\Hostx64\x64\link.exe")) ||
+                !File.Exists(Path.Combine(path, @"include\vcruntime.h")) ||
+                !File.Exists(Path.Combine(path, @"lib\x64\libcmt.lib"))) continue;
+            best = version;
+            selected = path;
+        }
+        return selected ?? throw new InvalidDataException(found ? "MSVC_X64_INCOMPLETE" :
+            requested != null ? "MSVC_VERSION_NOT_FOUND" : "MSVC_NO_VALID_TOOLSET");
+    }
+
+    private static Dictionary<string, string> MakeEnvironment(TaskProfile profile, string scratch, string compiler)
     {
         var env = profile.DiagnosticEnvironment();
         var system = Environment.GetFolderPath(Environment.SpecialFolder.System);
         var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         var program = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         var program32 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-        var compiler = Directory.GetDirectories(Compilers).Single(path =>
-            File.Exists(Path.Combine(path, @"bin\Hostx64\x64\cl.exe")));
         var sdk = Path.Combine(program32, @"Windows Kits\10");
         var headers = Directory.GetDirectories(Path.Combine(sdk, "Include"))
             .Where(path => File.Exists(Path.Combine(path, @"ucrt\stdio.h")) &&

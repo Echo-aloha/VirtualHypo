@@ -11,3 +11,11 @@ Use [VERSION_MANIFEST.json](VERSION_MANIFEST.json) for each role's registry, bin
 The reviewed private V3.0.2 candidate was built on a private snapshot with the same tree as public V3.0.1. This public commit takes V3.0.1 as its sole parent. It carries the reviewed source with final release wording, related metadata and a list of deferred findings. The nine scenario selections, runtime files, templates, tools, tests and five lockfiles match the reviewed candidate. No private Git history is part of the public commit.
 
 The source correlation digest in VERSION_MANIFEST.json is SHA-256 of the internal release commit and tree IDs in lowercase hex separated by one ASCII space, with no final newline. The owner holds the corresponding IDs and the separate installation record. The digest conveys no deployment authority. No internal parent history is imported.
+
+## V3.0.4 public source release
+
+The sole parent is public V3.0.2. This release includes the V3.0.3 maintenance milestone and the V3.0.4 Linux Controller correction. There is no public V3.0.3 tag. See the [isolated regression instructions](verification/control/README.md) for the historical comparison input.
+
+The two Linux Controller selections, test programs and five dependency locks match the reviewed source. The panel, Windows, Client, Guest and Adapter were carried forward from the earlier milestone. The version manifest records the accepted site's version. For this maintenance release its source correlation uses the accepted Linux correction commit and tree, with the digest convention above. The public Git history is independent.
+
+The [owner guide](owner/README.md) describes the eight site-specific fields of the separate owner/site.json.in template. The source archive contains no populated control file, deployment approvals or site receipts.

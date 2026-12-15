@@ -1,0 +1,9 @@
+{
+  "windowsData": "@@VH_HOST_ROOT_1@@\\VirtualHypoV3-Windows03\\windows",
+  "linuxData": "@@VH_HOST_ROOT_2@@\\@@VH_NAMESPACE_3@@\\linux",
+  "windowsStatus": "@@VH_HOST_ROOT_4@@\\VirtualHypoV3-Windows03\\Controller\\automatic-status\\last.json",
+  "windowsTask": "@@VH_HOSTNAME_5@@-Session",
+  "linuxTask": "@@VH_NAMESPACE_6@@-Adapter",
+  "windowsVm": "@@VH_GUID_7@@",
+  "linuxVm": "@@VH_GUID_8@@"
+}

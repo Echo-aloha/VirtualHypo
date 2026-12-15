@@ -21,19 +21,19 @@
     "path": "base/deploy/dev-adapter.ps1",
     "token": "@@VH_HEX_4@@",
     "category": "HEX",
-    "line": 237
+    "line": 249
   },
   {
     "path": "base/deploy/dev-adapter.ps1",
     "token": "@@VH_HOST_DRIVE_9001@@",
     "category": "HOST_DRIVE",
-    "line": 263
+    "line": 275
   },
   {
     "path": "base/deploy/dev-adapter.ps1",
     "token": "@@VH_HEX_5@@",
     "category": "HEX",
-    "line": 711
+    "line": 723
   },
   {
     "path": "base/deploy/dev-common.ps1",
@@ -3033,7 +3033,7 @@
     "path": "base/src/access.mjs",
     "token": "@@VH_HOST_ROOT_1@@",
     "category": "HOST_ROOT",
-    "line": 11
+    "line": 10
   },
   {
     "path": "base/src/c1-controller.mjs",
@@ -3075,19 +3075,19 @@
     "path": "base/src/dev-demand.mjs",
     "token": "@@VH_SYSTEM_ROOT_1@@",
     "category": "SYSTEM_ROOT",
-    "line": 11
+    "line": 12
   },
   {
     "path": "base/src/dev-demand.mjs",
     "token": "@@VH_SYSTEM_ROOT_2@@",
     "category": "SYSTEM_ROOT",
-    "line": 111
+    "line": 114
   },
   {
     "path": "base/src/dev-demand.mjs",
     "token": "@@VH_HOSTNAME_3@@",
     "category": "HOSTNAME",
-    "line": 111
+    "line": 114
   },
   {
     "path": "base/src/dev-entry.mjs",
@@ -3123,49 +3123,49 @@
     "path": "base/src/dev-service.mjs",
     "token": "@@VH_HOST_ROOT_1@@",
     "category": "HOST_ROOT",
-    "line": 21
+    "line": 22
   },
   {
     "path": "base/src/dev-service.mjs",
     "token": "@@VH_HOST_ROOT_2@@",
     "category": "HOST_ROOT",
-    "line": 22
+    "line": 23
   },
   {
     "path": "base/src/dev-service.mjs",
     "token": "@@VH_HOST_ROOT_3@@",
     "category": "HOST_ROOT",
-    "line": 23
+    "line": 24
   },
   {
     "path": "base/src/dev-service.mjs",
     "token": "@@VH_GUID_4@@",
     "category": "GUID",
-    "line": 90
+    "line": 91
   },
   {
     "path": "base/src/dev-service.mjs",
     "token": "@@VH_HEX_5@@",
     "category": "HEX",
-    "line": 91
+    "line": 92
   },
   {
     "path": "base/src/dev-service.mjs",
     "token": "@@VH_GUID_6@@",
     "category": "GUID",
-    "line": 121
+    "line": 122
   },
   {
     "path": "base/src/dev-service.mjs",
     "token": "@@VH_HEX_7@@",
     "category": "HEX",
-    "line": 122
+    "line": 123
   },
   {
     "path": "base/src/dev-service.mjs",
     "token": "@@VH_HEX_8@@",
     "category": "HEX",
-    "line": 128
+    "line": 129
   },
   {
     "path": "base/src/e-profile.mjs",
@@ -3315,13 +3315,13 @@
     "path": "base/src/project-client.mjs",
     "token": "@@VH_HOST_ROOT_1@@",
     "category": "HOST_ROOT",
-    "line": 14
+    "line": 15
   },
   {
     "path": "base/src/service-config.mjs",
     "token": "@@VH_HOST_ROOT_1@@",
     "category": "HOST_ROOT",
-    "line": 12
+    "line": 10
   },
   {
     "path": "base/src/task-store.mjs",
@@ -3423,25 +3423,25 @@
     "path": "base/src/windows-demand.mjs",
     "token": "@@VH_HOSTNAME_1@@",
     "category": "HOSTNAME",
-    "line": 9
+    "line": 10
   },
   {
     "path": "base/src/windows-demand.mjs",
     "token": "@@VH_HOST_ROOT_2@@",
     "category": "HOST_ROOT",
-    "line": 10
+    "line": 11
   },
   {
     "path": "base/src/windows-demand.mjs",
     "token": "@@VH_GUID_3@@",
     "category": "GUID",
-    "line": 16
+    "line": 17
   },
   {
     "path": "base/src/windows-demand.mjs",
     "token": "@@VH_SYSTEM_ROOT_4@@",
     "category": "SYSTEM_ROOT",
-    "line": 25
+    "line": 27
   },
   {
     "path": "base/src/windows-service.mjs",
@@ -3783,19 +3783,19 @@
     "path": "image/A1C/Adapter/dev-adapter.ps1",
     "token": "@@VH_HEX_6@@",
     "category": "HEX",
-    "line": 237
+    "line": 249
   },
   {
     "path": "image/A1C/Adapter/dev-adapter.ps1",
     "token": "@@VH_HOST_DRIVE_9001@@",
     "category": "HOST_DRIVE",
-    "line": 263
+    "line": 275
   },
   {
     "path": "image/A1C/Adapter/dev-adapter.ps1",
     "token": "@@VH_HEX_7@@",
     "category": "HEX",
-    "line": 711
+    "line": 723
   },
   {
     "path": "image/Adapter/dev-adapter.ps1",
@@ -3807,7 +3807,7 @@
     "path": "image/Adapter/dev-adapter.ps1",
     "token": "@@VH_HOST_DRIVE_9001@@",
     "category": "HOST_DRIVE",
-    "line": 66
+    "line": 78
   },
   {
     "path": "image/Adapter/dev-common.ps1",
@@ -3999,7 +3999,7 @@
     "path": "image/Controller/src/access.mjs",
     "token": "@@VH_HOST_ROOT_1@@",
     "category": "HOST_ROOT",
-    "line": 11
+    "line": 10
   },
   {
     "path": "image/Controller/src/c1-controller.mjs",
@@ -4041,19 +4041,19 @@
     "path": "image/Controller/src/dev-demand.mjs",
     "token": "@@VH_SYSTEM_ROOT_1@@",
     "category": "SYSTEM_ROOT",
-    "line": 11
+    "line": 12
   },
   {
     "path": "image/Controller/src/dev-demand.mjs",
     "token": "@@VH_SYSTEM_ROOT_2@@",
     "category": "SYSTEM_ROOT",
-    "line": 111
+    "line": 114
   },
   {
     "path": "image/Controller/src/dev-demand.mjs",
     "token": "@@VH_NAMESPACE_3@@",
     "category": "NAMESPACE",
-    "line": 111
+    "line": 114
   },
   {
     "path": "image/Controller/src/dev-policy.mjs",
@@ -4077,37 +4077,37 @@
     "path": "image/Controller/src/dev-service.mjs",
     "token": "@@VH_HOST_ROOT_1@@",
     "category": "HOST_ROOT",
-    "line": 21
+    "line": 22
   },
   {
     "path": "image/Controller/src/dev-service.mjs",
     "token": "@@VH_NAMESPACE_2@@",
     "category": "NAMESPACE",
-    "line": 21
+    "line": 22
   },
   {
     "path": "image/Controller/src/dev-service.mjs",
     "token": "@@VH_HOST_ROOT_3@@",
     "category": "HOST_ROOT",
-    "line": 22
+    "line": 23
   },
   {
     "path": "image/Controller/src/dev-service.mjs",
     "token": "@@VH_NAMESPACE_4@@",
     "category": "NAMESPACE",
-    "line": 22
+    "line": 23
   },
   {
     "path": "image/Controller/src/dev-service.mjs",
     "token": "@@VH_HOST_ROOT_5@@",
     "category": "HOST_ROOT",
-    "line": 23
+    "line": 24
   },
   {
     "path": "image/Controller/src/dev-service.mjs",
     "token": "@@VH_HEX_6@@",
     "category": "HEX",
-    "line": 112
+    "line": 113
   },
   {
     "path": "image/Controller/src/e-profile.mjs",
@@ -4197,19 +4197,19 @@
     "path": "image/Controller/src/project-client.mjs",
     "token": "@@VH_HOST_ROOT_1@@",
     "category": "HOST_ROOT",
-    "line": 14
+    "line": 15
   },
   {
     "path": "image/Controller/src/service-config.mjs",
     "token": "@@VH_HOST_ROOT_1@@",
     "category": "HOST_ROOT",
-    "line": 12
+    "line": 10
   },
   {
     "path": "image/Controller/src/service-config.mjs",
     "token": "@@VH_NAMESPACE_2@@",
     "category": "NAMESPACE",
-    "line": 12
+    "line": 13
   },
   {
     "path": "image/Controller/src/task-store.mjs",

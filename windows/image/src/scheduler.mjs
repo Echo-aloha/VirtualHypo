@@ -23,6 +23,18 @@ export class Scheduler {
     this.#loop = this.#consume().catch(fatal);
   }
   wake() { this.#wake?.(); }
+  // Only the service's bound principal may be used. Cancellation never
+  // manufactures a terminal result or releases an execution slot.
+  cancelForOwner(sid,discard){
+    const {queued,active}=this.store.inspect();
+    const ids=[...queued];
+    if(active&&active.phase!=='CLOSED'&&active.cancel==='NONE')ids.push(active.jobId);
+    for(const id of ids){
+      const job=this.store.cancel(sid,id);
+      if(!job.attemptId)discard(id);
+    }
+    if(ids.length)this.wake();
+  }
   timingFor(jobId) {
     return this.#timing && this.#timing.jobId === jobId ? {...this.#timing.stages} : null;
   }

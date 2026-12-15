@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
-import { projectCall, projectDownload, downloadWindowsArtifacts, nodes, submit, lookup, call, windowsSessionControl,
-  windowsPackageAcceptance } from './src/access.mjs';
+import { projectCall, projectDownload, downloadWindowsArtifacts, nodes, submit, lookup, call, windowsSessionControl } from './src/access.mjs';
 import { scopeFromEnv } from './src/service-config.mjs';
 
 const [command,arg,id,...extra]=process.argv.slice(2);
@@ -11,7 +10,6 @@ try {
   let data;
   if (command==='nodes' && arg===undefined) data=await nodes();
   else if (command==='node' && arg && !id) data=await call(arg,'nodeStatus');
-  else if (command==='package-acceptance' && arg && !id) data=await windowsPackageAcceptance(arg);
   else if(command==='harness-session'&&arg&&!extra.length&&((arg==='prepare'&&!id)||(['keep','release','reset'].includes(arg)&&id)))
     data=await windowsSessionControl(arg,id);
   else if(command==='submit'&&arg&&!extra.length&&(!id||id==='--wait')){

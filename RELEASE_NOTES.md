@@ -1,26 +1,27 @@
-# VirtualHypo V3.0.2 — Security Maintenance and Development Governance Update
+# VirtualHypo V3.0.4 — Security, Reliability and Owner Control Update
 
-**2026-12-14 · Public source maintenance release · Personal development only**
+2026-12-15 · Public source release · Apache-2.0
 
-V3.0.1 was the first open source release. Its five lockfiles already selected cross-spawn 7.1.2. DEP-01 upgraded one existing installation from 7.0.6 to 7.1.2 across Windows WR, Linux Perf2 and Client Perf1. V3.0.2 publishes the results and the development governance policy. It adds no runtime features.
+V3.0.4 follows public V3.0.2. It includes the owner controls and fixes from the V3.0.3 maintenance milestone, plus the Linux idle shutdown correction. There was no separate public V3.0.3 release.
 
-| Evidence | Result |
-| --- | --- |
-| Installed file positions | 3,726 Windows + 3,695 Linux + 3,688 Client = 11,109 |
-| Changes to the previous installation | Seven files per role, 21 positions total |
-| Compatibility | 94 other locked positions, MCP SDK 1.32.2, Node versions, three Windows startup scripts and 51 WR checks retained |
-| Five offline projects | Verified artifacts, cleanup and delivery release in all five |
-| Recovery | After task cleanup and delivery, the owner shut down Linux manually. The controller settled the interrupted session on recovery. Two subsequent Linux sessions shut down automatically. Both nodes returned to on-demand operation. |
+## What changed
 
-Developers can fix the verifier or maintenance process in isolated source. One reviewed candidate, a complete build inventory and owner authorization establish the next trusted release. Temporary isolation protects incomplete updates without adding permanent checks to everyday startup.
+- **Local owner control.** A PowerShell 7 and WPF panel manages a shared development directory, relative exclusions and a master switch. Turning the switch off blocks new work and requests cancellation. Undelivered artifacts can expire. Re-enabling requires confirmed cleanup and retirement.
+- **Project capture.** Windows, Linux and Client check the root, sensitive ancestors, owner boundaries and file identity before reading content.
+- **Windows cleanup and builds.** Verified task files can be removed even when read-only. C and C++ builds accept an exact `msvc.version` or select the highest complete x64 toolset. A missing pin fails compilation without fallback.
+- **Transmission tests.** Fault injection stays in test fixtures. Normal error handling and settlement remain available.
+- **Linux idle shutdown.** An idle Controller now records trusted OFF after takeover even when there is no pending session. The panel can confirm a clean stop without a fabricated session-end event.
 
-[Maintenance summary](docs/maintenance/DEP-01-SUMMARY.md) · [Engineering retrospective](docs/maintenance/DEP-01-RETROSPECTIVE.md) · [Governance](SOURCE_GOVERNANCE.md) · [Backlog](docs/maintenance/BACKLOG.md)
+## Verification and limits
 
-DEP-01 closure covers the [three specified advisories](SECURITY.md#dependency-advisories) and the maintenance checks above. These results apply to one existing site. Other environments require independent validation. Production dispatch remains disabled.
+At one existing site, the earlier milestone covered 12 live jobs. Eight succeeded, three confirmed cancellation and one failed compilation as expected. All 12 confirmed cleanup. Seven delivered files matched their digests.
 
-## Open work
+The Linux correction passed 22 isolated cases and a separate direct-service check. With the switch off, admission remained closed, storage was readable, neither VM woke, and no job, upload or business session was created. The service stopped naturally and the owner restored on-demand use. Archived ordinary-user write-denial and Windows direct-entry results were checked against the current installation.
 
-L-01, M-02, L-02 and L-03 remain unresolved. Only these four items are planned for V3.0.3. The additional review findings in the [backlog](docs/maintenance/BACKLOG.md) remain separate candidates. Independent first-site trust enrollment is planned for V3.1.0. No delivery dates are set.
+Reboot persistence while disabled, cancellation during queueing and upload, real cleanup failures, coexisting MSVC versions on hardware and complete Codex and AGY desktop workflows remain outside full live coverage. First-site trust enrollment remains unqualified. Production dispatch is disabled. DEP-01 remains closed with cross-spawn 7.1.2 in all five unchanged dependency locks.
 
+[Owner guide](owner/README.md) · [Site acceptance](docs/maintenance/V304-SUMMARY.md) · [Deployment limits](docs/GAPS.md) · [Open items](docs/maintenance/BACKLOG.md)
 
-See [deployment limits](docs/GAPS.md), [privacy](docs/PRIVACY.md), [the SBOM](sbom.cdx.json), [Apache-2.0](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
+## Downloads
+
+Use `VirtualHypo-v3.0.4-source.zip` with `SHA256SUMS.txt` and `sbom.cdx.json` from this release. The checksums refer to the named assets. The source archive contains no site credentials, service registration or deployment authorization.

@@ -1,3 +1,4 @@
+import {requireOwnerEnabled} from './service-config.mjs';
 // The only user-side effect is SCM StartService for the requested, installed role.
 // Status is read through R1 before a submit is sent. Never replay a business call.
 import {execFile,spawn} from 'node:child_process';
@@ -26,6 +27,7 @@ async function query(role){
   catch(e){throw failure(e.code===1060?'NOT_INSTALLED':e.code===5?'ACCESS_DENIED':'SCM_STATUS_UNAVAILABLE');}
 }
 async function start(role){
+  requireOwnerEnabled();
   const name=service(role);
   try{await run(sc,['start',name],{...options,timeout:32000});}
   catch(e){
@@ -39,6 +41,7 @@ export async function wake(role,op,readStatus,io={}){
   const end=now()+(io.limit??(role==='linux'&&op==='submit'?210000:120000));
   let requested=false,failed=false,last='SCM_WAIT',draining=false;
   while(now()<end){
+    requireOwnerEnabled();
     const v=await (io.query??query)(role);
     if(v.state===1){
       // The Windows lifecycle task owns startup. Linux compatibility status is read-only.

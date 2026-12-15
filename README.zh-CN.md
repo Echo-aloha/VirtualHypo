@@ -1,22 +1,22 @@
-# VirtualHypo V3.0.2 — 安全维护与开发治理更新
+# VirtualHypo V3.0.4 — 安全、可靠性与所有者控制更新
 
 [English](README.md) · [基础环境](PREREQUISITES.md) · [AI 辅助部署](AI_DEPLOYMENT.md) · [发行说明](RELEASE_NOTES.md)
 
 VirtualHypo 是面向 AI Agent 的虚拟化开发与软件测试基础设施。Agent 通过本地 CLI 或 MCP 提交离线项目。平台控制器在隔离的 Hyper-V 工作区中执行任务，控制文件交换，返回指定工件并记录清场结果。客户端核验工件后确认交付。系统通过可信恢复机制核对会话交接条件。
 
-**V3.0.2 是公开源码维护版。** V3.0.1 是首次开源版本。项目自有源码和文档采用 [Apache-2.0](LICENSE)。
+**V3.0.4 为个人离线开发的公开源码维护版。** 本次从公开 V3.0.2 直接升级，包含本地控制面板、四项缺陷修复和 Linux 空闲停机状态修正。项目自有源码及文档采用 [Apache-2.0](LICENSE)。
 
-DEP-01 已在一个既有站点完成 Windows、Linux 和 Client 三端实装，将 cross-spawn 从 7.0.6 升至 7.1.2。V3.0.1 的五份锁已含修复。本版记录五个离线项目、手动关机后的可信恢复和自动回收，并发布[开发维护治理规范](SOURCE_GOVERNANCE.md)。关闭范围限于[三项公告](SECURITY.md#dependency-advisories)及本次验收。其他环境仍需独立验证。
+所有者可在 [PowerShell 7 与 WPF 面板](owner/README.md)中设置开发目录、排除敏感资源和关闭双平台业务。Linux Controller 在无待结会话时也会记录经核实的关机状态。只有确认清场和停机后，所有者才能重新开启按需使用。
 
-[维护总结](docs/maintenance/DEP-01-SUMMARY.md) · [工程复盘](docs/maintenance/DEP-01-RETROSPECTIVE.md) · [后续事项](docs/maintenance/BACKLOG.md)
+[V3.0.4 维护总结](docs/maintenance/V304-SUMMARY.md) · [V3.0.3 功能](docs/maintenance/V303-SUMMARY.md) · [未验证事项](docs/maintenance/BACKLOG.md) · [DEP-01](docs/maintenance/DEP-01-SUMMARY.md)
 
-**L-01 尚未修复。** 调用方须独立限制项目根目录并检查祖先目录。无法落实时，禁止无人值守捕获项目。详见[输入边界说明](SECURITY.md#project-input-boundary-l-01)。
+开启前请确认开发范围与相对排除项。仅提交任务必要文件。关闭会取消活动任务，未交付工件可能过期。见[输入边界](SECURITY.md#project-input-boundary-l-01)。
 
 ## 部署前须知
 
 项目采用 **AI 辅助部署（AI-Assisted Deployment）**。请先准备[宿主环境、来宾介质与工具链](PREREQUISITES.md)，再让 Codex 等具备本地工程能力的 AI Agent 按[部署指南](AI_DEPLOYMENT.md)完成只读评估。空白站点在证据不足时必须停止。不得伪造历史记录、绕过校验或降低安全设置。
 
-V3.0.2 尚不具备经过完整验证的空白环境独立首次可信建立能力。独立首次可信建立与 AI 辅助部署能力计划在 **V3.1.0** 提供，未设定发布日期。详见[各平台部署限制](docs/GAPS.md)。
+首次独立可信部署尚未完成验收，详见[部署边界](docs/GAPS.md)。
 
 ## 三个角色
 

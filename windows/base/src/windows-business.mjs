@@ -1,3 +1,4 @@
+import {ownerEnabled} from './service-config.mjs';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {readFileSync} from 'node:fs';
@@ -87,7 +88,7 @@ export function openWindowsBusiness({root,key,binding,clientSid,read,observe}) {
     need(verifyWindowsDomainToken(token,installed.domainSha256),'WINDOWS_DOMAIN_REQUIRED','AUTH');
   }
   function accepting(snapshot=store.inspect()) {
-    return valid() && !spent() && !snapshot.slot && !snapshot.queued.length &&
+    return ownerEnabled() && valid() && !spent() && !snapshot.slot && !snapshot.queued.length &&
       (!persistent || windowsRuntimeSession(host.db,live.generation)?.action==='OPEN');
   }
   function streamsValid(){
@@ -120,7 +121,7 @@ export function openWindowsBusiness({root,key,binding,clientSid,read,observe}) {
         observation:{power:'RUNNING',agentHealth:'HEALTHY',offline:true,capacity:true,exclusive:true}};
     }
     if (op==='run') {
-      need(valid(),'WINDOWS_GRANT_INVALID','AUTH');
+      need(ownerEnabled()&&valid(),'WINDOWS_GRANT_INVALID','AUTH');
       return transport.run(q.binding,q.input);
     }
     if (op==='cancel') return transport.cancel(q.binding);
@@ -201,7 +202,34 @@ export function openWindowsBusiness({root,key,binding,clientSid,read,observe}) {
       windowsSessionActive(host.db,host.pin,live),'WINDOWS_SESSION_CHANGED','EVIDENCE');
   };
   rpc.upload=(jobId,input,active)=>transport.upload(jobId,input,()=>active()&&valid());
-  const scheduler=new Scheduler(store,rpc,undefined,valid);
+  function permitWork(){
+    if(ownerEnabled())return valid();
+    if(ready)cancelWork();
+    return false;
+  }
+  const scheduler=new Scheduler(store,rpc,undefined,permitWork);
+  function cancelWork(){
+    // Only stop external offers here. Aborting the internal result stream
+    // before its ACK could prevent trusted finalization.
+    for(const [id,offer] of offers)if(!offer.cancelled){
+      offer.cancelled=true;
+      streams.cancel(id);
+    }
+    scheduler.cancelForOwner(clientSid,id=>{
+      transport.abort(id);
+      projects.discardInput(id);
+    });
+  }
+  function ownerClosing(){
+    if(!ready||!persistent||ownerEnabled())return;
+    cancelWork();
+    const view=store.inspect();
+    if(view.slot||view.queued.length||offers.size||transport.activeTransfers()||!valid())return;
+    if(windowsRuntimeSession(host.db,live.generation)?.action==='OPEN'){
+      projects.sweep(true);
+      controlWindowsRuntime(host.db,host.pin,live,'RELEASE');
+    }
+  }
   let startup, closingTimer, closingAt=0, uploadActivity=0;
   function settleClosing() {
     const runtime=live?windowsRuntimeSession(host.db,live.generation):null;
@@ -264,7 +292,7 @@ export function openWindowsBusiness({root,key,binding,clientSid,read,observe}) {
     const offer={id,task:jobId,direction:'result',state:'arming',cancelled:false};
     offers.set(id,offer);
     offer.finished=(async()=>{
-      const current=()=>streamsValid()&&!offer.cancelled;
+      const current=()=>ownerEnabled()&&streamsValid()&&!offer.cancelled;
       const sealed=await spoolPackage(streams.file(id),planned,4+B.header+B.output,current);
       need(current(),'PACKAGE_SESSION_CLOSED');
       offer.permit=streams.register('harness',{...draft,...sealed});
@@ -316,6 +344,7 @@ export function openWindowsBusiness({root,key,binding,clientSid,read,observe}) {
             if(!streams.ready)block('PACKAGE_HOST_UNAVAILABLE');
             else if(!streamsValid()||(offers.size||transport.activeTransfers())&&
               observe().agentInstanceId!==installed.agentInstanceId)revokeStreams();
+            ownerClosing();
             settleClosing();
           } catch (error) { if(error.code!=='BUSY')block(error.code??'WINDOWS_RELEASE'); }
         },500).unref();
@@ -327,11 +356,12 @@ export function openWindowsBusiness({root,key,binding,clientSid,read,observe}) {
     },
     status(){
       const snapshot=store.inspect();
-      return {acceptsDevelopmentJobs:accepting(snapshot),persistentRuntime:persistent,
-        project:{version:2,...(persistent?{packageStream:1}:{})},taskAuthorization:valid()?'WINDOWS_DEV':'NONE',
-        sessionGeneration:live?.generation??null,taskGrant:valid()?{id:grant.id,sha256:permitDigest,
+      const enabled=ownerEnabled();
+      return {acceptsDevelopmentJobs:enabled&&accepting(snapshot),persistentRuntime:persistent,
+        project:{version:2,...(persistent?{packageStream:1}:{})},taskAuthorization:enabled&&valid()?'WINDOWS_DEV':'NONE',
+        sessionGeneration:live?.generation??null,taskGrant:enabled&&valid()?{id:grant.id,sha256:permitDigest,
           generation:live.generation,sessionId:live.sessionId,bootId:live.bootId}:null,
-        runtimeBlock:failure,supervisorError,queued:snapshot.queued.length,activeJobId:snapshot.active?.jobId??null};
+        runtimeBlock:failure??(enabled?null:'OWNER_DISABLED'),supervisorError,queued:snapshot.queued.length,activeJobId:snapshot.active?.jobId??null};
     },
     handle(op,payload,request){
       requireDomain(payload.domainToken);
@@ -343,13 +373,20 @@ export function openWindowsBusiness({root,key,binding,clientSid,read,observe}) {
           timingMs:job.phase==='CLOSED'?scheduler.timingFor(job.jobId):null,
           cleanupSucceeded:receipt?.success??null,cleanupReceipt:receipt};
       }
-      if(op==='cancel'){const result=store.cancel(clientSid,payload.id);revokeStreams(payload.id);return result;}
+      if(op==='cancel'){
+        const result=store.cancel(clientSid,payload.id);
+        if(!result.attemptId)revokeStreams(payload.id);
+        return result;
+      }
       need(op==='project','WINDOWS_RPC_OPERATION');
       const project=unpackLocal(payload.data);
       if(project.action==='packageAcceptance'){
         need(!failure,failure??'WINDOWS_UNVERIFIED_START','AUTH');
         need(acceptanceRecord&&acceptance,'PACKAGE_ACCEPTANCE_NOT_ACTIVE','AUTH');
         return acceptance.handle(project);
+      }
+      if(!ownerEnabled()){
+        need(['storage','status','release'].includes(project.action),'OWNER_DISABLED','AUTH');
       }
       if(project.action==='harnessSession') {
         shape(project,['action','command'],['sessionId']);
@@ -393,7 +430,7 @@ export function openWindowsBusiness({root,key,binding,clientSid,read,observe}) {
         shape(project,['action','id']);
         return offerResult(project.id);
       }
-      if(project.action==='begin')need((persistent?streamsValid():this.status().acceptsDevelopmentJobs)&&
+      if(project.action==='begin')need(ownerEnabled()&&(persistent?streamsValid():this.status().acceptsDevelopmentJobs)&&
         project.task?.platform==='windows','WINDOWS_ADMISSION_CLOSED','AUTH');
       if(project.action==='commit'){
         const current=projects.local({action:'status',uploadId:project.uploadId},false);

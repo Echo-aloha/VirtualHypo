@@ -42,7 +42,19 @@ function VerifyOwner($m){
  Need ($pin.controllerEpoch -eq $writer.controllerEpoch -and $pin.controllerInstanceId -ceq $writer.controllerInstanceId -and
    $identity -ceq $lastIdentity) 'STALE_GRANT'
 }
+function Test-VhBusinessEnabled {
+    # Same protected Program Files tree as the owner panel. Never take a path from a request.
+    try {
+        $file = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'VirtualHypoV3-Owner\control.json'
+        $item = Get-Item -Force -LiteralPath $file -ErrorAction Stop
+        if ($item -isnot [IO.FileInfo] -or $item.LinkType -or ($item.Attributes -band 1024) -or $item.Length -gt 16384) { return $false }
+        $value = [IO.File]::ReadAllText($file) | ConvertFrom-Json -ErrorAction Stop
+        return $value.version -eq 1 -and $value.enabled -is [bool] -and $value.enabled -and
+            $value.revision -cmatch '^[0-9a-f]{32}$' -and $value.root -is [string] -and $value.exclude -is [array]
+    } catch { return $false }
+}
 function BeforeEffect {
+ if($q.op -cin 'ensure','run'){Need (Test-VhBusinessEnabled) 'ADMIN_PAUSED'}
  Need ((CheckPeer $client) -ceq $identity -and (NowMs) -lt $q.deadlineUtc) 'STALE_PROCESS'
  DemandGrant
 }

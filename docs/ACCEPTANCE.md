@@ -6,7 +6,7 @@ This checklist applies after operator-authorized enrollment in an isolated lab. 
 
 Confirm platform identity, signed artifacts, isolated networking, separate R1 peers, clean target, ledger and previous settlement. Verify that wrong-role input, a missing required module, duplicate name, changed digest, unresolved binding and out-of-root path are rejected. Use disposable fixtures and confirm no ordinary task is consumed, no live ACL changes occur and no secret is read on failed client verification.
 
-Before any real submission the calling harness must independently restrict the approved workspace and inspect root and ancestor names. Relative exclusions alone cannot prevent accidental capture. See [L-01](../SECURITY.md).
+Confirm the protected owner policy and use synthetic inputs to verify sensitive roots, excluded ancestors and out-of-area rejection before upload. Confirm master OFF interrupts work and denies reconnects. Verify cleanup and retirement before re-enabling. See [scope](maintenance/BACKLOG.md).
 
 ## Minimal positive case
 

@@ -1,3 +1,4 @@
+import {ownerEnabled} from './service-config.mjs';
 // Production dispatch never shares a grant with this development controller.
 import {ProjectStore} from './project-store.mjs';
 import {B,resources,languages} from './project-model.mjs';
@@ -130,11 +131,13 @@ export function openDevelopment(role){
   let lastAdapter=null,lastPower=null,powerAt=null;
   async function exchange(q){
     need(current(),revoked??'GRANT_REVOKED','AUTH');
+    if(q.op==='ensure'&&!ownerEnabled())q={...q,op:'inspect'};
     // The Adapter can return a trusted no-send receipt if tools drifted after RUN_INTENT.
     if(q.op==='run'||q.op==='ensure'||q.op==='projectV2')need(!admissionBlock(q.op!=='run') && !stopping && !shutdown,'DISARMED','AUTH');
-    if(!['inspect','shutdown'].includes(q.op))lastActivity=performance.now();
     lastAdapter=null;
     const x=await send(q);
+    // The Adapter records its last busy time before replying.
+    if(!['inspect','shutdown'].includes(q.op))lastActivity=performance.now();
     lastAdapter=Date.now();
     if(x.ok && x.requestId===q.requestId && x.exclusive===true && x.offline===true && ['OFF','RUNNING','STOPPING'].includes(x.power)){lastPower=x.power;powerAt=lastAdapter;}
     if(x.denied)need(false,x.denied,'AUTH');
@@ -150,28 +153,69 @@ export function openDevelopment(role){
     return a.power;
   }
   const scheduler=new Scheduler(store,rpc,undefined,()=>life.ready && !stopping && !idleExiting && !shutdown && connected &&
-    !admissionBlock() && !rpc.status().blocked);
-  function finishOff(state){
+    !admissionBlock() && !rpc.status().blocked && allowWork());
+  function allowWork(){
+    if(ownerEnabled())return true;
+    scheduler.cancelForOwner(clientSid,id=>{
+      projects.discardInput(id);
+      rpc.capacity?.clear();
+    });
+    return false;
+  }
+  // Keep ownership, reconciliation, discard, health and shutdown available.
+  // An ordinary pause or an operator desktop hold still takes precedence.
+  rpc.drainIdle=()=>connected&&life.ready&&!stopping&&!idleExiting&&!shutdown&&
+    !ownerEnabled()&&!rpc.status().blocked&&[null,'ADMIN_PAUSED'].includes(admissionBlock());
+  rpc.ownerOffBeforeStart=()=>{
+    // Only a confirmed OFF observation allows an interrupted preflight to retire.
+    if(lastPower!=='OFF'||lastAdapter===null||rpc.status().guestBoot||store.inspect().slot)return false;
+    allowWork();
+    rpc.resetPower();
+    return true;
+  };
+  let swept=false;
+  const closingTimer=setInterval(()=>{
+    if(!connected||!life.ready||stopping||shutdown||idleExiting)return;
+    try{
+      if(allowWork()){swept=false;return;}
+      if(!swept&&!store.inspect().slot){
+        projects.sweep(undefined,true);
+        swept=true;
+      }
+    }catch(error){fatal(error);}
+  },500).unref();
+  function recordOff(state){
     need(state==='OFF'&&!projects.busy(),'SESSION_BUSY','EVIDENCE');
     rpc.resetPower();
     store.observeLinux({power:'OFF',agentHealth:'UNKNOWN',offline:true,capacity:true,exclusive:true});
+  }
+  function finishOff(state){
+    recordOff(state);
     audit({event:'SESSION_OFF',...projects.endSession(state)});
   }
   const guiHold=()=>{try{return marker('dev.gui-hold');}catch{return true;}};
   rpc.onIdle=async()=>{
     if(guiHold())return;
-    const interval=permit.idleSeconds*1000;
+    // Only an unbound Controller can retire immediately on owner OFF.
+    const guestBoot=rpc.status().guestBoot;
+    const interval=guestBoot||ownerEnabled()?permit.idleSeconds*1000:1;
     if(!interval)return;
-    if(!rpc.status().guestBoot){
-      const eligible=()=>!stopping && !idleExiting && [null,'ADMIN_PAUSED'].includes(admissionBlock()) &&
-        !projects.busy()&&idleCandidate(store.inspect(),rpc.status(),performance.now()-lastClient,interval);
-      if(!eligible())return;
+    if(!guestBoot){
+      const idleView=()=>{
+        if(stopping||idleExiting||![null,'ADMIN_PAUSED'].includes(admissionBlock())||projects.busy())return null;
+        const view=store.inspect();
+        return idleCandidate(view,rpc.status(),performance.now()-lastClient,interval)?view:null;
+      };
+      if(!idleView())return;
       try{
         const state=await power('inspect');
         need(state==='OFF','POWER_UNKNOWN','EVIDENCE');
         // One JS turn closes admission after the last asynchronous check.
-        if(!eligible())return;
+        const view=idleView();
+        if(!view)return;
         if(projects.pendingSession())finishOff(state);
+        // Takeover invalidates the previous observation even when there is no session to retire.
+        else if(view.node.power==='UNKNOWN')recordOff(state);
         idleExiting=true;
         audit({event:'IDLE_STOP_REQUEST',epoch:pin.controllerEpoch});
         stopSelf(role,()=>{
@@ -256,7 +300,7 @@ export function openDevelopment(role){
     }
     const state=initial;
     if(state==='RUNNING'){
-      if(!closedProbe)await bindRunning(rpc,admissionBlock,pending);
+      if(!closedProbe)await bindRunning(rpc,()=>ownerEnabled()?admissionBlock():'ADMIN_PAUSED',pending);
     }
     else{
       need(state==='OFF','POWER_UNCERTAIN','EVIDENCE');
@@ -283,10 +327,11 @@ export function openDevelopment(role){
   },wake:()=>scheduler.wake(),stop:()=>scheduler.stop()},audit,fatal);
   function handle(op,p,sid){
     need(sid===clientSid,'ACCESS_DENIED','AUTH');
-    lastClient=performance.now();
+    const enabled=ownerEnabled();
+    if(enabled)lastClient=performance.now();
     current();
     const view=store.inspect();
-    const status=statusOf(view,life,rpc.status(),scheduler.recovery.report,admissionBlock(),shutdown||stopping||idleExiting);
+    const status=statusOf(view,life,rpc.status(),scheduler.recovery.report,enabled?admissionBlock():'OWNER_DISABLED',shutdown||stopping||idleExiting);
     if(op==='nodeStatus')return {...status,scope,idleExiting,platform:role,installation,project:B,tools:{resources,languages,versions:toolPolicy.versions,source:'deployment-verified'},instanceId,epoch:pin.controllerEpoch,
       ...grantView(permit,admissionBlock()),idleSeconds:permit.idleSeconds,controller:'RUNNING',
       adapter:lastAdapter && Date.now()-lastAdapter<5000?'RECENT_REPLY':'UNKNOWN',adapterObservedAt:lastAdapter,
@@ -295,10 +340,12 @@ export function openDevelopment(role){
     if(op==='project'){
       need(current(),'REVOKED');
       const cmd=unpackLocal(p.data);
+      if(!enabled)need(['storage','status','release'].includes(cmd.action),'OWNER_DISABLED','AUTH');
       need(!shutdown&&!idleExiting&&!stopping&&connected,'SESSION_CLOSING');
       if(cmd.action==='begin'&&cmd.task?.language)need(read(toolFile,2048).equals(toolBytes),'TOOL_POLICY','AUTH');
       const began=performance.now();
-      const reply=projects.local(cmd,status.acceptsDevelopmentJobs&&connected&&!admissionBlock());
+      const reply=projects.local(cmd,connected&&!admissionBlock()&&
+        (cmd.action==='release'||status.acceptsDevelopmentJobs&&ownerEnabled()));
       if(['put','get','commit'].includes(cmd.action))audit({event:'LOCAL',action:cmd.action,
         elapsedUs:Math.round((performance.now()-began)*1000),bytes:(cmd.block??reply.block)?.length??0});
       if(cmd.action==='storage')reply.guestLastObserved=rpc.status().guestStorage;
@@ -307,6 +354,7 @@ export function openDevelopment(role){
       return {...reply,platform:role,scope,dispatchable:false};
     }
     if(op==='submit'){
+      need(enabled,'OWNER_DISABLED','AUTH');
       const value=unpackLocal(p.data),normalized=admit(pin,value,ref);
       const priorJob=store.lookup(sid,normalized.idempotencyKey);
       need(priorJob,'TEMPORARY_PROJECT_REQUIRED');
@@ -319,7 +367,7 @@ export function openDevelopment(role){
       cancelDevelopment(store,projects,scheduler,rpc,current()&&life.ready,status,view,sid,p.id);
     }else need(op==='getResult','OP_NOT_ALLOWED');
     const {job,result,receipt,events,delivery}=store.get(sid,p.id);
-    if(connected&&!shutdown&&!idleExiting&&job.phase==='CLOSED'&&job.attemptId)projects.reading(p.id);
+    if(enabled&&connected&&!shutdown&&!idleExiting&&job.phase==='CLOSED'&&job.attemptId)projects.reading(p.id);
     const {submitterSid,...visible}=job;
     return {...visible,result,receipt,lateCleanup:delivery,temporaryProject:projects.temporary(p.id),
       timingMs:job.phase==='CLOSED'?scheduler.timingFor(p.id):null,
@@ -327,13 +375,13 @@ export function openDevelopment(role){
   }
   return {scope,clientSid,instanceId,begin:life.begin,handle(...args){
     try{return handle(...args);}catch(e){if(e.category==='STORAGE')fatal(e);throw e;}
-  },async close(){stopping=true;await life.close();projects.close();store.close();journal.close();closeSync(fd);}};
+  },async close(){stopping=true;clearInterval(closingTimer);await life.close();projects.close();store.close();journal.close();closeSync(fd);}};
 }
 
 export function cancelDevelopment(store,projects,scheduler,rpc,ready,status,view,sid,id){
   const waiting=status.currentBlock==='CAPACITY_WAIT'&&status.state==='WAITING_RESOURCES'&&
     (view.queued.includes(id)||(view.active?.jobId===id&&view.active.phase==='PREPARING'&&!view.active.attemptId));
-  need(ready&&(!status.currentBlock||status.currentBlock==='ADMIN_PAUSED'||waiting),'ADMISSION_CLOSED');
+  need(ready&&(!status.currentBlock||status.currentBlock==='ADMIN_PAUSED'||status.currentBlock==='OWNER_DISABLED'||waiting),'ADMISSION_CLOSED');
   store.cancel(sid,id); // Authenticates the submitter inside the writer transaction.
   projects.discardInput(id);
   if(waiting&&view.queued[0]===id)rpc.capacity.clear();

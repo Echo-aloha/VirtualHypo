@@ -6,9 +6,9 @@
     "component": {
       "type": "application",
       "name": "VirtualHypo",
-      "version": "3.0.2",
+      "version": "3.0.4",
       "bom-ref": "virtualhypo",
-      "description": "VirtualHypo V3.0.2 — Security Maintenance and Development Governance Update. External dependencies and tools are listed for acquisition and are not bundled. This inventory does not describe an installed runtime.",
+      "description": "VirtualHypo V3.0.4. External dependencies and tools for acquisition, unchanged since the previous snapshot. No installed site inventory.",
       "licenses": [
         {
           "license": {

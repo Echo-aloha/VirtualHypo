@@ -23,6 +23,18 @@ export class Scheduler {
     this.#loop = this.#consume().catch(fatal);
   }
   wake() { this.#wake?.(); }
+  // Only the service's bound principal may be used. Cancellation never
+  // manufactures a terminal result or releases an execution slot.
+  cancelForOwner(sid,discard){
+    const {queued,active}=this.store.inspect();
+    const ids=[...queued];
+    if(active&&active.phase!=='CLOSED'&&active.cancel==='NONE')ids.push(active.jobId);
+    for(const id of ids){
+      const job=this.store.cancel(sid,id);
+      if(!job.attemptId)discard(id);
+    }
+    if(ids.length)this.wake();
+  }
   timingFor(jobId) {
     return this.#timing && this.#timing.jobId === jobId ? {...this.#timing.stages} : null;
   }
@@ -44,7 +56,7 @@ export class Scheduler {
       s.observeWindows(observation) : s.observeLinux(observation);
     while (!this.#stopping) {
       const {slot,node,queued} = s.inspect();
-      if(!slot && !queued.length && this.canConsume() && !['QUARANTINED','MAINTENANCE'].includes(node.eligibility)){
+      if(!slot && !queued.length && (this.canConsume()||this.rpc.drainIdle?.()) && !['QUARANTINED','MAINTENANCE'].includes(node.eligibility)){
         await this.rpc.onIdle?.();
         if(this.#stopping)break;
       }
@@ -69,6 +81,10 @@ export class Scheduler {
         peer=await this.rpc('hello');
       }catch(e){
         if(!this.rpc.live || e.category==='STORAGE')throw e;
+        if(this.rpc.drainIdle?.()&&this.rpc.ownerOffBeforeStart?.()){
+          capacity?.clear();
+          continue;
+        }
         if(capacity&&e.code==='CAPACITY_WAIT'&&e.category==='PEER'){
           if(this.#stopping||s.inspect().queued[0]!==head){capacity.clear();continue;}
           const end=until??Date.now()+this.rpc.budget.boot;
@@ -137,7 +153,7 @@ export class Scheduler {
           return;
         }finally{
           // Cancel may have won during any await, including the last seal.
-          if(capacity&&!s.inspect().slot&&!this.#stopping&&this.canConsume()){
+          if(capacity&&!s.inspect().slot&&!this.#stopping&&(this.canConsume()||this.rpc.drainIdle?.())){
             await capacity.discard(claim.jobId);
           }
         }

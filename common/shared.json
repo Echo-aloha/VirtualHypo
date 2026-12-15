@@ -118,7 +118,7 @@
   },
   {
     "stored": "base/src/dev-demand.mjs.in",
-    "sha256": "8829F1EE73BFD8DC66CE422C9394551045210AE76295D5415DAB35C9B338216F",
+    "sha256": "27039FF8AF8D1B637764517A7C086BCC78C6C95C139BDD41DD3B9DF257484511",
     "roles": [
       "linux",
       "client"
@@ -247,7 +247,7 @@
   },
   {
     "stored": "base/src/project-model.mjs",
-    "sha256": "BDFD69A4BA72FAAB87B100264E53D7134755E8C0AE50D7F8FBE40F8F3668EBC4",
+    "sha256": "4835E98E79836872CF3209A08F41FBDD3C1636B26335E17318C20DB547558C32",
     "roles": [
       "windows",
       "linux",
@@ -273,7 +273,7 @@
   },
   {
     "stored": "base/src/service-config.mjs.in",
-    "sha256": "3EA6BE7D536E06476FE3BC9E6BD5F28E8145BA73A8874EA9D162F34B5EFC96B3",
+    "sha256": "F8983983E98145B0B194587524E8F088FFDB788407E42F8EE8644B1CF67EE5C4",
     "roles": [
       "windows",
       "linux",
@@ -350,7 +350,7 @@
   },
   {
     "stored": "base/src/windows-demand.mjs.in",
-    "sha256": "A0ACD45FE5A85252A0885D7568A2058F6E2200D26BF67C7B85618DCECA40BCBF",
+    "sha256": "9B7D9A9036B5D8A70115CE534A1067B73A305BEC5CFD6C8E1376D3C8A4A4063E",
     "roles": [
       "linux",
       "client"

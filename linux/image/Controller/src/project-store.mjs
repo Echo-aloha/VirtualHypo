@@ -130,13 +130,13 @@ export class ProjectStore {
   temporary(id){
     return !!this.one("SELECT 1 FROM uploads WHERE job=? AND sid=? AND json_extract(meta,'$.releaseVersion')=2",id,this.sid);
   }
-  sweep(power){
+  sweep(power,ownerClosing=false){
     const pending=[];
     const now=Date.now();
     for(const r of this.db.prepare("SELECT * FROM uploads WHERE sid=? AND phase<>'RELEASED' AND json_extract(meta,'$.releaseVersion')=2").all(this.sid)){
       const id=this.store.lookup(this.sid,r.k);  // retained tombstones are excluded above
       if(!id){
-        if(!r.job&&['OPEN','SEALED'].includes(r.phase)&&r.expires<=now&&!this.one('SELECT 1 FROM intents WHERE id=?',r.id))
+        if(!r.job&&['OPEN','SEALED'].includes(r.phase)&&(r.expires<=now||ownerClosing&&JSON.parse(r.meta).session===this.session)&&!this.one('SELECT 1 FROM intents WHERE id=?',r.id))
           this.tx(()=>{this.run('DELETE FROM parts WHERE id=?',r.id);this.run('DELETE FROM uploads WHERE id=?',r.id);});
         continue;
       }

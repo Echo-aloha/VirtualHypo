@@ -164,7 +164,16 @@ try {
                 ) -Wait -PassThru
                 if ($setup.ExitCode -notin 0,3010) { throw "Build Tools installer exit $($setup.ExitCode)" }
             }
-            $compiler = Get-Item -Path $compilerPattern | Sort-Object DirectoryName -Descending | Select-Object -First 1
+            $compiler = Get-Item -Path $compilerPattern |
+                Where-Object {
+                    $toolset = $_.Directory.Parent.Parent.Parent
+                    $version = $null
+                    [version]::TryParse($toolset.Name, [ref]$version) -and $version.Build -ge 0 -and
+                        $version.ToString() -ceq $toolset.Name -and
+                        [IO.File]::Exists((Join-Path $_.Directory.FullName 'link.exe')) -and
+                        [IO.File]::Exists((Join-Path $toolset.FullName 'include\vcruntime.h')) -and
+                        [IO.File]::Exists((Join-Path $toolset.FullName 'lib\x64\libcmt.lib'))
+                } | Sort-Object { [version]$_.Directory.Parent.Parent.Parent.Name } -Descending | Select-Object -First 1
             $header = Get-Item -Path $sdkPattern | Sort-Object DirectoryName -Descending | Select-Object -First 1
             if (-not $compiler -or -not $header) { throw 'C++ compiler or Windows SDK header missing.' }
             $cppCompiler = $compiler.VersionInfo.FileVersion

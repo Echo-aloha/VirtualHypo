@@ -1,3 +1,4 @@
+import {requireOwnerEnabled} from './service-config.mjs';
 // Only the submitting user traverses the source tree. Never transmit an absolute path.
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -6,7 +7,7 @@ import {execFile} from 'node:child_process';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {createInterface} from 'node:readline';
 import {canonical,digest,requireThat as need,uuid} from './task-model.mjs';
-import {B,excluded,safeNames,requestFor,block,unframe,batch,packet} from './project-model.mjs';
+import {B,excluded,sensitiveRoot,safeNames,requestFor,block,unframe,batch,packet} from './project-model.mjs';
 
 // A Windows upload or delivery owns its checker. Re-read every path on
 // every call, including the post-stream checks and delivery acknowledgement.
@@ -81,13 +82,35 @@ async function inspect(p,directory){
 export async function captureProject(input){
   const started=performance.now();
   const {source,include,project,...task}=input;
-  need(project===true&&typeof source==='string'&&path.isAbsolute(source)&&
-    !/^(\\\\|\/\/)/.test(source)&&!source.split(/[\\/]/).includes('..'),'SOURCE_REQUIRED');
-  const root=path.resolve(source),drive=path.parse(root).root;
-  need(root!==drive,'DRIVE_ROOT');
+  const {root:workspace,exclude,revision}=requireOwnerEnabled();
+  need(project===true&&[source,workspace].every(p=>typeof p==='string'&&path.isAbsolute(p)&&
+    !/^[\\/]{2}/.test(p)&&!p.split(/[\\/]/).includes('..')&&
+    (process.platform!=='win32'||/^[A-Za-z]:[\\/]/.test(p)&&
+      !p.slice(3).split(/[\\/]/).some(s=>s!=='.'&&/[. ]$|:/.test(s)))),'SOURCE_REQUIRED');
+  const root=path.resolve(source),drive=path.parse(root).root,base=path.resolve(workspace);
+  need(root!==drive&&base!==path.parse(base).root,'DRIVE_ROOT');
+  // Exact components also protect case-sensitive Windows directories. inspect()
+  // checks real names and identity for the whole chain before any file opens.
+  need(root.startsWith(base+path.sep),'OUTSIDE_WORKSPACE');
+  need(!root.slice(drive.length).split(path.sep).some(sensitiveRoot),'UNSAFE_SOURCE_ROOT');
+  // Paths are canonical and pinned by inspect(). Match exclusions on components,
+  // including explicit includes and any ancestor of the selected root.
+  const relativeRoot=path.relative(base,root).split(path.sep).join('/').toLowerCase();
+  const denied=exclude.map(name=>name.toLowerCase());
+  const blocked=name=>denied.some(dir=>name===dir||name.startsWith(dir+'/'));
+  need(!blocked(relativeRoot),'OWNER_EXCLUDED');
   if(include!==undefined){
     need(Array.isArray(include)&&include.length>0&&include.length<=B.files,'INCLUDE');
     safeNames(include);
+  }
+  // No extra file opens on short walks. Bound uninterrupted local capture
+  // while directory enumeration or hashing is waiting on slow storage.
+  let nextPolicyCheck=started+250;
+  function checkCapture(){
+    if(performance.now()>=nextPolicyCheck){
+      requireOwnerEnabled(revision);
+      nextPolicyCheck=performance.now()+250;
+    }
   }
   const dirs=new Map(),files=[],list=[];
   const directorySignature=(p,s)=>p===root||p.startsWith(root+path.sep)?signature(s):[s.dev,s.ino].join('/');
@@ -100,8 +123,10 @@ export async function captureProject(input){
   for(const p of ancestors)await directory(p);
   let total=0,visited=0;
   async function visit(rel){
+    checkCapture();
     const parts=rel.split('/');
     safeNames([rel]);
+    need(!blocked(relativeRoot+'/'+rel.toLowerCase()),'OWNER_EXCLUDED');
     for(let i=1;i<parts.length;i++)await directory(path.join(root,...parts.slice(0,i)));
     const p=path.join(root,rel),st=await inspect(p,false);
     total+=Number(st.size);
@@ -111,8 +136,9 @@ export async function captureProject(input){
   async function walk(p,base){
     const dir=await fs.opendir(p);
     for await(const ent of dir){
+      checkCapture();
       need(++visited<=4096,'TREE_LIMIT');
-      if(excluded(ent.name))continue;
+      if(excluded(ent.name)||blocked(relativeRoot+'/'+(base+ent.name).toLowerCase()))continue;
       const rel=base+ent.name;safeNames([rel]);
       const file=path.join(p,ent.name);
       if(ent.isDirectory()){await directory(file);await walk(file,rel+'/');}
@@ -125,6 +151,7 @@ export async function captureProject(input){
   need(files.some(f=>f.rel===task.entrypoint),'ENTRY');
   const all=[...dirs.keys(),...files.map(f=>f.p)];
   await attributes(all);
+  requireOwnerEnabled(revision);
   const scanned=performance.now();
   async function* bytes(f){
     need(signature(await inspect(f.p,false))===f.sig,'SOURCE_CHANGED');
@@ -132,6 +159,7 @@ export async function captureProject(input){
     try{
       need(signature(await fd.stat({bigint:true}))===f.sig,'SOURCE_CHANGED');
       for(let i=0;i<f.size;i+=B.local){
+        checkCapture();
         const b=Buffer.alloc(Math.min(f.size-i,B.local));
         need((await fd.read(b,0,b.length,i)).bytesRead===b.length,'SHORT_READ');yield b;
       }
@@ -145,6 +173,7 @@ export async function captureProject(input){
   const meta=Buffer.from(canonical(list));need(meta.length<=B.header,'HEADER_SIZE');
   const prefix=Buffer.alloc(4);prefix.writeUInt32BE(meta.length);
   async function* stream(){
+    requireOwnerEnabled(revision);
     yield prefix;yield meta;
     for(const [i,f] of files.entries()){
       const h=createHash('sha256');
@@ -173,7 +202,7 @@ export async function captureProject(input){
       yield frame;at+=frame.length;rem=rem.subarray(frame.length);
     }
   }
-  return {task,descriptor,requestDigest,chunks,stream,scanMs:Math.round(scanned-started)};
+  return {task,descriptor,requestDigest,revision,chunks,stream,scanMs:Math.round(scanned-started)};
 }
 // The pipe ACK covers the file. Importing it into the project store can
 // outlast a fixed number of control calls, especially near the input limit.
@@ -195,7 +224,13 @@ export async function uploadProject(input,send,ready){
 }
 async function upload(input,send,ready){
   const start=performance.now();
-  const {task,descriptor,requestDigest,chunks,stream,scanMs}=await captureProject(input);
+  const {task,descriptor,requestDigest,revision,chunks,stream,scanMs}=await captureProject(input);
+  const deliver=send;
+  send=q=>{
+    if(q.action!=='streamCancel')requireOwnerEnabled(revision);
+    return deliver(q);
+  };
+  requireOwnerEnabled(revision);
   const captured=performance.now();
   const mode=await ready?.();
   const opened=performance.now();

@@ -175,49 +175,28 @@ export function checkInputPackage(file,request){
   }finally{closeSync(fd);}
 }
 
-export async function clientTransfer(permit,source,destination,fixture,diagnostic,observeExit=false){
-  const args=['package-client',...(destination?[destination]:[])];
+export async function clientTransfer(permit,source,destination){
   const {ticket,key}=permit;
-  const child=transport(args);
-  let stderr='';
-  if(diagnostic){
-    child.stderr.setEncoding('utf8').on('data',data=>{stderr=(stderr+data).slice(-160);});
-  }else child.stderr.resume();
+  const child=transport(['package-client',...(destination?[destination]:[])]);
+  child.stderr.resume();
   child.stdout.resume();
-  let onExit;
-  const exit=observeExit&&new Promise(resolve=>{onExit=resolve;});
   const closed=new Promise((resolve,reject)=>{
     child.once('error',reject);
-    child.once('close',(code,signal)=>{
-      if(diagnostic){
-        const last=stderr.trim().split(/\r?\n/).at(-1)??'';
-        diagnostic.exitCode=code;
-        diagnostic.signal=signal;
-        diagnostic.closeObserved=true;
-        diagnostic.nativeClass=/^(?:[A-Za-z][A-Za-z0-9]{0,47}Exception|SOCKET:[0-9]{1,6})$/.test(last)?last:null;
-      }
+    child.once('close',code=>{
       if(code===0)resolve();
       else reject(Object.assign(Error('PACKAGE_CLIENT_FAILED'),{code:'PACKAGE_CLIENT_FAILED'}));
-      onExit?.();
     });
   });
-  const control=Buffer.from(JSON.stringify({action:'client',ticket,key,...(fixture?{fixture}:{})}));
+  const control=Buffer.from(JSON.stringify({action:'client',ticket,key}));
   const length=Buffer.alloc(4);length.writeUInt32BE(control.length);
   const stream=Readable.from((async function*(){
     yield length;
     yield control;
-    if(!source)return;
-    if(!diagnostic){yield* source;return;}
-    diagnostic.stdinPayloadBytes=0;
-    for await(const bytes of source){
-      diagnostic.stdinPayloadBytes+=bytes.length;
-      yield bytes;
-    }
+    if(source)yield* source;
   })());
   try {await Promise.all([pipeline(stream,child.stdin),closed]);}
   finally{
     if(child.exitCode===null&&child.signalCode===null)child.kill();
-    if(observeExit)await Promise.race([exit,sleep(1000,undefined,{ref:false})]);
   }
 }
 export async function waitTicket(send,permit){

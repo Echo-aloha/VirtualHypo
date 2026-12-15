@@ -14,6 +14,8 @@ internal static partial class WorkspaceFiles
     private const uint ShareRead = 1;
     private const uint DeleteAccess = 0x00010000;
     private const int FileDispositionInfo = 4;
+    private const int FileDispositionInfoEx = 21;
+    private const uint DispositionDelete = 1, IgnoreReadOnlyAttribute = 0x10;
     private const uint OpenExisting = 3;
     private const uint OpenReparsePoint = 0x00200000;
     private const uint BackupSemantics = 0x02000000;
@@ -95,7 +97,15 @@ internal static partial class WorkspaceFiles
         if (directory)
             foreach (var child in Directory.EnumerateFileSystemEntries(path).Take(remaining + 1).ToArray())
                 Unlink(child, depth + 1, ref remaining, stop);
-        Verify(handle, path, directory);
+        var attributes = Verify(handle, path, directory);
+        if (!directory && attributes.HasFlag(FileAttributes.ReadOnly))
+        {
+            // Keep normal sharing and delete-pending semantics. Never clear attributes by name.
+            uint flags = DispositionDelete | IgnoreReadOnlyAttribute;
+            if (!SetFileInformationByHandle(handle, FileDispositionInfoEx, ref flags, sizeof(uint)))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "WORKSPACE_UNLINK");
+            return;
+        }
         byte delete = 1;
         if (!SetFileInformationByHandle(handle, FileDispositionInfo, ref delete, 1))
             throw new Win32Exception(Marshal.GetLastWin32Error(), "WORKSPACE_UNLINK");
@@ -182,7 +192,7 @@ internal static partial class WorkspaceFiles
         }
     }
 
-    private static void Verify(SafeFileHandle handle, string path, bool directory)
+    private static FileAttributes Verify(SafeFileHandle handle, string path, bool directory)
     {
         if (!GetFileInformationByHandle(handle, out var data))
             throw new Win32Exception(Marshal.GetLastWin32Error(), "WORKSPACE_ATTRIBUTES");
@@ -196,6 +206,7 @@ internal static partial class WorkspaceFiles
         if (n == 0 || n >= resolved.Capacity ||
             !string.Equals(@"\\?\" + path, resolved.ToString(), StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("WORKSPACE_OBJECT_PATH");
+        return (FileAttributes)data.Attributes;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -215,6 +226,9 @@ internal static partial class WorkspaceFiles
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool SetFileInformationByHandle(SafeFileHandle file, int informationClass, ref byte information, uint length);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetFileInformationByHandle(SafeFileHandle file, int informationClass, ref uint information, uint length);
 
     [DllImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint GetFinalPathNameByHandle(SafeFileHandle file, StringBuilder path, uint length, uint flags);

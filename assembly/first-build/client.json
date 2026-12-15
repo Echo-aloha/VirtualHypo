@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "role": "client",
-  "source": "VirtualHypo-3.0.2-client-first-build",
+  "source": "VirtualHypo-3.0.4-client-first-build",
   "files": [
     {
       "path": "image/cli.mjs",
@@ -35,7 +35,7 @@
       "path": "image/src/access.mjs",
       "stored": "image/src/access.mjs.in",
       "kind": "selected-source",
-      "digest": "B8309F99621C5A0F81C231A644ACB8B8347067639C53B1C4F1367BA7EAF7AF4E",
+      "digest": "EFC4793642B954C59F5C7F95E06B4C7969207A75AFA5751C5FB1B21F9486C9E4",
       "tokens": [
         "@@VH_HOST_ROOT_1@@",
         "@@VH_NAMESPACE_2@@",
@@ -69,7 +69,7 @@
       "path": "image/src/dev-demand.mjs",
       "stored": "image/src/dev-demand.mjs.in",
       "kind": "selected-source",
-      "digest": "8829F1EE73BFD8DC66CE422C9394551045210AE76295D5415DAB35C9B338216F",
+      "digest": "27039FF8AF8D1B637764517A7C086BCC78C6C95C139BDD41DD3B9DF257484511",
       "tokens": [
         "@@VH_SYSTEM_ROOT_1@@",
         "@@VH_SYSTEM_ROOT_2@@",
@@ -178,7 +178,7 @@
       "path": "image/src/project-client.mjs",
       "stored": "image/src/project-client.mjs.in",
       "kind": "selected-source",
-      "digest": "D62AD366FBB6C77BC380AAB01158C5BA1420C992226143469A877DF373C52812",
+      "digest": "ED0CA016D886FD7F3F46CDE027EA87B4A4E7E2D24A1CD8004DEA9C0EAEB00B52",
       "tokens": [
         "@@VH_HOST_ROOT_1@@",
         "@@VH_HOST_ROOT_2@@"
@@ -188,7 +188,7 @@
       "path": "image/src/project-model.mjs",
       "stored": "image/src/project-model.mjs",
       "kind": "selected-source",
-      "digest": "BDFD69A4BA72FAAB87B100264E53D7134755E8C0AE50D7F8FBE40F8F3668EBC4",
+      "digest": "4835E98E79836872CF3209A08F41FBDD3C1636B26335E17318C20DB547558C32",
       "tokens": []
     },
     {
@@ -223,7 +223,7 @@
       "path": "image/src/service-config.mjs",
       "stored": "image/src/service-config.mjs.in",
       "kind": "selected-source",
-      "digest": "3EA6BE7D536E06476FE3BC9E6BD5F28E8145BA73A8874EA9D162F34B5EFC96B3",
+      "digest": "F8983983E98145B0B194587524E8F088FFDB788407E42F8EE8644B1CF67EE5C4",
       "tokens": [
         "@@VH_HOST_ROOT_1@@"
       ]

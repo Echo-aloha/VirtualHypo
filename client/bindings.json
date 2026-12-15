@@ -3,25 +3,25 @@
     "path": "base/src/access.mjs",
     "token": "@@VH_HOST_ROOT_1@@",
     "category": "HOST_ROOT",
-    "line": 11
+    "line": 10
   },
   {
     "path": "base/src/access.mjs",
     "token": "@@VH_NAMESPACE_2@@",
     "category": "NAMESPACE",
-    "line": 11
+    "line": 10
   },
   {
     "path": "base/src/access.mjs",
     "token": "@@VH_HOST_ROOT_3@@",
     "category": "HOST_ROOT",
-    "line": 12
+    "line": 11
   },
   {
     "path": "base/src/access.mjs",
     "token": "@@VH_HOST_ROOT_4@@",
     "category": "HOST_ROOT",
-    "line": 18
+    "line": 17
   },
   {
     "path": "base/src/c1-controller.mjs",
@@ -63,19 +63,19 @@
     "path": "base/src/dev-demand.mjs",
     "token": "@@VH_SYSTEM_ROOT_1@@",
     "category": "SYSTEM_ROOT",
-    "line": 11
+    "line": 12
   },
   {
     "path": "base/src/dev-demand.mjs",
     "token": "@@VH_SYSTEM_ROOT_2@@",
     "category": "SYSTEM_ROOT",
-    "line": 111
+    "line": 114
   },
   {
     "path": "base/src/dev-demand.mjs",
     "token": "@@VH_HOSTNAME_3@@",
     "category": "HOSTNAME",
-    "line": 111
+    "line": 114
   },
   {
     "path": "base/src/dev-entry.mjs",
@@ -303,19 +303,19 @@
     "path": "base/src/project-client.mjs",
     "token": "@@VH_HOST_ROOT_1@@",
     "category": "HOST_ROOT",
-    "line": 29
+    "line": 30
   },
   {
     "path": "base/src/project-client.mjs",
     "token": "@@VH_HOST_ROOT_2@@",
     "category": "HOST_ROOT",
-    "line": 97
+    "line": 98
   },
   {
     "path": "base/src/service-config.mjs",
     "token": "@@VH_HOST_ROOT_1@@",
     "category": "HOST_ROOT",
-    "line": 12
+    "line": 10
   },
   {
     "path": "base/src/task-store.mjs",
@@ -417,25 +417,25 @@
     "path": "base/src/windows-demand.mjs",
     "token": "@@VH_HOSTNAME_1@@",
     "category": "HOSTNAME",
-    "line": 9
+    "line": 10
   },
   {
     "path": "base/src/windows-demand.mjs",
     "token": "@@VH_HOST_ROOT_2@@",
     "category": "HOST_ROOT",
-    "line": 10
+    "line": 11
   },
   {
     "path": "base/src/windows-demand.mjs",
     "token": "@@VH_GUID_3@@",
     "category": "GUID",
-    "line": 16
+    "line": 17
   },
   {
     "path": "base/src/windows-demand.mjs",
     "token": "@@VH_SYSTEM_ROOT_4@@",
     "category": "SYSTEM_ROOT",
-    "line": 25
+    "line": 27
   },
   {
     "path": "base/src/windows-service.mjs",
@@ -489,7 +489,7 @@
     "path": "base/test/path-checks.mjs",
     "token": "@@VH_HOST_ROOT_1@@",
     "category": "HOST_ROOT",
-    "line": 52
+    "line": 53
   },
   {
     "path": "base/tools.json",
@@ -513,25 +513,25 @@
     "path": "image/src/access.mjs",
     "token": "@@VH_HOST_ROOT_1@@",
     "category": "HOST_ROOT",
-    "line": 11
+    "line": 10
   },
   {
     "path": "image/src/access.mjs",
     "token": "@@VH_NAMESPACE_2@@",
     "category": "NAMESPACE",
-    "line": 11
+    "line": 10
   },
   {
     "path": "image/src/access.mjs",
     "token": "@@VH_HOST_ROOT_3@@",
     "category": "HOST_ROOT",
-    "line": 12
+    "line": 11
   },
   {
     "path": "image/src/access.mjs",
     "token": "@@VH_HOST_ROOT_4@@",
     "category": "HOST_ROOT",
-    "line": 18
+    "line": 17
   },
   {
     "path": "image/src/c1-controller.mjs",
@@ -573,19 +573,19 @@
     "path": "image/src/dev-demand.mjs",
     "token": "@@VH_SYSTEM_ROOT_1@@",
     "category": "SYSTEM_ROOT",
-    "line": 11
+    "line": 12
   },
   {
     "path": "image/src/dev-demand.mjs",
     "token": "@@VH_SYSTEM_ROOT_2@@",
     "category": "SYSTEM_ROOT",
-    "line": 111
+    "line": 114
   },
   {
     "path": "image/src/dev-demand.mjs",
     "token": "@@VH_HOSTNAME_3@@",
     "category": "HOSTNAME",
-    "line": 111
+    "line": 114
   },
   {
     "path": "image/src/dev-policy.mjs",
@@ -723,19 +723,19 @@
     "path": "image/src/project-client.mjs",
     "token": "@@VH_HOST_ROOT_1@@",
     "category": "HOST_ROOT",
-    "line": 29
+    "line": 30
   },
   {
     "path": "image/src/project-client.mjs",
     "token": "@@VH_HOST_ROOT_2@@",
     "category": "HOST_ROOT",
-    "line": 97
+    "line": 98
   },
   {
     "path": "image/src/service-config.mjs",
     "token": "@@VH_HOST_ROOT_1@@",
     "category": "HOST_ROOT",
-    "line": 12
+    "line": 10
   },
   {
     "path": "image/src/task-store.mjs",

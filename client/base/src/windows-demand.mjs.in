@@ -1,3 +1,4 @@
+import {requireOwnerEnabled} from './service-config.mjs';
 import {execFile} from 'node:child_process';
 import {readFile} from 'node:fs/promises';
 import {promisify} from 'node:util';
@@ -21,6 +22,7 @@ export async function readWindowsLifecycle() {
 }
 
 async function start() {
+  requireOwnerEnabled();
   try {
     await run('@@VH_SYSTEM_ROOT_4@@\\System32\\schtasks.exe', ['/Run','/TN',task],
       {windowsHide:true, timeout:10000, maxBuffer:16384});
@@ -35,6 +37,7 @@ export async function wakeWindows(readStatus, io = {}) {
   const end = now() + (io.limit ?? 330000);
   let requested = false;
   while (now() < end) {
+    requireOwnerEnabled();
     const phase=(await (io.lifecycle ?? readWindowsLifecycle)())?.Phase;
     if (phase==='BLOCKED') throw failure('WINDOWS_LIFECYCLE_FENCED');
     const transitioning=phase==='BOOTING' || phase==='RECOVERING';

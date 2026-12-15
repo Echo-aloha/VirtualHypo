@@ -1,22 +1,31 @@
 {
   "project": "VirtualHypo",
-  "version": "3.0.2",
-  "title": "VirtualHypo V3.0.2 — Security Maintenance and Development Governance Update",
-  "tag": "v3.0.2",
-  "registeredSiteVersion": "3.0.2",
+  "version": "3.0.4",
+  "title": "VirtualHypo V3.0.4 — Security, Reliability and Owner Control Update",
+  "tag": "v3.0.4",
+  "registeredSiteVersion": "3.0.4",
   "distribution": "Public source maintenance release",
-  "sourceCorrelationSHA256": "62BA2B9C8C7D6E769A8ABB635EF19CACD7A094DEA2DACE80847EE5608893EC3A",
-  "sbomSHA256": "1994DE0F4D3FD9ADDF46DC6393EBE876C7F33CE7897ED6314CF66108FA6B5511",
+  "sourceCorrelationSHA256": "3C3E03E6CA634CCCC299949F97ED7F50ECF990E136252906D646F18071657D49",
+  "sbomSHA256": "7231230AC665297BD4DFDE6DEF5F8759FC21B4B1ABAD670AEB22BF0EFEC30C83",
   "maintenance": {
     "issue": "DEP-01",
-    "scope": "Three advisories and the existing-site maintenance acceptance only",
+    "scope": "Historical DEP-01 maintenance only. Current site results are in release.acceptance.",
     "state": "CLOSED",
-    "advisories": ["GHSA-ghv9-86vm-4v8m", "GHSA-m6qr-m48x-3xhh", "GHSA-w3gc-668g-rf8f"],
+    "advisories": [
+      "GHSA-ghv9-86vm-4v8m",
+      "GHSA-m6qr-m48x-3xhh",
+      "GHSA-w3gc-668g-rf8f"
+    ],
     "dependency": "cross-spawn@7.1.2",
     "priorInstallation": "cross-spawn@7.0.6",
     "unchangedOtherPositions": 94,
     "mcpSdk": "1.32.2",
-    "checked": {"windows": 3726, "linux": 3695, "client": 3688, "total": 11109},
+    "checked": {
+      "windows": 3726,
+      "linux": 3695,
+      "client": 3688,
+      "total": 11109
+    },
     "changedPerRole": 7,
     "jobsPassed": 5,
     "runtimeRedeployedForNaming": false,
@@ -24,15 +33,15 @@
     "retrospective": "docs/maintenance/DEP-01-RETROSPECTIVE.md",
     "backlog": "docs/maintenance/BACKLOG.md"
   },
-  "status": "V3.0.2 publishes the development governance policy and scoped DEP-01 acceptance at one existing site. Other sites require independent validation.",
+  "status": "V3.0.4 accepted at one existing site for offline personal development. No independent first-site qualification or production dispatch.",
   "releaseModel": "AI-assisted deployment",
   "productionDispatchable": false,
   "components": {
     "windows": {
       "line": "WR",
       "registry": "windows/source.json",
-      "registrySHA256": "DEDEE6251E31D558E0D4AC93C3CAC4A3AE4BD889D3B13899D3797D7EB07F1FE8",
-      "bindingsSHA256": "D83186D49ECBA4177461EA059FE61A7F60C53E801809EC80532813B17D1F9EE6",
+      "registrySHA256": "3EF5B7235921F7C60CA79EA8FF7C191FD3336A051FB1AF7E83E73831CCD13455",
+      "bindingsSHA256": "EF9D9478BB1CF17A35D0C10FBB280F0339ED38F73897AB19D7D4E55F93288D3C",
       "assemblerSHA256": "CE8FAF375AF266599B56B50A5BA93599A1DB4CA3BEBD8DA30E0CF1BE15B0BE28",
       "entries": 219,
       "fields": 836,
@@ -42,8 +51,8 @@
       "line": "Perf2",
       "registry": "linux/source.json",
       "guestInputsSHA256": "662DC6708D03472D86E6AA069F4B269C43392E1CA4E2DE4F997B9B3AB12132B2",
-      "registrySHA256": "BCC20A37604DD965DDEA2D3A71E7EFEDA94BBC643EC0B4F229B0FCF4AADE5452",
-      "bindingsSHA256": "4F76BF920AE7866F04764D893DC70987FD4A8391AA57CDFEBDBF686C9D040269",
+      "registrySHA256": "763AECD78FD0163725F5A9C1452B384E3B1AEF48520145A34DCEC639200CF42D",
+      "bindingsSHA256": "E8CC086134912E9D195CFC1F15FE784CF237EC526B47CADC620FCA3BDE8A5126",
       "assemblerSHA256": "CE8FAF375AF266599B56B50A5BA93599A1DB4CA3BEBD8DA30E0CF1BE15B0BE28",
       "entries": 293,
       "fields": 1214,
@@ -58,8 +67,8 @@
     "client": {
       "line": "Perf1",
       "registry": "client/source.json",
-      "registrySHA256": "DD87624D340745FA7E89C2BFEF47309D8F22247A0D95C320BFDC9DC90880921F",
-      "bindingsSHA256": "AF0027A2E55E84FFE90BE2096E1B67AF54BE60F3292CF490B03B4B2A6C4B1316",
+      "registrySHA256": "923E07E21FFFC98841A0B8F8747CD76E5E98332C15FCD74580CD8C25F4F4BD38",
+      "bindingsSHA256": "CAD0D3A6F339900C7E47BDC3F1670146F77FF6103AC065114CBE82CA930E4ACE",
       "assemblerSHA256": "CE8FAF375AF266599B56B50A5BA93599A1DB4CA3BEBD8DA30E0CF1BE15B0BE28",
       "entries": 86,
       "fields": 148,
@@ -67,14 +76,26 @@
     },
     "common": {
       "index": "common/shared.json",
-      "sha256": "DBFD986230C4B37ECE9BCEED77FD2DDA5E976FB2B22CE2CA74A6EBDFAECCC453",
+      "sha256": "DE5FD8EA4E8F9E821B3F7F4356EE526AC9F770383DAFAEC6415150F87BF44036",
       "groups": 54
+    },
+    "owner": {
+      "guide": "owner/README.md",
+      "files": {
+        "Control.ps1": "531F24AE9FED6953FDC8F0E1888744ECF17782F2EB3EFCF1ABCD55092A643F88",
+        "Status.mjs": "17929D6E9975570199310E8B69DF39E726224BAD3DC8594C94E676DC9B8A80EB",
+        "Panel.ps1": "46BCD3DB2F09902CB430529029AC1269D672DE5A3381F8EFD29B58D43B51D1A6",
+        "Panel.xaml": "9FA2747884A780E1DA97C5DE1C12504CACADA5A043510AD2BF0B2E1C6943163A",
+        "site.json.in": "C99230B8C0A75E300B926B9EE1397C5A983690F3125DA961EE63371D84317508"
+      },
+      "fields": 8,
+      "siteBound": false
     }
   },
   "limitations": [
     "Historical baseline evidence remains scoped to its original version. No independent clean compile, full installation, new trust enrollment or end-to-end rebuild.",
     "The exact original .NET SDK distribution and Framework compiler version remain unverified.",
-    "No additional VM or live database inspection for version naming. Windows guest final state and 17 Linux guest final readbacks remain unverified.",
+    "The existing site accepted a paired Windows Guest and Adapter update. Site records are excluded. This source does not establish first-install trust.",
     "Windows host reboot checkpoints and the full abnormal recovery chain remain open. A prior incident remains INDETERMINATE with G3 UNRESOLVED and initial cause UNKNOWN. A PowerShell task was rejected by guest policy.",
     "Linux installation was verified during DEP-01 maintenance. Later experimental optimizations are excluded.",
     "No production qualification or off-host disaster recovery validation."
@@ -83,7 +104,50 @@
   "license": "Apache-2.0",
   "assemblyProfiles": {
     "index": "assembly/index.json",
-    "sha256": "EF70A8D3080EBFAEBA975DB523E7B86F1D47E4539BC292673CBC32A46604B579",
+    "sha256": "45743EE0CB0CF096B5D386E98EB2B41FCF5F9568B8085C81F7D4B927688C896F",
     "instructions": "assembly/README.md"
+  },
+  "release": {
+    "date": "2026-12-15",
+    "summary": "docs/maintenance/V304-SUMMARY.md",
+    "previous": "3.0.2",
+    "scope": "Owner control, capture protection, Windows cleanup, test isolation, MSVC selection and Linux idle power state",
+    "buildProvenance": {
+      "linux": "3.0.4",
+      "windows": "3.0.3-rc.3",
+      "client": "3.0.3-rc.3",
+      "owner": "3.0.3-rc.7"
+    },
+    "acceptance": {
+      "isolatedCasesPassed": 22,
+      "linuxServiceOff": "PASSED",
+      "vmWakeDuringCheck": false,
+      "newJobs": 0,
+      "newUploads": 0,
+      "newBusinessSessions": 0,
+      "spuriousSessionOff": false,
+      "onDemandRestored": true,
+      "reused": [
+        "ordinary-user configuration write denial",
+        "direct Windows entry denial"
+      ]
+    },
+    "unverified": [
+      "OFF persistence across owner-scheduled host reboot",
+      "shutdown during queueing and upload",
+      "real cleanup failures",
+      "multiple installed MSVC toolsets",
+      "full Codex and AGY desktop flows"
+    ],
+    "includedMilestone": "3.0.3",
+    "priorAcceptance": {
+      "milestone": "3.0.3",
+      "total": 12,
+      "passed": 8,
+      "cancelledConfirmed": 3,
+      "expectedCompileRejection": 1,
+      "cleanupConfirmed": 12,
+      "deliveredFilesVerified": 7
+    }
   }
 }

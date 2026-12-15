@@ -286,8 +286,17 @@ try {
         if ((Get-Item -LiteralPath $nativeRoot).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected native probe path.' }
         $native=Join-Path $nativeRoot 'fixed-probe.exe'
         $vcRoot = '@@VH_HOST_ROOT_21@@\VirtualHypoV3-Windows\BuildTools\VC\Tools\MSVC'
-        $compilerPaths = @(Get-Item -Path (Join-Path $vcRoot '*\bin\Hostx64\x64\cl.exe'))
-        if ($compilerPaths.Count -ne 1) { throw 'Unexpected installed MSVC compiler inventory.' }
+        $compilerPaths = @(Get-Item -Path (Join-Path $vcRoot '*\bin\Hostx64\x64\cl.exe') |
+            Where-Object {
+                $toolset = $_.Directory.Parent.Parent.Parent
+                $version = $null
+                [version]::TryParse($toolset.Name, [ref]$version) -and $version.Build -ge 0 -and
+                    $version.ToString() -ceq $toolset.Name -and
+                    [IO.File]::Exists((Join-Path $_.Directory.FullName 'link.exe')) -and
+                    [IO.File]::Exists((Join-Path $toolset.FullName 'include\vcruntime.h')) -and
+                    [IO.File]::Exists((Join-Path $toolset.FullName 'lib\x64\libcmt.lib'))
+            } | Sort-Object { [version]$_.Directory.Parent.Parent.Parent.Name } -Descending | Select-Object -First 1)
+        if (!$compilerPaths.Count) { throw 'No complete x64 MSVC toolset.' }
         $compilerPath = $compilerPaths[0].FullName
         $compilerRoot = $compilerPaths[0].Directory.Parent.Parent.Parent.FullName
         $sdkRoot = '@@VH_PROGRAM_ROOT_22@@\Windows Kits\10'

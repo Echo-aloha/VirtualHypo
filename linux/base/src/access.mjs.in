@@ -1,10 +1,9 @@
-import {capture} from './request.mjs';
 import {packLocal,unpackLocal} from './e-profile.mjs';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
-import { checkRole, roles, scopeFromEnv, uuid } from './service-config.mjs';
+import { checkRole, roles, scopeFromEnv, uuid, ownerEnabled, requireOwnerEnabled } from './service-config.mjs';
 import { failure, frameLimit, version, readReply } from './local-protocol.mjs';
 
 const bridge = fileURLToPath(new URL('../build/VhController-R1.exe', import.meta.url));
@@ -14,6 +13,13 @@ export async function call(role,op,payload={}) {
   const scope=scopeFromEnv();
   if (scope==='windows-dev' && (role!=='windows' || !['nodeStatus','project','getResult','cancel'].includes(op)))
     throw failure('WINDOWS_ADMISSION_CLOSED');
+  if(['windows-dev','linux-dev','e1'].includes(scope)&&!ownerEnabled()){
+    // A status request must not start SCM or the scheduled task while disabled.
+    if(op==='nodeStatus')return {platform:role,scope,state:'BLOCKED',currentBlock:'OWNER_DISABLED',
+      identity:'LOCAL_POLICY',acceptsDevelopmentJobs:false,dispatchable:false};
+    if(!['getResult','cancel','project'].includes(op))requireOwnerEnabled();
+    return wire(role,op,payload,scope);
+  }
   if(scope==='windows-dev' && op==='nodeStatus'){
     const {readWindowsLifecycle}=await import('./windows-demand.mjs');
     const lifecycle=await readWindowsLifecycle();
@@ -131,13 +137,6 @@ export async function nodes() {
     catch(e){return {platform,dispatchable:false,error:{code:e.code??'INTERNAL',message:e.message,diagnostic:e.diagnostic}};}
   }));
 }
-async function submitLinux(input) {
-  if(input.platform!=='linux')throw failure('WINDOWS_GUEST_UNAVAILABLE');
-  const {source,...task}=input;
-  task.timeoutSeconds??=30;
-  const files=await capture(source,task.entrypoint,{maxFiles:8,maxFile:3072,maxTotal:4096,strict:true});
-  return call('linux','submit',{data:packLocal({task,files:files.map(f=>({...f,size:Buffer.byteLength(f.content,'base64')}))})});
-}
 export async function projectCall(q){
   if(scopeFromEnv()==='windows-dev'){
     if(!['begin','put','commit'].includes(q.action))
@@ -150,6 +149,7 @@ export async function projectCall(q){
   return call('linux','project',{data:packLocal(q)});
 }
 async function windowsSubmitStatus() {
+  requireOwnerEnabled();
   const {wakeWindows}=await import('./windows-demand.mjs');
   return wakeWindows(()=>wire('windows','nodeStatus',{},'windows-dev'));
 }
@@ -171,6 +171,7 @@ async function downloadLinux(id,name,out){
   return download(id,name,out,q=>wire('linux','project',{data:packLocal(q)},'linux-dev'));
 }
 async function projectSubmit(input,scope){
+  requireOwnerEnabled();
   const windows=scope==='windows-dev';
   const platform=windows?'windows':'linux';
   const {uploadProject}=await import('./project-client.mjs');
@@ -194,7 +195,7 @@ export function submit(input) {
   if(scope==='windows-dev' && input.platform!=='windows')throw failure('WINDOWS_ADMISSION_CLOSED');
   if(scope==='linux-dev' && input.platform!=='linux')throw failure('UNSUPPORTED_PLATFORM_OR_ENTRY');
   if(scope==='windows-dev' || scope==='linux-dev')return projectSubmit(input,scope);
-  if(scope==='e1')return submitLinux(input);
+  if(scope==='e1')throw failure('TEMPORARY_PROJECT_REQUIRED');
   if (process.env.VH3_TEST_TRANSPORT!=='b2') {
     if (input.source==='b2:fixture') throw failure('TEST_SCOPE_REQUIRED');
     return call(input.platform,'submit');
@@ -209,6 +210,7 @@ export async function lookup(platform,id,action='result',projectDirectory) {
   if (!uuid.test(id) || !['result','cancel'].includes(action)) throw failure('INVALID_JOB_REFERENCE');
   const current=scopeFromEnv();
   const job=await call(platform,action==='result'?'getResult':'cancel',(['e1','linux-dev','windows-dev'].includes(current)||process.env.VH3_TEST_TRANSPORT==='b2')?{id}:{});
+  if(['linux-dev','windows-dev'].includes(current)&&!ownerEnabled())return job;
   if(projectDirectory!==undefined&&((current==='linux-dev'&&platform==='linux')||
     (current==='windows-dev'&&platform==='windows'))&&action==='result'){
     const {saveResult}=await import('./project-client.mjs');

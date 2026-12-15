@@ -13,6 +13,7 @@ import {requestFor,block} from '../src/project-model.mjs';
 
 assert.equal(process.platform,'linux');
 const lab=fs.mkdtempSync(path.join(process.env.VH_BUILD,'checker-'));
+process.env.VH3_WORKSPACE_ROOT=lab;
 const log=path.join(lab,'reads');
 const data=Buffer.from('linux-perf-0001\n');
 const hash=b=>createHash('sha256').update(b).digest('hex');
