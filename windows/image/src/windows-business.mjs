@@ -1,3 +1,4 @@
+import {handoff,requireTurn,delivered} from './handoff.mjs';
 import {ownerEnabled} from './service-config.mjs';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
@@ -31,13 +32,43 @@ export async function requestWindowsCleanup(transport,binding,persistent,remaini
   return transport.finalize(binding,left);
 }
 
+// One synchronous owner per live Controller session. CLI commands run in separate
+// processes and retain their existing shared CLI identity. A second submitter
+// leaves business usable, but only the normal lifecycle may retire a shared boot.
+export function sessionControls(){
+  let owner;
+  const shared=Symbol('shared');
+  function participant(instance){
+    need(instance===undefined||uuid(instance),'INVALID_FIELDS');
+    return instance??'cli';
+  }
+  return {
+    command(project,sessionId,apply){
+      shape(project,['action','command','sessionId'],['instance']);
+      const actor=participant(project.instance);
+      const command=project.command;
+      need(project.sessionId===sessionId && ['prepare','keep','release','reset'].includes(command),
+        'WINDOWS_SESSION_STALE','AUTH');
+      need(owner===actor || (owner===undefined && command==='prepare'),'HARNESS_SESSION_NOT_OWNED','AUTH');
+      const action=command==='release'?'RELEASE':command==='reset'?'RESET':'OPEN';
+      apply(action);
+      owner=actor;
+      return action;
+    },
+    submitted(instance){
+      const actor=participant(instance);
+      owner=owner===undefined||owner===actor?actor:shared;
+    }
+  };
+}
+
 // Only the existing Windows Controller opens this backend. The installer
 // publishes the session record after the guest supervisor and bridge exist.
 export function openWindowsBusiness({root,key,binding,clientSid,read,observe}) {
   let installed;
   try { installed=JSON.parse(read('security/business.json',4096)); }
   catch(error){ if(error.code==='ENOENT')return null; throw error; }
-  shape(installed,['sessionId','agentInstanceId'],['domainSha256','packageAcceptance']);
+  shape(installed,['sessionId','agentInstanceId'],['domainSha256','packageAcceptance','handoffInvocation']);
   const proof=JSON.parse(read('security/g1.json',32768).toString('utf8').replace(/^\uFEFF/,''));
   const persistent=proof.EnvironmentId!==undefined;
   const acceptanceRecord=installed.packageAcceptance===undefined?null:
@@ -70,10 +101,16 @@ export function openWindowsBusiness({root,key,binding,clientSid,read,observe}) {
   }
   const generation=(proof.EnvironmentId??installed.sessionId).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/,'$1-$2-$3-$4-$5');
   let live=null, ready=false, failure=null, cleanup=null, finalResult=null, supervisorError=null;
+  const token=installed.handoffInvocation;
+  need(/^[0-9a-f]{32}$/.test(token),'WINDOWS_HANDOFF','AUTH');
+  const link=()=>live.generation+'.'+live.sessionId;
+  const guard=op=>requireTurn('windows',op,token,link());
+  let released=false,deliveryPending=false;
   let streams=null;
   let acceptance=null;
   let stopping=false;
   const offers=new Map();
+  const controls=sessionControls();
   const permitDigest=digest(grant);
   function valid() {
     const permit=host.db.prepare('SELECT digest,revokedAt FROM grants WHERE id=?').get(grant.id);
@@ -103,12 +140,19 @@ export function openWindowsBusiness({root,key,binding,clientSid,read,observe}) {
     }
     transport.abort(task);
   }
-  function block(reason) {
+  function block(reason, bind=false) {
     if(failure)return;
+    if(live && released){try{guard('block');}catch{}}
     failure=reason;
     ready=false;
     revokeStreams();
-    if(live)invalidateWindowsSession(host.db,host.pin,live);
+    if(live){
+      if(bind && !acceptanceRecord){
+        try { return invalidateWindowsSession(host.db,host.pin,live,Date.now(),{invocation:token,reason}); }
+        catch { failure='WINDOWS_BIND_EVIDENCE_UNAVAILABLE'; } // Still close admission if recording failed.
+      }
+      invalidateWindowsSession(host.db,host.pin,live);
+    }
   }
   let resultRead=null;
   async function rpc(op, q, budgetMs, recoveryEnd=Infinity) {
@@ -192,6 +236,14 @@ export function openWindowsBusiness({root,key,binding,clientSid,read,observe}) {
   rpc.readDiagnostic=(binding,error)=>windowsReadDiagnostic(binding,resultRead,error,live);
   rpc.platform='windows';
   rpc.live=true;
+  rpc.handoff=()=>handoff('windows','check',token,link());
+  rpc.onIdle=async()=>{
+    if(!deliveryPending||released||!ownerEnabled()||!streamsValid()||offers.size||transport.activeTransfers())return;
+    const health=observe();
+    if(health.state!=='GUEST_AUTHENTICATED'||health.agentInstanceId!==installed.agentInstanceId)return;
+    if(!delivered(projects,store.inspect())){deliveryPending=false;return;}
+    if(handoff('windows','idle',token,link())==='OK'){released=true;deliveryPending=false;}
+  };
   rpc.currentOnly=true;
   rpc.block=block;
   rpc.progress=(event,reason)=>{ if(event==='QUARANTINED')block(reason); };
@@ -336,6 +388,20 @@ export function openWindowsBusiness({root,key,binding,clientSid,read,observe}) {
         need(!stopping,'WINDOWS_START_CANCELLED','PEER');
         live=markWindowsSessionReady(host.db,host.pin,proof,{vmId:binding.vmId,sessionId:proof.SessionId,
           bootId:peer.meta.bootId,agentInstanceId:final.agentInstanceId,observedAt:final.observedAt});
+        try{guard('bind');}
+        catch(error){
+          if(persistent && ['HANDOFF_UNKNOWN','HANDOFF_FENCED'].includes(error.code)){
+            // Only this exact call site can attest a failed pre-business bind.
+            error.bindFailed=true;
+            throw error;
+          }
+          if(!persistent||error.code!=='HANDOFF_CONTENDED')throw error;
+          // No business can have been accepted. Drain the untouched session
+          // through the existing RELEASE/G3 path without invalidating its disk.
+          failure='HANDOFF_CONTENDED_BIND';
+          controlWindowsRuntime(host.db,host.pin,live,'RELEASE');
+          return;
+        }
         projects.bindBoot(live.bootId);
         await scheduler.start(error=>block(error.code??'WINDOWS_SCHEDULER'));
         ready=true;
@@ -349,7 +415,7 @@ export function openWindowsBusiness({root,key,binding,clientSid,read,observe}) {
           } catch (error) { if(error.code!=='BUSY')block(error.code??'WINDOWS_RELEASE'); }
         },500).unref();
       })().catch(async error=>{
-        block(error.code??'WINDOWS_UNVERIFIED_START');
+        block(error.code??'WINDOWS_UNVERIFIED_START',error.bindFailed===true);
         try { if(acceptance&&!acceptance.done)await acceptance.cancel(); }
         finally { await streams?.close(); }
       }).catch(()=>{ /* The failure remains fenced; disposal still runs on service stop. */ });
@@ -389,12 +455,10 @@ export function openWindowsBusiness({root,key,binding,clientSid,read,observe}) {
         need(['storage','status','release'].includes(project.action),'OWNER_DISABLED','AUTH');
       }
       if(project.action==='harnessSession') {
-        shape(project,['action','command'],['sessionId']);
-        need(persistent && valid() && ['prepare','keep','release','reset'].includes(project.command) &&
-          (project.command==='prepare' ? project.sessionId===undefined : project.sessionId===live.sessionId),
-          'WINDOWS_SESSION_STALE','AUTH');
-        const action=project.command==='release'?'RELEASE':project.command==='reset'?'RESET':'OPEN';
-        controlWindowsRuntime(host.db,host.pin,live,action);
+        need(persistent && valid(),'WINDOWS_SESSION_STALE','AUTH');
+        if(project.command==='prepare'||project.command==='keep')guard('session');
+        const action=controls.command(project,live.sessionId,
+          next=>controlWindowsRuntime(host.db,host.pin,live,next));
         if(action!=='OPEN'){
           revokeStreams();
           const snapshot=store.inspect();
@@ -432,6 +496,17 @@ export function openWindowsBusiness({root,key,binding,clientSid,read,observe}) {
       }
       if(project.action==='begin')need(ownerEnabled()&&(persistent?streamsValid():this.status().acceptsDevelopmentJobs)&&
         project.task?.platform==='windows','WINDOWS_ADMISSION_CLOSED','AUTH');
+      if(project.action==='begin'||project.action==='commit'){
+        need(valid()&&ownerEnabled()&&streamsValid(),'WINDOWS_ADMISSION_CLOSED','AUTH');
+        guard(project.action==='begin'?'enter':'check');
+        released=false;deliveryPending=false;
+      }
+      const submission=persistent && (project.action==='begin'||project.action==='commit');
+      const instance=project.instance;
+      if(submission && instance!==undefined){
+        need(uuid(instance),'INVALID_FIELDS');
+        delete project.instance;
+      }
       if(project.action==='commit'){
         const current=projects.local({action:'status',uploadId:project.uploadId},false);
         if(current.jobId) {
@@ -448,11 +523,16 @@ export function openWindowsBusiness({root,key,binding,clientSid,read,observe}) {
       }
       const result=projects.local(project,['begin','put'].includes(project.action)?accepting():valid(),
         persistent&&(project.action==='begin'?{requestId:request.requestId}:true));
+      if(submission)controls.submitted(instance);
       if(persistent && (project.action==='begin'||project.action==='put') && Date.now()-uploadActivity>10000) {
         uploadActivity=Date.now();
         controlWindowsRuntime(host.db,host.pin,live,'OPEN',uploadActivity);
       }
       if(project.action==='commit')scheduler.wake();
+      if(project.action==='release'&&result.reason==='DELIVERED'&&!released){
+        deliveryPending=true;
+        scheduler.wake();
+      }
       if(persistent&&project.action==='begin'&&!result.jobId)return armInput(result);
       return result;
     },

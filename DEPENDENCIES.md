@@ -2,6 +2,8 @@
 
 Use [the prerequisite inventory](PREREQUISITES.md) and [SBOM](sbom.cdx.json) with the approved release checksums. No packages are included. The historical package.json version 3.0.0-dev is retained for lock compatibility. VERSION identifies the public source release. The five lockfiles were generated from the same input using npm 11.19.1 and an authenticated offline cache with npm update cross-spawn --package-lock-only --offline --ignore-scripts --no-audit --no-fund. npm normalized the root bin path. Use npm ci against the pinned lock. Refresh deployment inventories and obtain new independent approvals before use. Do not reuse earlier deployment pins.
 
+The [panel build](verification/harness-panel/README.md) has an independent lockfile. The SBOM includes its 124 locations under the panel prefix, including platform-specific optional packages. Names shared with the runtime inventory can have different versions. Generated UI and plugin packages are excluded.
+
 Only use the following steps on independently reviewed, rendered inputs inside a disposable offline build environment. The unrendered source tree cannot be installed as-is.
 
 1. Follow each role's [binding rules](docs/BINDINGS.md). Verify source.json, bindings.json and tools/assemble.py against the approved release. Keep the three rendered roots separate. Use [the fixed scenario inventories](assembly/README.md) and a private, disposable dependency restore directory. Never install packages into the reviewed source or final image. Compare the SHA-256 of each selected package-lock.json to VERSION_MANIFEST.json.

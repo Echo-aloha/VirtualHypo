@@ -1,4 +1,5 @@
-import {ownerEnabled} from './service-config.mjs';
+import {handoff,requireTurn,delivered,onlyArchived} from './handoff.mjs';
+import {ownerEnabled as businessEnabled,ownerPolicy} from './service-config.mjs';
 // Production dispatch never shares a grant with this development controller.
 import {ProjectStore} from './project-store.mjs';
 import {B,resources,languages} from './project-model.mjs';
@@ -128,6 +129,21 @@ export function openDevelopment(role){
     try{audit({event:'WORKER_STOP',reason:e.code??'FAILURE'});}finally{process.exit(74);}
   }
   const send=adapter(read(path.join(dir,'ipc.key')),installation,journal.owner);
+  const lease=pin.controllerEpoch+'.'+instanceId;
+  const turn=op=>handoff('linux',op,lease,String(pin.controllerEpoch));
+  const guard=op=>requireTurn('linux',op,lease,String(pin.controllerEpoch));
+  // A maintenance instance never becomes a business controller, even after Open.
+  let maintenance=false;
+  const ownerEnabled=()=>!maintenance && businessEnabled();
+  function ownerStart(){
+    const policy=ownerPolicy();
+    if(!domain||policy?.enabled!==false||!current()||marker('dev.open.json')||
+       !marker('dev.pause')||!marker('dev.gui-hold')||admissionBlock()!=='ADMIN_PAUSED')return false;
+    const tag=['VH3_OWNER_OPEN',domain.vmId,domain.release,pin.controllerEpoch,policy.revision].join(' ');
+    return read(path.join(dir,'dev.gui-hold'),512).toString()===tag &&
+      read(path.join(dir,'dev.pause'),512).toString()===tag+' paused';
+  }
+  let released=false,reserved=false;
   let lastAdapter=null,lastPower=null,powerAt=null;
   async function exchange(q){
     need(current(),revoked??'GRANT_REVOKED','AUTH');
@@ -177,6 +193,9 @@ export function openDevelopment(role){
   const closingTimer=setInterval(()=>{
     if(!connected||!life.ready||stopping||shutdown||idleExiting)return;
     try{
+      if(released && (guiHold()||admissionBlock()||rpc.status().blocked)){
+        guard(rpc.status().blocked?'block':'closing');released=false;
+      }
       if(allowWork()){swept=false;return;}
       if(!swept&&!store.inspect().slot){
         projects.sweep(undefined,true);
@@ -194,6 +213,7 @@ export function openDevelopment(role){
     audit({event:'SESSION_OFF',...projects.endSession(state)});
   }
   const guiHold=()=>{try{return marker('dev.gui-hold');}catch{return true;}};
+  rpc.handoff=()=>turn('check');
   rpc.onIdle=async()=>{
     if(guiHold())return;
     // Only an unbound Controller can retire immediately on owner OFF.
@@ -216,6 +236,7 @@ export function openDevelopment(role){
         if(projects.pendingSession())finishOff(state);
         // Takeover invalidates the previous observation even when there is no session to retire.
         else if(view.node.power==='UNKNOWN')recordOff(state);
+        if(reserved)guard('stop');
         idleExiting=true;
         audit({event:'IDLE_STOP_REQUEST',epoch:pin.controllerEpoch});
         stopSelf(role,()=>{
@@ -237,6 +258,7 @@ export function openDevelopment(role){
       const health=await rpc('health');
       need(eligible() && canPowerOff(store.inspect(),health),'IDLE_UNCERTAIN','EVIDENCE');
       const shutdownAt=performance.now();
+      if(reserved)guard('closing');
       const off=await power('shutdown');
       need(off==='STOPPING'||off==='OFF','SHUTDOWN_REFUSED','EVIDENCE');
       const end=performance.now()+180000;
@@ -257,9 +279,35 @@ export function openDevelopment(role){
   async function start(){
     // Acquisition changes the writer, never an execution intent. No waiting in SCM OnStart.
     const started=performance.now();
+    // Reserve before launching an Adapter. Recovery of existing evidence
+    // remains separate; it cannot grant a new business turn.
+    const prior=store.inspect();
+    const recovering=prior.slot||prior.queued.length||projects.pendingSession();
+    async function reserve(){
+      const until=performance.now()+155000;
+      for(;;){
+        const state=turn('reserve');
+        if(state==='OK'){reserved=true;return;}
+        if(state==='REBOOT')return; // SYSTEM verifies both VMs before any ensure
+        if(stopping||performance.now()>=until){
+          stopSelf(role,()=>audit({event:'HANDOFF_STOP_FAILED'}));
+          throw Object.assign(Error('HANDOFF_WAIT'),{code:'HANDOFF_WAIT'});
+        }
+        await pause(1500);
+      }
+    }
+    const owner=ownerStart();
+    if(owner)need(!recovering && prior.node.eligibility==='CLOSED' && journal.row().pending===null &&
+      onlyArchived(projects),
+      'MAINTENANCE_BUSY','EVIDENCE');
+    if(!recovering)await reserve();
     const initial=await prepareAdapter(()=>power('inspect'),audit,()=>stopping);
     const adapterReadyMs=Math.round(performance.now()-started);
     if(stopping)return;
+    if(owner){
+      need(initial==='RUNNING' && reserved && ownerStart(),'MAINTENANCE_BINDING','EVIDENCE');
+      guard('check');
+    }
     await scheduler.start(fatal);
     // Admission stays closed during takeover. The Guest serializes hello with
     // execution and persists the new writer before it acknowledges the fence.
@@ -314,6 +362,22 @@ export function openDevelopment(role){
         finishOff(await power('inspect'));
       }
     }
+    // Takeover/reconciliation above is never authorized by a handoff file.
+    // A new controller cannot steal its predecessor's unfinished turn.
+    if(owner){
+      const t=rpc.status(),v=t.guestStorage;
+      need(!closedProbe && !pending.length && ownerStart() && reserved && !stopping && !t.blocked && !t.waiting &&
+        held.node.eligibility==='CLOSED' && !held.slot && !held.queued.length && !projects.pendingSession() &&
+        uuid(t.guestBoot) && uuid(t.guestAgent) && projects.boot===t.guestBoot &&
+        v?.sessionBoot===t.guestBoot && v.sessionRows===0 && v.incomplete===0 && v.sealed===0 &&
+        v.artifactBytes===0 && !v.warning,'MAINTENANCE_BINDING','EVIDENCE');
+      guard('check');
+      maintenance=true;
+    }
+    if((initial!=='OFF' && !maintenance)||rpc.status().blocked||held.slot||held.queued.length)
+      throw Object.assign(Error('HANDOFF_RECONCILE'),{code:'HANDOFF_RECONCILE'});
+    if(!reserved)await reserve();
+    need(reserved,'HANDOFF_REBOOT','EVIDENCE');
     connected=true;
     audit({event:'DEV_READY',epoch:pin.controllerEpoch,power:state,scope:'CURRENT_SESSION',
       adapterReadyMs,elapsedMs:Math.round(performance.now()-started)});
@@ -328,29 +392,47 @@ export function openDevelopment(role){
   function handle(op,p,sid){
     need(sid===clientSid,'ACCESS_DENIED','AUTH');
     const enabled=ownerEnabled();
-    if(enabled)lastClient=performance.now();
+    // Status and result observation do not renew the idle Controller.
+    // Project traffic, outstanding work and delivery retain their own safeguards.
+    if(enabled && (op==='submit'||op==='cancel'))lastClient=performance.now();
     current();
     const view=store.inspect();
-    const status=statusOf(view,life,rpc.status(),scheduler.recovery.report,enabled?admissionBlock():'OWNER_DISABLED',shutdown||stopping||idleExiting);
-    if(op==='nodeStatus')return {...status,scope,idleExiting,platform:role,installation,project:B,tools:{resources,languages,versions:toolPolicy.versions,source:'deployment-verified'},instanceId,epoch:pin.controllerEpoch,
+    // Open requires a real ADMIN_PAUSED observation. Only the pinned,
+    // non-business instance can report it through runningLinuxStatus while OFF.
+    const block=(enabled||(maintenance&&ownerStart()))?admissionBlock():'OWNER_DISABLED';
+    const status=statusOf(view,life,rpc.status(),scheduler.recovery.report,block,shutdown||stopping||idleExiting);
+    if(op==='nodeStatus')return {...status,...(maintenance?{ownerMaintenance:true}:{}),scope,idleExiting,platform:role,installation,project:B,tools:{resources,languages,versions:toolPolicy.versions,source:'deployment-verified'},instanceId,epoch:pin.controllerEpoch,
       ...grantView(permit,admissionBlock()),idleSeconds:permit.idleSeconds,controller:'RUNNING',
       adapter:lastAdapter && Date.now()-lastAdapter<5000?'RECENT_REPLY':'UNKNOWN',adapterObservedAt:lastAdapter,
       observedPower:lastPower??'UNKNOWN',powerObservedAt:powerAt,
       ...(domain?{domain:{storeId:domain.storeId,release:domain.release,permitId:domain.permitId}}:{})};
+    need(!maintenance,'ADMIN_PAUSED','AUTH');
     if(op==='project'){
       need(current(),'REVOKED');
       const cmd=unpackLocal(p.data);
       if(!enabled)need(['storage','status','release'].includes(cmd.action),'OWNER_DISABLED','AUTH');
       need(!shutdown&&!idleExiting&&!stopping&&connected,'SESSION_CLOSING');
       if(cmd.action==='begin'&&cmd.task?.language)need(read(toolFile,2048).equals(toolBytes),'TOOL_POLICY','AUTH');
+      if(cmd.action==='begin'||cmd.action==='commit'){
+        need(reserved&&!guiHold()&&!admissionBlock()&&status.acceptsDevelopmentJobs&&enabled,'ADMISSION_CLOSED');
+        guard(cmd.action==='begin'?'enter':'check');
+        released=false;
+      }
       const began=performance.now();
       const reply=projects.local(cmd,connected&&!admissionBlock()&&
         (cmd.action==='release'||status.acceptsDevelopmentJobs&&ownerEnabled()));
       if(['put','get','commit'].includes(cmd.action))audit({event:'LOCAL',action:cmd.action,
         elapsedUs:Math.round((performance.now()-began)*1000),bytes:(cmd.block??reply.block)?.length??0});
       if(cmd.action==='storage')reply.guestLastObserved=rpc.status().guestStorage;
-      if(['begin','put','commit','stat','get','release','abandon'].includes(cmd.action))lastActivity=performance.now();
+      if(['begin','put','commit','stat','get','release','abandon'].includes(cmd.action)){
+        lastActivity=performance.now();
+        if(enabled)lastClient=lastActivity;
+      }
       if(cmd.action==='commit')scheduler.wake();
+      if(cmd.action==='release' && reply.reason==='DELIVERED' && !released && enabled && !guiHold() &&
+        !admissionBlock() && !rpc.status().blocked && delivered(projects,store.inspect())){
+        if(turn('idle')==='OK')released=true;
+      }
       return {...reply,platform:role,scope,dispatchable:false};
     }
     if(op==='submit'){
@@ -359,6 +441,7 @@ export function openDevelopment(role){
       const priorJob=store.lookup(sid,normalized.idempotencyKey);
       need(priorJob,'TEMPORARY_PROJECT_REQUIRED');
       need(current() && (priorJob || (status.acceptsDevelopmentJobs && connected)),'ADMISSION_CLOSED');
+      guard('enter');released=false;
       const jobId=store.submit(sid,value.task,value.files);
       scheduler.wake();
       return {platform:role,scope,jobId,requestDigest:normalized.requestDigest,dispatchable:false};

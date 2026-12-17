@@ -169,12 +169,18 @@ async function windowsSubmitStatus() {
   const {wakeWindows}=await import('./windows-demand.mjs');
   return wakeWindows(()=>wire('windows','nodeStatus',{},'windows-dev'));
 }
-export async function windowsSessionControl(action, sessionId) {
+export async function windowsSessionControl(action, sessionId, instance) {
   if(action!=='release')requireOwnerEnabled();
   if(scopeFromEnv()!=='windows-dev' || !['prepare','keep','release','reset'].includes(action))
     throw failure('WINDOWS_RUNTIME_ACTION');
-  if(action==='prepare')await windowsSubmitStatus();
-  return wire('windows','project',{data:packLocal({action:'harnessSession',command:action,...(sessionId?{sessionId}:{})})},'windows-dev');
+  if(action==='prepare'){
+    if(sessionId!==undefined)throw failure('WINDOWS_SESSION_STALE');
+    sessionId=(await windowsSubmitStatus()).taskGrant?.sessionId;
+  }
+  if(typeof sessionId!=='string'||!/^[0-9a-f]{32}$/.test(sessionId))throw failure('WINDOWS_SESSION_STALE');
+  const message={action:'harnessSession',command:action,sessionId};
+  if(instance!==undefined)message.instance=instance;
+  return wire('windows','project',{data:packLocal(message)},'windows-dev');
 }
 function windowsProjectCall(q,grant){
   return wire('windows','project',{data:packLocal(q),grantId:grant.id,grantDigest:grant.sha256,
@@ -232,7 +238,7 @@ async function downloadLinux(id,name,out){
   const {download}=await import('./project-client.mjs');
   return download(id,name,out,q=>wire('linux','project',{data:packLocal(q)},'linux-dev'));
 }
-async function projectSubmit(input,scope){
+async function projectSubmit(input,scope,instance){
   requireOwnerEnabled();
   const windows=scope==='windows-dev';
   if(windows && !process.env.VH3_TEST_TRANSPORT){
@@ -249,7 +255,12 @@ async function projectSubmit(input,scope){
   const include=input.include??(input.project===true?undefined:[input.entrypoint]);
   let grant;
   return uploadProject({...input,project:true,include},
-    q=>windows?windowsProjectCall(q,grant):wire(platform,'project',{data:packLocal(q)},scope),
+    q=>{
+      if(!windows)return wire(platform,'project',{data:packLocal(q)},scope);
+      // Only the host consumes this tag. Keep it out of task descriptors and idempotency hashes.
+      const tagged=instance!==undefined && (q.action==='begin'||q.action==='commit');
+      return windowsProjectCall(tagged?{...q,instance}:q,grant);
+    },
     async ()=>{
       if(windows){
         const status=await windowsSubmitStatus();
@@ -262,11 +273,11 @@ async function projectSubmit(input,scope){
       if(status.project?.version!==2)throw failure('UNSUPPORTED_PROFILE');
     });
 }
-export function submit(input) {
+export function submit(input,instance) {
   const scope=scopeFromEnv();
   if(scope==='windows-dev' && input.platform!=='windows')throw failure('WINDOWS_ADMISSION_CLOSED');
   if(scope==='linux-dev' && input.platform!=='linux')throw failure('UNSUPPORTED_PLATFORM_OR_ENTRY');
-  if(scope==='windows-dev' || scope==='linux-dev')return projectSubmit(input,scope);
+  if(scope==='windows-dev' || scope==='linux-dev')return projectSubmit(input,scope,instance);
   if(scope==='e1')throw failure('TEMPORARY_PROJECT_REQUIRED');
   if (process.env.VH3_TEST_TRANSPORT!=='b2') {
     if (input.source==='b2:fixture') throw failure('TEST_SCOPE_REQUIRED');
@@ -303,4 +314,10 @@ export async function lookup(platform,id,action='result',projectDirectory) {
     catch(e){job.delivery={state:'RETAINED',reason:e.code??'ACK_UNCONFIRMED'};}
   }
   return job;
+}
+export async function lookupIfRunning(platform, id) {
+  if (!uuid.test(id)) throw failure('INVALID_JOB_REFERENCE');
+  const current = scopeFromEnv();
+  if (!['linux-dev', 'windows-dev'].includes(current)) throw failure('SERVICE_SCOPE');
+  return wire(platform, 'getResult', { id }, current);
 }

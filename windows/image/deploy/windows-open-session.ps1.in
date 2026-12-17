@@ -28,7 +28,7 @@ if ($frozen.AutomaticHostPower -eq $true) {
 }
 if ($frozen.PersistentRuntime -eq $true) {
     if ($frozen.AutomaticHostPower -ne $true) { throw 'The persistent runtime requires automatic host power.' }
-    $required += 'deploy\windows-runtime-state.ps1','deploy\windows-runtime-reset.ps1','deploy\windows-runtime-volume.ps1','deploy\windows-migrate-runtime-storage.ps1','deploy\windows-harness.ps1'
+    $required += 'deploy\windows-runtime-state.ps1','deploy\windows-runtime-reset.ps1','deploy\windows-runtime-volume.ps1','deploy\windows-migrate-runtime-storage.ps1','deploy\windows-harness.ps1','src\handoff.mjs','src\access.mjs','src\harness-gate.mjs','ui\panel.html'
 }
 if ($frozen.WindowsFileStream -eq 1) {
     $required += 'deploy\windows-package-maintenance.ps1','src\windows-file-stream.mjs','src\windows-task-link.mjs','src\windows-package-acceptance.mjs','package-harness.sid'
@@ -42,7 +42,7 @@ if ($frozen.VmId -ine "$vmId" -or $frozen.Source -cne 'WINDOWS_DEV' -or $frozen.
     @($entries | Sort-Object -Unique).Count -ne $entries.Count -or
     @($required | Where-Object { $_ -cnotin $entries }).Count) { throw 'Incomplete or unexpected Windows release.' }
 foreach ($item in $frozen.Files) {
-    if ($item.RelativePath -cnotmatch '^(?:(?:deploy|src|adapter|build)\\)?[a-zA-Z0-9][a-zA-Z0-9_.-]*$') {
+    if ($item.RelativePath -cnotmatch '^(?:(?:deploy|src|adapter|build|ui)\\)?[a-zA-Z0-9][a-zA-Z0-9_.-]*$') {
         throw 'Unexpected Windows release file path.'
     }
     $path = Join-Path $app $item.RelativePath

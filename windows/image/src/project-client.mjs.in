@@ -73,10 +73,14 @@ async function attributes(paths){
   return withChecks(true,()=>checks.getStore()(paths));
 }
 const signature=s=>[s.dev,s.ino,s.size,s.nlink,s.ctimeNs,s.mtimeNs].join('/');
+function normalizeDrive(p) {
+  return process.platform === 'win32' && /^[a-z]:[\\/]/.test(p) ? p[0].toUpperCase() + p.slice(1) : p;
+}
+
 async function inspect(p,directory){
   const st=await fs.lstat(p,{bigint:true});
   need((directory?st.isDirectory():st.isFile()&&st.nlink===1n)&&!st.isSymbolicLink()&&
-    st.ino!==0n&&await fs.realpath(p)===p,'UNSAFE_OBJECT');
+    st.ino!==0n&&normalizeDrive(await fs.realpath(p))===p,'UNSAFE_OBJECT');
   return st;
 }
 export async function captureProject(input){
@@ -87,7 +91,7 @@ export async function captureProject(input){
     !/^[\\/]{2}/.test(p)&&!p.split(/[\\/]/).includes('..')&&
     (process.platform!=='win32'||/^[A-Za-z]:[\\/]/.test(p)&&
       !p.slice(3).split(/[\\/]/).some(s=>s!=='.'&&/[. ]$|:/.test(s)))),'SOURCE_REQUIRED');
-  const root=path.resolve(source),drive=path.parse(root).root,base=path.resolve(workspace);
+  const root=normalizeDrive(path.resolve(source)),drive=path.parse(root).root,base=normalizeDrive(path.resolve(workspace));
   need(root!==drive&&base!==path.parse(base).root,'DRIVE_ROOT');
   // Exact components also protect case-sensitive Windows directories. inspect()
   // checks real names and identity for the whole chain before any file opens.
@@ -215,14 +219,18 @@ export async function waitForWindowsImport(send,uploadId,requestDigest,expires){
     const state=await send({action:'status',uploadId});
     need(state.uploadId===uploadId&&state.requestDigest===requestDigest,'JOB_BINDING');
     need(Date.now()<expires,'PACKAGE_NOT_SEALED');
-    if(state.phase==='SEALED'||state.jobId===uploadId)return;
+    if(state.jobId!=null){
+      need(state.jobId===uploadId,'JOB_BINDING');
+      return state;
+    }
+    if(state.phase==='SEALED')return;
     need(state.phase==='OPEN','PACKAGE_NOT_SEALED');
   }
 }
-export async function uploadProject(input,send,ready){
-  return withChecks(input.platform==='windows',()=>upload(input,send,ready));
+export async function uploadProject(input,send,ready,check){
+  return withChecks(input.platform==='windows',()=>upload(input,send,ready,check));
 }
-async function upload(input,send,ready){
+async function upload(input,send,ready,check){
   const start=performance.now();
   const {task,descriptor,requestDigest,revision,chunks,stream,scanMs}=await captureProject(input);
   const deliver=send;
@@ -250,6 +258,7 @@ async function upload(input,send,ready){
       const sent=performance.now();
       try{
         await waitTicket(send,initial.permit);
+        check?.();
         await clientTransfer(initial.permit,stream(),null);
       }catch(error){
         // Data ACK loss can leave a valid complete input. Resolve through commit
@@ -264,7 +273,8 @@ async function upload(input,send,ready){
     try{receipt=await send({action:'commit',uploadId});}
     catch(error){
       if(error.code!=='PACKAGE_NOT_SEALED'||!initial.permit)throw error;
-      await waitForWindowsImport(send,uploadId,requestDigest,initial.permit.ticket.expires);
+      const prior=await waitForWindowsImport(send,uploadId,requestDigest,initial.permit.ticket.expires);
+      if(prior)return prior; // Already admitted. Keep the existing owner's rights.
       receipt=await send({action:'commit',uploadId});
     }
     need(receipt.requestDigest===requestDigest&&receipt.jobId===uploadId,'JOB_BINDING');
@@ -378,7 +388,7 @@ export async function saveResult(job,root,save,send,saveMany){
 async function saveClosed(job,root,save,send,saveMany){
   if(job.phase!=='CLOSED')return job;
   need(typeof root==='string'&&path.isAbsolute(root)&&!root.split(/[\\/]/).includes('..'),'PROJECT_DIRECTORY');
-  root=path.resolve(root);
+  root=normalizeDrive(path.resolve(root));
   need(uuid(job.jobId)&&job.temporaryProject&&path.isAbsolute(root)&&!/^(\\\\|\/\/)/.test(root)
     &&path.resolve(root)===root&&root!==path.parse(root).root,'PROJECT_DIRECTORY');
   const id=job.jobId, receipt=job.receipt??job.lateCleanup?.receipt;

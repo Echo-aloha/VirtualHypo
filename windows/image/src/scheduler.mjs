@@ -99,15 +99,26 @@ export class Scheduler {
           await this.rpc.upload(claim.jobId,input,active);
           timing.guestUploadMs = Math.round(performance.now() - uploadAt);
           if(!active()){if(!s.inspect().slot)continue;throw Error('TRANSFER_PAUSED');}
-          // Require a fresh real observation after seal, before RUN_INTENT.
-          const recheckAt = performance.now();
-          const fresh=await (this.rpc.platform==='windows'?this.rpc('hello'):
-            this.rpc.recheckUploadedProject?.()??this.rpc('hello'));
-          timing.guestRecheckMs = Math.round(performance.now() - recheckAt);
-          if(fresh.identity.bootId!==peer.bootId||fresh.identity.agentInstanceId!==peer.agentInstanceId)
-            throw Object.assign(Error('SESSION_CHANGED'),{code:'SESSION_CHANGED'});
-          if(!active()){if(!s.inspect().slot)continue;throw Error('TRANSFER_PAUSED');}
-          observe(fresh.observation);
+          // Do not let a capacity wait age the trusted guest observation.
+          // Re-read the same peer after every wait; retain the 30 s intent fence.
+          const until=performance.now()+150000;
+          for(;;){
+            const recheckAt = performance.now();
+            const fresh=await (this.rpc.platform==='windows'?this.rpc('hello'):
+              this.rpc.recheckUploadedProject?.()??this.rpc('hello'));
+            timing.guestRecheckMs = Math.round(performance.now() - recheckAt);
+            if(fresh.identity.bootId!==peer.bootId||fresh.identity.agentInstanceId!==peer.agentInstanceId)
+              throw Object.assign(Error('SESSION_CHANGED'),{code:'SESSION_CHANGED'});
+            if(!active())throw Error('TRANSFER_PAUSED');
+            observe(fresh.observation);
+            if(!this.rpc.handoff || this.rpc.handoff()==='OK')break;
+            do{
+              if(!active())throw Error('TRANSFER_PAUSED');
+              if(performance.now()>=until)throw Object.assign(Error('HANDOFF_UNRESOLVED'),{code:'HANDOFF_UNRESOLVED'});
+              await wait(1200);
+            }while(active()&&this.rpc.handoff()!=='OK');
+            if(!active())throw Error('TRANSFER_PAUSED');
+          }
         }catch(e){
           if(e.category==='STORAGE'||e.category==='STATE')throw e;
           if(!s.inspect().slot)continue;
@@ -115,6 +126,9 @@ export class Scheduler {
           this.rpc.progress?.('TRANSFER_BLOCKED',e.code??'UNCERTAIN',0);
           return;
         }
+      }
+      if(input.request.version!==2 && this.rpc.handoff && this.rpc.handoff()!=='OK'){
+        this.rpc.block('HANDOFF_UNRESOLVED');return;
       }
       const {token,binding} = s.intent(claim,peer);
       this.fault('intent');

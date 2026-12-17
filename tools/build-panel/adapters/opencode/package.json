@@ -1,0 +1,9 @@
+{
+  "name": "virtualhypo",
+  "version": "3.0.5",
+  "description": "VirtualHypo",
+  "type": "module",
+  "exports": {
+    "./gui-experimental": "./gui-experimental.cjs"
+  }
+}

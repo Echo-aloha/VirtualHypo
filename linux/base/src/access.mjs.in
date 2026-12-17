@@ -130,10 +130,12 @@ async function wire(role,op,payload,scope){
     child.stdin.end(body);
   });
 }
-export async function nodes() {
+export async function nodes({runningOnly=false}={}) {
   const visible=scopeFromEnv()==='windows-dev'?['windows']:roles;
   return Promise.all(visible.map(async platform=>{
-    try {return await call(platform,'nodeStatus');}
+    try {
+      return runningOnly && platform==='linux' ? await runningLinuxStatus() : await call(platform,'nodeStatus');
+    }
     catch(e){return {platform,dispatchable:false,error:{code:e.code??'INTERNAL',message:e.message,diagnostic:e.diagnostic}};}
   }));
 }
@@ -230,4 +232,10 @@ export async function lookup(platform,id,action='result',projectDirectory) {
     catch(e){job.delivery={state:'RETAINED',reason:e.code??'ACK_UNCONFIRMED'};}
   }
   return job;
+}
+export async function lookupIfRunning(platform, id) {
+  if (!uuid.test(id)) throw failure('INVALID_JOB_REFERENCE');
+  const current = scopeFromEnv();
+  if (!['linux-dev', 'windows-dev'].includes(current)) throw failure('SERVICE_SCOPE');
+  return wire(platform, 'getResult', { id }, current);
 }

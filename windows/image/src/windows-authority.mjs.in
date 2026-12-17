@@ -469,13 +469,23 @@ export function recordWindowsSessionRetired(db, pin, session, now = Date.now()) 
   });
 }
 
-export function invalidateWindowsSession(db, pin, session, now = Date.now()) {
+export function invalidateWindowsSession(db, pin, session, now = Date.now(), bind = null) {
   return transaction(db,() => {
     const current=currentSession(db,pin);
     need(current.generation===session.generation && current.sessionId===session.sessionId &&
       current.bootId===session.bootId,'WINDOWS_SESSION_STALE','AUTH');
     if (current.state==='INVALIDATED' && current.admission==='CLOSED') return;
     need(current.state==='READY'||current.state==='RESERVED','WINDOWS_SESSION_STALE','AUTH');
+    // Optional evidence, not an admission or retirement. Commit atomically with
+    // INVALIDATED/CLOSED in the existing authority, never for a consumed job.
+    if(bind && current.state==='READY' && current.admission==='WINDOWS_DEV' &&
+       sessionKey.test(bind.invocation) && ['HANDOFF_UNKNOWN','HANDOFF_FENCED'].includes(bind.reason) &&
+       !db.prepare('SELECT 1 FROM consumed WHERE generation=?').get(current.generation)){
+      db.exec("CREATE TABLE IF NOT EXISTS runtime_bind_failure(generation INTEGER PRIMARY KEY REFERENCES runtime_session(generation),"+
+        " sessionId TEXT UNIQUE NOT NULL, bootId TEXT NOT NULL, invocation TEXT NOT NULL, reason TEXT NOT NULL) STRICT");
+      db.prepare("INSERT INTO runtime_bind_failure VALUES(?,?,?,?,?)")
+        .run(current.generation,current.sessionId,current.bootId,bind.invocation,bind.reason);
+    }
     db.prepare("UPDATE host_state SET admission='CLOSED' WHERE singleton=1 AND generation=?").run(current.generation);
     db.prepare("UPDATE session SET state='INVALIDATED',changedAt=? WHERE generation=?").run(now,current.generation);
   });

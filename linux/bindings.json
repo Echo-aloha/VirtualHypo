@@ -3750,54 +3750,6 @@
     "line": 5
   },
   {
-    "path": "image/A1C/Adapter/dev-adapter.ps1",
-    "token": "@@VH_HOST_ROOT_1@@",
-    "category": "HOST_ROOT",
-    "line": 3
-  },
-  {
-    "path": "image/A1C/Adapter/dev-adapter.ps1",
-    "token": "@@VH_NAMESPACE_2@@",
-    "category": "NAMESPACE",
-    "line": 3
-  },
-  {
-    "path": "image/A1C/Adapter/dev-adapter.ps1",
-    "token": "@@VH_HOST_ROOT_3@@",
-    "category": "HOST_ROOT",
-    "line": 6
-  },
-  {
-    "path": "image/A1C/Adapter/dev-adapter.ps1",
-    "token": "@@VH_NAMESPACE_4@@",
-    "category": "NAMESPACE",
-    "line": 6
-  },
-  {
-    "path": "image/A1C/Adapter/dev-adapter.ps1",
-    "token": "@@VH_HEX_5@@",
-    "category": "HEX",
-    "line": 7
-  },
-  {
-    "path": "image/A1C/Adapter/dev-adapter.ps1",
-    "token": "@@VH_HEX_6@@",
-    "category": "HEX",
-    "line": 249
-  },
-  {
-    "path": "image/A1C/Adapter/dev-adapter.ps1",
-    "token": "@@VH_HOST_DRIVE_9001@@",
-    "category": "HOST_DRIVE",
-    "line": 275
-  },
-  {
-    "path": "image/A1C/Adapter/dev-adapter.ps1",
-    "token": "@@VH_HEX_7@@",
-    "category": "HEX",
-    "line": 723
-  },
-  {
     "path": "image/Adapter/dev-adapter.ps1",
     "token": "@@VH_HOST_ROOT_1@@",
     "category": "HOST_ROOT",
@@ -3996,12 +3948,6 @@
     "line": 343
   },
   {
-    "path": "image/Controller/src/access.mjs",
-    "token": "@@VH_HOST_ROOT_1@@",
-    "category": "HOST_ROOT",
-    "line": 10
-  },
-  {
     "path": "image/Controller/src/c1-controller.mjs",
     "token": "@@VH_HOST_ROOT_1@@",
     "category": "HOST_ROOT",
@@ -4038,24 +3984,6 @@
     "line": 147
   },
   {
-    "path": "image/Controller/src/dev-demand.mjs",
-    "token": "@@VH_SYSTEM_ROOT_1@@",
-    "category": "SYSTEM_ROOT",
-    "line": 12
-  },
-  {
-    "path": "image/Controller/src/dev-demand.mjs",
-    "token": "@@VH_SYSTEM_ROOT_2@@",
-    "category": "SYSTEM_ROOT",
-    "line": 114
-  },
-  {
-    "path": "image/Controller/src/dev-demand.mjs",
-    "token": "@@VH_NAMESPACE_3@@",
-    "category": "NAMESPACE",
-    "line": 114
-  },
-  {
     "path": "image/Controller/src/dev-policy.mjs",
     "token": "@@VH_GUID_1@@",
     "category": "GUID",
@@ -4072,42 +4000,6 @@
     "token": "@@VH_HEX_3@@",
     "category": "HEX",
     "line": 9
-  },
-  {
-    "path": "image/Controller/src/dev-service.mjs",
-    "token": "@@VH_HOST_ROOT_1@@",
-    "category": "HOST_ROOT",
-    "line": 22
-  },
-  {
-    "path": "image/Controller/src/dev-service.mjs",
-    "token": "@@VH_NAMESPACE_2@@",
-    "category": "NAMESPACE",
-    "line": 22
-  },
-  {
-    "path": "image/Controller/src/dev-service.mjs",
-    "token": "@@VH_HOST_ROOT_3@@",
-    "category": "HOST_ROOT",
-    "line": 23
-  },
-  {
-    "path": "image/Controller/src/dev-service.mjs",
-    "token": "@@VH_NAMESPACE_4@@",
-    "category": "NAMESPACE",
-    "line": 23
-  },
-  {
-    "path": "image/Controller/src/dev-service.mjs",
-    "token": "@@VH_HOST_ROOT_5@@",
-    "category": "HOST_ROOT",
-    "line": 24
-  },
-  {
-    "path": "image/Controller/src/dev-service.mjs",
-    "token": "@@VH_HEX_6@@",
-    "category": "HEX",
-    "line": 113
   },
   {
     "path": "image/Controller/src/e-profile.mjs",
@@ -4210,84 +4102,6 @@
     "token": "@@VH_NAMESPACE_2@@",
     "category": "NAMESPACE",
     "line": 13
-  },
-  {
-    "path": "image/Controller/src/task-store.mjs",
-    "token": "@@VH_GUID_1@@",
-    "category": "GUID",
-    "line": 1108
-  },
-  {
-    "path": "image/Controller/src/task-store.mjs",
-    "token": "@@VH_GUID_2@@",
-    "category": "GUID",
-    "line": 1109
-  },
-  {
-    "path": "image/Controller/src/task-store.mjs",
-    "token": "@@VH_GUID_3@@",
-    "category": "GUID",
-    "line": 1109
-  },
-  {
-    "path": "image/Controller/src/task-store.mjs",
-    "token": "@@VH_GUID_4@@",
-    "category": "GUID",
-    "line": 1110
-  },
-  {
-    "path": "image/Controller/src/task-store.mjs",
-    "token": "@@VH_HEX_5@@",
-    "category": "HEX",
-    "line": 1111
-  },
-  {
-    "path": "image/Controller/src/task-store.mjs",
-    "token": "@@VH_HEX_6@@",
-    "category": "HEX",
-    "line": 1117
-  },
-  {
-    "path": "image/Controller/src/task-store.mjs",
-    "token": "@@VH_HEX_7@@",
-    "category": "HEX",
-    "line": 1144
-  },
-  {
-    "path": "image/Controller/src/task-store.mjs",
-    "token": "@@VH_GUID_8@@",
-    "category": "GUID",
-    "line": 1145
-  },
-  {
-    "path": "image/Controller/src/task-store.mjs",
-    "token": "@@VH_GUID_9@@",
-    "category": "GUID",
-    "line": 1145
-  },
-  {
-    "path": "image/Controller/src/task-store.mjs",
-    "token": "@@VH_GUID_10@@",
-    "category": "GUID",
-    "line": 1146
-  },
-  {
-    "path": "image/Controller/src/task-store.mjs",
-    "token": "@@VH_GUID_11@@",
-    "category": "GUID",
-    "line": 1151
-  },
-  {
-    "path": "image/Controller/src/task-store.mjs",
-    "token": "@@VH_HEX_12@@",
-    "category": "HEX",
-    "line": 1155
-  },
-  {
-    "path": "image/Controller/src/task-store.mjs",
-    "token": "@@VH_HEX_13@@",
-    "category": "HEX",
-    "line": 1156
   },
   {
     "path": "image/Controller/tools.json",
@@ -7282,5 +7096,197 @@
     "token": "@@VH_PROFILE_5@@",
     "category": "PROFILE",
     "line": 58
+  },
+  {
+    "path": "image/A1C/Adapter/dev-adapter.ps1",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 3
+  },
+  {
+    "path": "image/A1C/Adapter/dev-adapter.ps1",
+    "token": "@@VH_NAMESPACE_2@@",
+    "category": "NAMESPACE",
+    "line": 3
+  },
+  {
+    "path": "image/A1C/Adapter/dev-adapter.ps1",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 6
+  },
+  {
+    "path": "image/A1C/Adapter/dev-adapter.ps1",
+    "token": "@@VH_NAMESPACE_4@@",
+    "category": "NAMESPACE",
+    "line": 6
+  },
+  {
+    "path": "image/A1C/Adapter/dev-adapter.ps1",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 7
+  },
+  {
+    "path": "image/A1C/Adapter/dev-adapter.ps1",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 293
+  },
+  {
+    "path": "image/A1C/Adapter/dev-adapter.ps1",
+    "token": "@@VH_HOST_DRIVE_9001@@",
+    "category": "HOST_DRIVE",
+    "line": 319
+  },
+  {
+    "path": "image/A1C/Adapter/dev-adapter.ps1",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 768
+  },
+  {
+    "path": "image/Controller/src/access.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "image/Controller/src/dev-demand.mjs",
+    "token": "@@VH_SYSTEM_ROOT_1@@",
+    "category": "SYSTEM_ROOT",
+    "line": 12
+  },
+  {
+    "path": "image/Controller/src/dev-demand.mjs",
+    "token": "@@VH_SYSTEM_ROOT_2@@",
+    "category": "SYSTEM_ROOT",
+    "line": 116
+  },
+  {
+    "path": "image/Controller/src/dev-demand.mjs",
+    "token": "@@VH_NAMESPACE_3@@",
+    "category": "NAMESPACE",
+    "line": 116
+  },
+  {
+    "path": "image/Controller/src/dev-service.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 23
+  },
+  {
+    "path": "image/Controller/src/dev-service.mjs",
+    "token": "@@VH_NAMESPACE_2@@",
+    "category": "NAMESPACE",
+    "line": 23
+  },
+  {
+    "path": "image/Controller/src/dev-service.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 24
+  },
+  {
+    "path": "image/Controller/src/dev-service.mjs",
+    "token": "@@VH_NAMESPACE_4@@",
+    "category": "NAMESPACE",
+    "line": 24
+  },
+  {
+    "path": "image/Controller/src/dev-service.mjs",
+    "token": "@@VH_HOST_ROOT_5@@",
+    "category": "HOST_ROOT",
+    "line": 25
+  },
+  {
+    "path": "image/Controller/src/dev-service.mjs",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 114
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_GUID_1@@",
+    "category": "GUID",
+    "line": 1136
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_GUID_2@@",
+    "category": "GUID",
+    "line": 1137
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_GUID_3@@",
+    "category": "GUID",
+    "line": 1137
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_GUID_4@@",
+    "category": "GUID",
+    "line": 1138
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_HEX_5@@",
+    "category": "HEX",
+    "line": 1139
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_HEX_6@@",
+    "category": "HEX",
+    "line": 1145
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_HEX_7@@",
+    "category": "HEX",
+    "line": 1172
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_GUID_8@@",
+    "category": "GUID",
+    "line": 1173
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_GUID_9@@",
+    "category": "GUID",
+    "line": 1173
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_GUID_10@@",
+    "category": "GUID",
+    "line": 1174
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_GUID_11@@",
+    "category": "GUID",
+    "line": 1179
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_HEX_12@@",
+    "category": "HEX",
+    "line": 1183
+  },
+  {
+    "path": "image/Controller/src/task-store.mjs",
+    "token": "@@VH_HEX_13@@",
+    "category": "HEX",
+    "line": 1184
+  },
+  {
+    "path": "image/Controller/src/handoff.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 7
   }
 ]

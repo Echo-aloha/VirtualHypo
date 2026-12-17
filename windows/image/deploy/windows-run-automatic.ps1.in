@@ -31,6 +31,47 @@ $started=[DateTimeOffset]::UtcNow
 $clock=[Diagnostics.Stopwatch]::StartNew()
 $timing=[ordered]@{}
 $invocation=[guid]::NewGuid().ToString('N')
+$turnReserved=$false
+$turnSettled=$false
+function WindowsTurn([string]$action) {
+    # Only exit 0 + CONTENDED proves that Decide was never entered.
+    $budget=[Diagnostics.Stopwatch]::StartNew()
+    for($retry=0;;$retry++){
+        if($retry){
+            if($action -ceq 'closing'){
+                $again=Ledger 'auto-observe' $receipt.SessionId
+                Require ($again.generation -eq $active.generation -and $again.phase -ceq 'READY' -and $again.recoverable -and
+                    (!$runtimePolicy -or $again.action -ceq 'RELEASE')) 'WINDOWS_HANDOFF_CLOSING_CHANGED'
+            }
+            if($action -cin 'off','cancel' -and $ownsGuard){
+                Require ((Read-WindowsRuntimeJson $guard).Invocation -ceq $invocation -and
+                    (Get-VM -Id $vmId).State -eq 'Off') 'WINDOWS_HANDOFF_FINAL_CHANGED'
+            }
+        }
+        if($retry -and $budget.ElapsedMilliseconds -ge 5000){throw ("WINDOWS_HANDOFF_CONTENDED_"+$action.ToUpperInvariant())}
+        try { $result=& "$env:ProgramFiles\VirtualHypoV3-Handoff\Gate.exe" windows $action $invocation '-' $PID } catch { throw ("WINDOWS_HANDOFF_UNKNOWN_{0}" -f $action.ToUpperInvariant()) }
+        if($action -ceq 'boot' -and $LASTEXITCODE -eq 0 -and $result -cmatch '^RECHECK:([a-f0-9-]{36}):([a-f0-9-]{36}):([a-f0-9]{32}\.[a-f0-9]{32})$'){
+            $proof=$Matches[3]
+            # Hyper-V on this host accepts a single GUID per -Id.
+            $ids=@([guid]::ParseExact($Matches[1],'D'),[guid]::ParseExact($Matches[2],'D'))
+            if($ids[1] -ne $vmId -or $ids[0] -eq $ids[1] -or [guid]::Empty -in $ids){throw 'HANDOFF_REBOOT_UNCONFIRMED'}
+            foreach($id in $ids){
+                $one=@(Get-VM -Id $id -ErrorAction Stop)
+                if($one.Count -ne 1 -or $one[0].Id -ne $id -or $one[0].State -ne 'Off'){throw 'HANDOFF_REBOOT_UNCONFIRMED'}
+            }
+            try { $result=& "$env:ProgramFiles\VirtualHypoV3-Handoff\Gate.exe" windows boot '-' $proof $PID } catch { throw ("WINDOWS_HANDOFF_UNKNOWN_{0}" -f $action.ToUpperInvariant()) }
+        }
+        if($LASTEXITCODE -ne 0 -or $result -isnot [string] -or $result -cnotin 'OK','WAIT','CAPACITY','CONTENDED'){
+            $failure=if($LASTEXITCODE -in 0,2 -and $result -ceq 'FENCED'){'FENCED'}else{'UNKNOWN'}
+            throw ("WINDOWS_HANDOFF_{0}_{1}" -f $failure,$action.ToUpperInvariant())
+        }
+        if($result -cne 'CONTENDED'){return $result}
+        if($retry -ge 5 -or $budget.ElapsedMilliseconds -ge 5000){
+            throw ("WINDOWS_HANDOFF_CONTENDED_{0}" -f $action.ToUpperInvariant())
+        }
+        Start-Sleep -Milliseconds ([Math]::Min(320,80*($retry+1)))
+    }
+}
 $case=Join-Path $automatic $invocation
 $receipt=$null
 $runtimeLock=$null
@@ -84,6 +125,122 @@ function Publish([string]$phase,[hashtable]$more=@{}) {
             if($code -notin 5,32,33 -or $retry -ge 5){throw}
             Start-Sleep -Milliseconds (20 -shl $retry)
         }
+    }
+}
+function Read-PublishedStatus {
+    $raw=Get-Content -LiteralPath $report -Raw
+    if($PSVersionTable.PSVersion -ge [version]'7.5'){return ($raw | ConvertFrom-Json -DateKind String)}
+    $raw | ConvertFrom-Json
+}
+# A wait is a new attempt, not a new session. Preserve exactly one original
+# retirement, and only if trusted local state still names that same retirement.
+function Publish-CapacityWait([bool]$afterG1) {
+    try {
+        $old=$priorReport
+        if($old.Phase -ceq 'CAPACITY_WAIT'){
+            Require ($old.Reason -ceq 'HANDOFF_CAPACITY' -and $old.Power -ceq 'Off' -and
+                $old.VmId -ieq "$vmId" -and $old.Dispatchable -eq $false) 'WAIT_CHAIN'
+            $old=$old.Retirement
+        }
+        $now=Read-WindowsRuntimeState $automatic
+        $auth=Ledger 'auto-preflight'
+        $machine=Get-VM -Id $vmId
+        $attached=@(Get-VMHardDiskDrive -VM $machine)
+        Require ($runtimeLock -and $runtimePolicy -and !$maintenanceMode -and !$receipt -and
+            $old.Phase -ceq 'RECOVERED' -and !$old.Continued -and $old.PersistentRuntime -eq $true -and
+            $old.Dispatchable -eq $false -and $old.G1 -ceq 'PASS' -and $old.G3 -ceq 'PASS' -and
+            $old.Controller -ceq 'Stopped' -and $old.Adapter -ceq 'Stopped' -and $old.Power -ceq 'Off' -and
+            $old.VmId -ieq "$vmId" -and $old.Invocation -cmatch '^[a-f0-9]{32}$' -and $old.Invocation -cne $invocation -and
+            $old.SessionId -cmatch '^[a-f0-9]{32}$' -and $old.Generation -gt 0 -and
+            $preflight.retired -and $auth.retired -and $auth.generation -eq $preflight.generation -and
+            $auth.sessionId -ceq $preflight.sessionId -and $old.Generation -eq $auth.generation -and
+            $old.SessionId -ceq $auth.sessionId -and $machine.State -eq 'Off' -and
+            $runtime.Phase -ceq 'REUSABLE' -and $now.Phase -ceq 'REUSABLE' -and !$now.SessionId -and
+            $now.EnvironmentId -ceq $old.EnvironmentId -and $now.FileId -ceq $old.RuntimeFileId -and
+            $now.VhdId -ieq $old.RuntimeVhdId -and $now.VmId -ieq "$vmId" -and
+            $now.EnvironmentId -ceq $runtime.EnvironmentId -and $now.FileId -ceq $runtime.FileId -and
+            $now.VhdId -ieq $runtime.VhdId -and $now.ReleaseSha256 -ceq $runtime.ReleaseSha256 -and
+            $now.TrustDomain -ceq $runtime.TrustDomain -and $attached.Count -eq 1 -and
+            $attached[0].Path -ieq $expected -and (Get-WindowsRuntimeFileId $expected) -ceq $now.FileId -and
+            (Get-VHD -Path $expected).DiskIdentifier -eq [guid]$now.VhdId -and
+            (Get-Service -Name $controller).Status -eq 'Stopped' -and (Get-Service -Name $adapter).Status -eq 'Stopped' -and
+            !(Test-Path (Join-Path $security 'business.json'))) 'WAIT_IDENTITY'
+        $current=Read-PublishedStatus
+        if($afterG1){
+            Require ($deferred -and $ownsGuard -and (Read-WindowsRuntimeJson $guard).Invocation -ceq $invocation -and
+                $current.Invocation -ceq $invocation -and $current.Phase -ceq 'BOOTING' -and
+                $current.VmId -ieq "$vmId" -and !$current.ControlState -and !$current.SessionId -and !$current.Generation) 'WAIT_PROGRESS'
+        }else{
+            Require (!(Test-Path $guard) -and
+                ($current|ConvertTo-Json -Depth 8 -Compress) -ceq ($priorReport|ConvertTo-Json -Depth 8 -Compress)) 'WAIT_PROGRESS'
+        }
+    } catch { throw 'WINDOWS_HANDOFF_CAPACITY_UNVERIFIED' }
+    if($afterG1){
+        try { Require ((WindowsTurn cancel) -ceq 'OK') 'WINDOWS_HANDOFF_CANCEL' }
+        catch {
+            if($_.Exception.Message -cmatch '^WINDOWS_HANDOFF_[A-Z_]+$'){throw}
+            throw 'WINDOWS_HANDOFF_CANCEL_UNCONFIRMED'
+        }
+    }
+    try { Publish 'CAPACITY_WAIT' @{Power='Off';Reason='HANDOFF_CAPACITY';Retirement=$old} }
+    catch { throw 'WINDOWS_HANDOFF_CAPACITY_PUBLICATION' }
+}
+function Protect-HandoffFailure([string]$reason,[string]$origin) {
+    $bindStop=[bool]$origin
+    $resuming=$bindStop -and !$ownsGuard
+    if(!$resuming){$origin=$invocation}
+    if(($ownsGuard -or $resuming) -and $runtimeLock){
+        $saved=Read-WindowsRuntimeJson $guard
+        Require ($saved.Invocation -ceq $origin) 'WINDOWS_HANDOFF_GUARD_CHANGED'
+        $saved['HandoffFailure']=$reason
+        Write-WindowsRuntimeJson $guard $saved
+    }
+    if(!$bindStop){Publish 'BLOCKED' @{Reason=$reason;Stage=$startupStage}}
+}
+# The authenticated controller closed admission before scheduling any job.
+# Keep the original guard and the ambiguous Gate record. A graceful stop is
+# not a retirement and cannot establish REUSABLE or permit a new session.
+function Stop-BindFailure($fault) {
+    Assert-WindowsRuntimeLock $runtimeLock $automatic
+    $saved=Read-WindowsRuntimeJson $guard
+    $disk=Read-WindowsRuntimeState $automatic
+    $g1=Read-WindowsRuntimeJson (Join-Path $security 'g1.json')
+    Require ($saved.PersistentRuntime -and $saved.Invocation -cmatch '^[a-f0-9]{32}$' -and
+        (!$ownsGuard -or $saved.Invocation -ceq $invocation) -and
+        $disk.Phase -ceq 'ACTIVE' -and $disk.BudgetPin -ceq $budget.Pin -and
+        $disk.TrustDomain -ceq $runtimePolicy.DomainSha256 -and
+        $disk.ReleaseSha256 -ceq (Get-FileHash -LiteralPath (Join-Path $deploy 'windows-release.json')).Hash -and
+        $disk.SessionId -ceq $fault.sessionId -and $g1.SessionId -ceq $fault.sessionId -and
+        $g1.VmId -ieq "$vmId" -and $g1.EnvironmentId -ceq $disk.EnvironmentId -and
+        $g1.ChildFileId -ceq $disk.FileId -and $g1.ChildDiskId -ieq $disk.VhdId -and
+        $g1.ParentSha256 -ceq $disk.ParentSha256) 'WINDOWS_RUNTIME_BIND_PROOF'
+    $child=Get-WindowsRuntimeDiskPath $budget.Root $disk
+    $image=Get-VHD -Path $child -ErrorAction Stop
+    $drives=@(Get-VMHardDiskDrive -VM (Get-VM -Id $vmId) -ErrorAction Stop)
+    Require ($drives.Count -eq 1 -and $drives[0].Path -ieq $child -and $drives[0].ControllerType -eq 'SCSI' -and
+        $drives[0].ControllerNumber -eq 0 -and $drives[0].ControllerLocation -eq 0 -and
+        $child -ieq $g1.Child -and (Get-WindowsRuntimeFileId $child) -ceq $disk.FileId -and
+        $image.VhdType -eq 'Differencing' -and $image.DiskIdentifier -eq [guid]$disk.VhdId -and
+        $image.ParentPath -ieq $g1.Parent) 'WINDOWS_RUNTIME_BIND_DISK'
+    $startupStage='GATE_BIND'
+    $reason='WINDOWS_'+$fault.reason+'_BIND'
+    if($fault.invocation -cne $saved.Invocation){$reason='WINDOWS_HANDOFF_FENCED_BIND'}
+    try {
+        Protect-HandoffFailure $reason $saved.Invocation
+        try { Publish 'BLOCKED' @{Reason=$reason;Stage=$startupStage;Power='UNCONFIRMED'} }
+        catch { Write-Warning 'WINDOWS_HANDOFF_BIND_STATUS_UNCONFIRMED' }
+        Stop-Component $controller
+        Stop-Component $adapter
+        $null=Wait-WindowsRuntimePower $automatic $disk $disk.SessionId 'MAINTENANCE_STOP' $child $g1.Parent $runtimeLock
+        Require ((Get-VM -Id $vmId).State -eq 'Off' -and !(Get-VHD -Path $child).Attached -and
+            (Get-WindowsRuntimeFileId $child) -ceq $disk.FileId) 'WINDOWS_HANDOFF_STOP_UNCONFIRMED'
+        Publish 'BLOCKED' @{Reason=$reason;Stage=$startupStage;Generation=$fault.generation;SessionId=$fault.sessionId;Power='Off'}
+    } catch {
+        $stopError=$_.Exception.GetBaseException().GetType().Name
+        try { Publish 'BLOCKED' @{Reason=$reason;Stage=$startupStage;Generation=$fault.generation;SessionId=$fault.sessionId;
+            Power='UNCONFIRMED';StopError=$stopError} }
+        catch { Write-Warning 'WINDOWS_HANDOFF_BIND_STATUS_UNCONFIRMED' }
+        Write-Warning 'Windows bind fenced. Independent host maintenance required; shutdown unconfirmed.'
     }
 }
 function Publish-Progress([string]$phase,[hashtable]$more) {
@@ -284,6 +441,9 @@ try {
     if ($verified.PersistentRuntime -eq $true) {
         . (Join-Path $deploy 'windows-runtime-state.ps1')
         $runtimeLock=Enter-WindowsRuntimeLock $automatic
+        if((Test-Path $guard) -and (Read-WindowsRuntimeJson $guard).HandoffFailure){
+            throw 'WINDOWS_HANDOFF_PREVIOUS_UNRESOLVED'
+        }
         $runtimePolicy=Read-WindowsRuntimePolicy $automatic
         $migration=Join-Path $automatic 'storage-migration.json'
         Require (Test-Path -LiteralPath $migration) 'WINDOWS_RUNTIME_MIGRATION_FENCED'
@@ -385,6 +545,14 @@ try {
     if ($runtimePolicy -and $runtime -and -not $directStart -and ($runtime.Phase -cne 'REUSABLE' -or
         (Test-Path -LiteralPath $guard) -or $runtime.TrustDomain -cne $runtimePolicy.DomainSha256 -or
         $runtime.ReleaseSha256 -cne (Get-FileHash -LiteralPath (Join-Path $deploy 'windows-release.json')).Hash)) {
+        # If this task was interrupted before marking the guard, consult the
+        # same durable evidence before creating any continuation attempt.
+        if(!$maintenanceMode -and $runtime.Phase -ceq 'ACTIVE' -and (Test-Path -LiteralPath $guard) -and
+            $runtime.TrustDomain -ceq $runtimePolicy.DomainSha256 -and
+            $runtime.ReleaseSha256 -ceq (Get-FileHash -LiteralPath (Join-Path $deploy 'windows-release.json')).Hash){
+            $previous=Ledger 'runtime-handoff' $runtime.EnvironmentId
+            if($previous.bindFailure){Stop-BindFailure $previous.bindFailure;return}
+        }
         Continue-Runtime 'WINDOWS_RUNTIME_RESET_CONTINUE'
         return
     }
@@ -452,6 +620,26 @@ try {
     }
     # Recovery/owner plans above must remain reachable even when ordinary starts are closed.
     if(-not $maintenanceMode -and -not (Test-VhBusinessEnabled)){return}
+    $priorReport=$null
+    if($runtimePolicy -and !$maintenanceMode -and (Test-Path -LiteralPath $report)){
+        $priorReport=Read-PublishedStatus
+    }
+    # A losing cold request has not touched the session disk or active guard.
+    Require ((WindowsTurn boot) -ceq 'OK') 'WINDOWS_HANDOFF_REBOOT'
+    $turnEnd=[DateTimeOffset]::UtcNow.AddSeconds(145)
+    while((WindowsTurn reserve) -cne 'OK'){
+        if(!$maintenanceMode -and !(Test-VhBusinessEnabled)){return}
+        if([DateTimeOffset]::UtcNow -ge $turnEnd){
+            Publish-CapacityWait $false
+            return
+        }
+        Start-Sleep -Milliseconds 1500
+    }
+    $turnReserved=$true
+    if(!$maintenanceMode -and !(Test-VhBusinessEnabled)){
+        Require ((WindowsTurn cancel) -ceq 'OK') 'WINDOWS_HANDOFF_FENCED'
+        return
+    }
     $active=[ordered]@{Invocation=$invocation;RequestedAt=$started.ToString('o');PersistentRuntime=($null -ne $runtimePolicy)}
     if($runtimePolicy){
         Write-WindowsRuntimeJson $guard $active
@@ -477,9 +665,14 @@ try {
     $timing.preflightMs=$clock.ElapsedMilliseconds
     $publicationFailure=$null
     Publish-Progress 'BOOTING' @{PermanentGrantId=$preflight.permit.id; UacDuringTask=$false; GuestCredentialRequired=$false}
-    if($publicationFailure){$done=$true;throw $publicationFailure}
+    if($publicationFailure){
+        Require ((WindowsTurn cancel) -ceq 'OK') 'WINDOWS_HANDOFF_CANCEL'
+        $done=$true
+        throw $publicationFailure
+    }
     Stop-Component $adapter
-    $power=@{Automatic=$true; Reference=$ref; EvidenceRoot=$case}
+    $deferred=$false
+    $power=@{Automatic=$true; Reference=$ref; EvidenceRoot=$case; HandoffDeferred=([ref]$deferred)}
     if ($runtimePolicy) {
         $power.RuntimeTrustDomain=$runtimePolicy.DomainSha256
         $power.HeldRuntimeLock=$runtimeLock
@@ -488,6 +681,11 @@ try {
     $startupStage='G1'
     $g1At=$clock.ElapsedMilliseconds
     & (Join-Path $deploy 'windows-g1.ps1') @power
+    if($deferred){
+        Publish-CapacityWait $true
+        $done=$true
+        return
+    }
     $timing.g1CallMs=$clock.ElapsedMilliseconds-$g1At
     $receiptAt=$clock.ElapsedMilliseconds
     $receipt=Get-Content -LiteralPath (Join-Path $case 'windows-g1.json') -Raw | ConvertFrom-Json
@@ -540,7 +738,7 @@ try {
     $business=Join-Path $security 'business.json'
     $entry=[IO.File]::Open($business,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
     try {
-        $installed=@{sessionId=$receipt.SessionId;agentInstanceId=$receipt.AgentInstanceId}
+        $installed=@{sessionId=$receipt.SessionId;agentInstanceId=$receipt.AgentInstanceId;handoffInvocation=$invocation}
         if ($runtimePolicy) { $installed.domainSha256=$runtimePolicy.DomainSha256 }
         if ($maintenanceMode) {
             $installed.packageAcceptance=@{RunId=$maintenance.RunId;ReleaseDigest=$maintenance.ReleaseDigest;
@@ -594,6 +792,7 @@ try {
     }
     do {
         $active=Ledger 'auto-observe' $receipt.SessionId
+        if($active.bindFailure){Stop-BindFailure $active.bindFailure;return}
         Require ($active.phase -in 'RESERVED','READY') 'WINDOWS_ADMISSION_CLOSED'
         if($active.phase -ceq 'READY'){break}
         Require ([DateTimeOffset]::UtcNow -lt $deadline) 'WINDOWS_ADMISSION_DEADLINE'
@@ -643,6 +842,7 @@ try {
             Require ($bytes -lt 97GB -and $free -ge 32GB) 'WINDOWS_HOST_DISK_LIMIT'
         }
         $active=Ledger 'auto-observe' $receipt.SessionId
+        if($active.bindFailure){Stop-BindFailure $active.bindFailure;return}
         Require ($active.phase -ceq 'READY') 'WINDOWS_SESSION_UNRESOLVED'
         if ($runtimePolicy) {
             Require ($active.action -cne 'RESET') 'WINDOWS_RUNTIME_RESET_REQUESTED'
@@ -662,6 +862,12 @@ try {
         }
         Start-Sleep -Seconds 2
     } while ($true)
+    $startupStage='G3_ADMISSION'
+    try { Require ((WindowsTurn closing) -ceq 'OK') 'WINDOWS_HANDOFF_CLOSING' }
+    catch {
+        if($_.Exception.Message -cmatch '^WINDOWS_HANDOFF_[A-Z_]+$'){throw}
+        throw 'WINDOWS_HANDOFF_CLOSING_UNCONFIRMED'
+    }
     $settledMs=$clock.ElapsedMilliseconds
     Publish-Progress 'RECOVERING' @{Generation=$active.generation; SessionId=$receipt.SessionId; JobId=$active.jobId; Verdict=$active.verdict}
     $g3At=$clock.ElapsedMilliseconds
@@ -692,11 +898,19 @@ try {
         EnvironmentId=$receipt.EnvironmentId; RuntimeFileId=$receipt.ChildFileId; RuntimeVhdId=$receipt.ChildDiskId;
         RuntimeReused=$receipt.RuntimeReused; ParentG1FullReads=$receipt.ParentFullReads; ParentG3FullReads=$g3.ParentFullReads;
         ParentG1Sha256Ms=$receipt.TimingMs.parentSha256Ms; ParentG3Sha256Ms=$g3.TimingMs.parentSha256Ms}
+    # A failed advisory publication is still an error. G3 and both
+    # service stops above are already verified; finish the gate transition.
+    $turnSettled=$true
     $done=$true
     if($publicationFailure){throw $publicationFailure}
 } catch {
     if($done){throw}
     $reason=$_.Exception.Message
+    if($reason -cmatch '^WINDOWS_HANDOFF_[A-Z_]+$'){
+        Protect-HandoffFailure $reason
+        throw
+    }
+    if($turnReserved){try{$null=WindowsTurn block}catch{Write-Warning 'HANDOFF_FENCED'}}
     $disposition=[ordered]@{Error=$reason; StartupStage=$startupStage; Timing=$timing; Invocation=$invocation; G3='UNRESOLVED'}
     if($maintenanceMode -and $ownsGuard -and $runtimePolicy -and $runtimeLock){
         try {
@@ -763,6 +977,16 @@ try {
                 if ($directStart) { [IO.File]::Move($directStartPath,(Join-Path $case 'storage-first-start.json')) }
                 if($freshPlan){
                     [IO.File]::Move($preservingPlanPath,(Join-Path $case 'package-preserving-plan.json'))
+                }
+            }
+            if($turnSettled){
+                $startupStage='G3_OFF'
+                try { Require ((WindowsTurn off) -ceq 'OK') 'WINDOWS_HANDOFF_OFF' }
+                catch {
+                    $reason=$_.Exception.Message
+                    if($reason -cnotmatch '^WINDOWS_HANDOFF_[A-Z_]+$'){$reason='WINDOWS_HANDOFF_OFF_UNCONFIRMED'}
+                    Protect-HandoffFailure $reason
+                    throw
                 }
             }
             Remove-Item -LiteralPath $guard

@@ -1,3 +1,4 @@
+import {waitTurn} from './handoff.mjs';
 import {packLocal,unpackLocal} from './e-profile.mjs';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -9,6 +10,7 @@ import { failure, frameLimit, version, readReply } from './local-protocol.mjs';
 
 const bridge = fileURLToPath(new URL('../build/VhController-R1.exe', import.meta.url));
 const windowsBridge = '@@VH_HOST_ROOT_1@@\\VirtualHypoV3-Windows03\\Controller\\build\\VhController-R1.exe';
+let lastSubmission;
 export async function call(role,op,payload={}) {
   checkRole(role);
   const scope=scopeFromEnv();
@@ -22,8 +24,15 @@ export async function call(role,op,payload={}) {
     return wire(role,op,payload,scope);
   }
   if(scope==='windows-dev' && op==='nodeStatus'){
-    const {readWindowsLifecycle}=await import('./windows-demand.mjs');
+    const {readWindowsLifecycle,retirementSnapshot}=await import('./windows-demand.mjs');
     const lifecycle=await readWindowsLifecycle();
+    const expected=lastSubmission;
+    if(expected && ['RECOVERING','RECOVERED'].includes(lifecycle?.Phase)){
+      const snapshot=await retirementSnapshot(lifecycle,expected);
+      const retirement=expected===lastSubmission?snapshot:'UNKNOWN';
+      return {platform:role,scope,identity:'LOCAL_LIFECYCLE',state:lifecycle.Phase,retirement,
+        ...(retirement!=='UNKNOWN'?{jobId:expected.jobId}:{}),acceptsDevelopmentJobs:false,dispatchable:false};
+    }
     if(['BOOTING','RECOVERING','RECOVERY_PENDING','BLOCKED'].includes(lifecycle?.Phase)){
       return {platform:'windows',scope,identity:'LOCAL_LIFECYCLE',state:lifecycle.Phase,
         acceptsDevelopmentJobs:false,dispatchable:false};
@@ -164,21 +173,29 @@ export async function projectCall(q){
   if(scopeFromEnv()!=='linux-dev')throw failure('SCOPE');
   return call('linux','project',{data:packLocal(q)});
 }
-async function windowsSubmitStatus() {
+async function windowsSubmitStatus(direct=false,signal,onReady,limit) {
   requireOwnerEnabled();
   const {wakeWindows}=await import('./windows-demand.mjs');
-  return wakeWindows(()=>wire('windows','nodeStatus',{},'windows-dev'));
+  return wakeWindows(()=>wire('windows','nodeStatus',{},'windows-dev'),{direct,signal,onReady,limit});
 }
-export async function windowsSessionControl(action, sessionId) {
+export async function windowsSessionControl(action, sessionId, instance) {
   if(action!=='release')requireOwnerEnabled();
   if(scopeFromEnv()!=='windows-dev' || !['prepare','keep','release','reset'].includes(action))
     throw failure('WINDOWS_RUNTIME_ACTION');
-  if(action==='prepare')await windowsSubmitStatus();
-  return wire('windows','project',{data:packLocal({action:'harnessSession',command:action,...(sessionId?{sessionId}:{})})},'windows-dev');
+  if(action==='prepare'){
+    if(sessionId!==undefined)throw failure('WINDOWS_SESSION_STALE');
+    const end=performance.now()+330000;
+    await waitTurn('windows',end-30000,undefined,requireOwnerEnabled,'serial');
+    sessionId=(await windowsSubmitStatus(false,undefined,undefined,Math.max(1,end-performance.now()))).taskGrant?.sessionId;
+  }
+  if(typeof sessionId!=='string'||!/^[0-9a-f]{32}$/.test(sessionId))throw failure('WINDOWS_SESSION_STALE');
+  const message={action:'harnessSession',command:action,sessionId};
+  if(instance!==undefined)message.instance=instance;
+  return wire('windows','project',{data:packLocal(message)},'windows-dev');
 }
-function windowsProjectCall(q,grant){
+function windowsProjectCall(q,grant,beforeSend){
   return wire('windows','project',{data:packLocal(q),grantId:grant.id,grantDigest:grant.sha256,
-    generation:grant.generation,sessionId:grant.sessionId,bootId:grant.bootId},'windows-dev');
+    generation:grant.generation,sessionId:grant.sessionId,bootId:grant.bootId},'windows-dev',beforeSend);
 }
 export async function projectDownload(id,name,out){
   if(scopeFromEnv()==='windows-dev'){
@@ -232,41 +249,90 @@ async function downloadLinux(id,name,out){
   const {download}=await import('./project-client.mjs');
   return download(id,name,out,q=>wire('linux','project',{data:packLocal(q)},'linux-dev'));
 }
-async function projectSubmit(input,scope){
+async function projectSubmit(input,scope,instance,recheck,signal){
   requireOwnerEnabled();
   const windows=scope==='windows-dev';
-  if(windows && !process.env.VH3_TEST_TRANSPORT){
-    const {readWindowsLifecycle,requireWindowsControlRunning}=await import('./windows-demand.mjs');
-    try{await requireWindowsControlRunning(await readWindowsLifecycle());}
-    catch(error){
-      error.diagnostic={platform:'windows',stage:'SCM_PREFLIGHT',api:'QueryServiceStatus',delivery:'NONE'};
-      throw error;
-    }
-  }
+  // The official Windows launcher supplies the domain credential. R1 and
+  // the service still verify the caller and domain on business requests.
+  if(windows && !/^[0-9a-f]{64}$/.test(process.env.VH3_WINDOWS_DOMAIN_TOKEN??''))
+    throw failure('WINDOWS_DOMAIN_REQUIRED');
   const platform=windows?'windows':'linux';
+  const deadline=performance.now()+360000;
+  const check=()=>{
+    if(signal?.aborted)throw failure('SUBMIT_INTERRUPTED');
+    if(performance.now()>=deadline)throw failure('SUBMISSION_DEADLINE');
+  };
+  check();
   const {uploadProject}=await import('./project-client.mjs');
   // A small script is a temporary project. Broader capture requires include or project=true.
   const include=input.include??(input.project===true?undefined:[input.entrypoint]);
-  let grant;
-  return uploadProject({...input,project:true,include},
-    q=>windows?windowsProjectCall(q,grant):wire(platform,'project',{data:packLocal(q)},scope),
-    async ()=>{
+  let grant,invocation,uploadId,requestDigest,committing=false;
+  // Observe cancellation between protocol steps. Keep in-flight acknowledgements.
+  async function uploadCall(q){
+    check();
+    if(q.action==='commit'){
+      // An upload already exists. Never mark a timeout here safe for resubmission.
+      try{await waitTurn(platform,deadline-10000,signal,recheck);}
+      catch(e){
+        if(e?.diagnostic?.continueSameKey)delete e.diagnostic.continueSameKey;
+        throw e;
+      }
+      check();
+    }
+    if(q.action==='begin'||q.action==='commit')recheck?.();
+    // The instance belongs only to host control, outside the idempotency hash.
+    const tagged=instance!==undefined && (q.action==='begin'||q.action==='commit');
+    const beforeSend=()=>{check();if(q.action==='commit')committing=true;};
+    const reply=await (windows?windowsProjectCall(tagged?{...q,instance}:q,grant,beforeSend):
+      wire(platform,'project',{data:packLocal(q)},scope));
+    if(q.action==='begin'&&!reply.jobId){uploadId=reply.uploadId;requestDigest=reply.requestDigest;}
+    return reply;
+  }
+  try{
+    const result=await uploadProject({...input,project:true,include},uploadCall,async ()=>{
+      check();
+      await waitTurn(platform,deadline-30000,signal,recheck);
+      check();
+      recheck?.();
+      const remaining=()=>Math.max(1,deadline-30000-performance.now());
       if(windows){
-        const status=await windowsSubmitStatus();
+        const status=await windowsSubmitStatus(true,signal,value=>{invocation=value;},Math.min(330000,remaining()));
         grant=status.taskGrant;
         if(!grant)throw failure('WINDOWS_ADMISSION_CLOSED');
         return {packageStream:status.project?.packageStream===1};
       }
       const {wake}=await import('./dev-demand.mjs');
-      const status=await wake(platform,'submit',()=>wire(platform,'nodeStatus',{},scope));
+      const status=await wake(platform,'submit',()=>wire(platform,'nodeStatus',{},scope),{signal,limit:Math.min(210000,remaining())});
       if(status.project?.version!==2)throw failure('UNSUPPORTED_PROFILE');
-    });
+    },check);
+    if(windows && result.transfer && grant)lastSubmission={invocation,accepted:Date.now(),jobId:result.jobId,sessionId:grant.sessionId,generation:grant.generation};
+    return result;
+  }catch(error){
+    if(!uploadId && ['WAKE_DEADLINE','WINDOWS_WAKE_DEADLINE'].includes(error.code) &&
+        error.diagnostic?.delivery==='NONE'){
+      error.diagnostic={...error.diagnostic,admission:'NOT_SENT',continueSameKey:true};
+    }
+    if(uploadId && error instanceof Error){
+      const info={...error.diagnostic,uploadId,admission:committing?'UNKNOWN':'UPLOAD_ONLY'};
+      if(committing){
+        try{
+          const state=await wire(platform,'project',{data:packLocal({action:'status',uploadId})},scope);
+          if(state.uploadId===uploadId && state.requestDigest===requestDigest && uuid.test(state.jobId) && state.jobId===uploadId){
+            info.jobId=state.jobId;
+            info.admission='JOB_FOUND';
+          }
+        }catch{} // No second submit and no inferred cancellation.
+      }
+      error.diagnostic=info;
+    }
+    throw error;
+  }
 }
-export function submit(input) {
+export function submit(input,instance,recheck,signal) {
   const scope=scopeFromEnv();
   if(scope==='windows-dev' && input.platform!=='windows')throw failure('WINDOWS_ADMISSION_CLOSED');
   if(scope==='linux-dev' && input.platform!=='linux')throw failure('UNSUPPORTED_PLATFORM_OR_ENTRY');
-  if(scope==='windows-dev' || scope==='linux-dev')return projectSubmit(input,scope);
+  if(scope==='windows-dev' || scope==='linux-dev')return projectSubmit(input,scope,instance,recheck,signal);
   if(scope==='e1')throw failure('TEMPORARY_PROJECT_REQUIRED');
   if (process.env.VH3_TEST_TRANSPORT!=='b2') {
     if (input.source==='b2:fixture') throw failure('TEST_SCOPE_REQUIRED');
@@ -278,10 +344,26 @@ export function submit(input) {
   }
   return call(input.platform,'submit',{idempotencyKey:input.idempotencyKey,timeoutSeconds:input.timeoutSeconds??3});
 }
-export async function lookup(platform,id,action='result',projectDirectory) {
+export async function lookup(platform,id,action='result',projectDirectory,{waitMs=0,signal}={}) {
   if (!uuid.test(id) || !['result','cancel'].includes(action)) throw failure('INVALID_JOB_REFERENCE');
   const current=scopeFromEnv();
-  const job=await call(platform,action==='result'?'getResult':'cancel',(['e1','linux-dev','windows-dev'].includes(current)||process.env.VH3_TEST_TRANSPORT==='b2')?{id}:{});
+  let job;
+  if(waitMs && action==='result' && current===platform+'-dev'){
+    const until=performance.now()+waitMs;
+    // Only observe here. The terminal snapshot goes through delivery once below.
+    let backoff=400;
+    for(;;){
+      signal?.throwIfAborted();
+      job=await lookupIfRunning(platform,id);
+      signal?.throwIfAborted();
+      if(job.jobId!==id)throw failure('JOB_BINDING');
+      if(job.phase==='CLOSED'||job.disputed||job.phase==='UNKNOWN')break;
+      const left=until-performance.now();
+      if(left>0)await delay(Math.min(backoff,Math.ceil(left)),undefined,{signal});
+      if(performance.now()>=until)return {...job,waitExpired:true,hint:'继续用原 jobId 查询，勿重投。'};
+      backoff=Math.min(3000,backoff*2);
+    }
+  }else job=await call(platform,action==='result'?'getResult':'cancel',(['e1','linux-dev','windows-dev'].includes(current)||process.env.VH3_TEST_TRANSPORT==='b2')?{id}:{});
   if(['linux-dev','windows-dev'].includes(current)&&!ownerEnabled())return job;
   if(projectDirectory!==undefined&&((current==='linux-dev'&&platform==='linux')||
     (current==='windows-dev'&&platform==='windows'))&&action==='result'){
@@ -303,4 +385,10 @@ export async function lookup(platform,id,action='result',projectDirectory) {
     catch(e){job.delivery={state:'RETAINED',reason:e.code??'ACK_UNCONFIRMED'};}
   }
   return job;
+}
+export async function lookupIfRunning(platform, id) {
+  if (!uuid.test(id)) throw failure('INVALID_JOB_REFERENCE');
+  const current = scopeFromEnv();
+  if (!['linux-dev', 'windows-dev'].includes(current)) throw failure('SERVICE_SCOPE');
+  return wire(platform, 'getResult', { id }, current);
 }

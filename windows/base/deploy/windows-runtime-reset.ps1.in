@@ -65,13 +65,31 @@ function Test-ArchivedPackageEvidence([IO.FileInfo]$File,[guid]$VmId){
     }
     return $true
 }
+function Test-ResetFileDacl([Security.AccessControl.RawSecurityDescriptor]$Descriptor){
+    # Set-Acl can preserve SE_DACL_AUTO_INHERITED on a protected DACL.
+    # Assert-ResetWriters checks state owners, including Controller-owned journals.
+    $flags=[Security.AccessControl.ControlFlags]
+    $required=$flags::SelfRelative -bor $flags::DiscretionaryAclPresent -bor $flags::DiscretionaryAclProtected
+    $dacl=$Descriptor.DiscretionaryAcl
+    if($Descriptor.ControlFlags -notin $required,($required -bor $flags::DiscretionaryAclAutoInherited) -or
+        $null -eq $dacl -or $dacl.Count -ne 2){return $false}
+    $expected=[Collections.Generic.HashSet[string]]::new([string[]]@('S-1-5-18','S-1-5-32-544'))
+    foreach($ace in $dacl){
+        if($ace -isnot [Security.AccessControl.CommonAce] -or $ace.IsCallback -or $ace.OpaqueLength -ne 0 -or
+            $ace.AceType -ne [Security.AccessControl.AceType]::AccessAllowed -or
+            $ace.AceFlags -ne [Security.AccessControl.AceFlags]::None -or
+            $ace.AccessMask -ne [int][Security.AccessControl.FileSystemRights]::FullControl -or
+            !$expected.Remove($ace.SecurityIdentifier.Value)){return $false}
+    }
+    return $expected.Count -eq 0
+}
 function Protect-ResetFile([string]$Path){
     $acl=Get-Acl -LiteralPath $Path
     $acl.SetSecurityDescriptorSddlForm('D:P(A;;FA;;;SY)(A;;FA;;;BA)',[Security.AccessControl.AccessControlSections]::Access)
     Set-Acl -LiteralPath $Path -AclObject $acl
     $saved=Get-Acl -LiteralPath $Path
-    Require ($saved.AreAccessRulesProtected -and $saved.GetSecurityDescriptorSddlForm('Access') -ceq
-        $acl.GetSecurityDescriptorSddlForm('Access')) 'WINDOWS_RUNTIME_RESET_BUSINESS_STORAGE'
+    $descriptor=[Security.AccessControl.RawSecurityDescriptor]::new($saved.GetSecurityDescriptorBinaryForm(),0)
+    Require (Test-ResetFileDacl $descriptor) 'WINDOWS_RUNTIME_RESET_BUSINESS_STORAGE'
 }
 function Assert-ResetWriters([string]$Path,[string]$ControllerSid){
     $acl=Get-Acl -LiteralPath $Path

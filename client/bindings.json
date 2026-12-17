@@ -510,30 +510,6 @@
     "line": 5
   },
   {
-    "path": "image/src/access.mjs",
-    "token": "@@VH_HOST_ROOT_1@@",
-    "category": "HOST_ROOT",
-    "line": 10
-  },
-  {
-    "path": "image/src/access.mjs",
-    "token": "@@VH_NAMESPACE_2@@",
-    "category": "NAMESPACE",
-    "line": 10
-  },
-  {
-    "path": "image/src/access.mjs",
-    "token": "@@VH_HOST_ROOT_3@@",
-    "category": "HOST_ROOT",
-    "line": 11
-  },
-  {
-    "path": "image/src/access.mjs",
-    "token": "@@VH_HOST_ROOT_4@@",
-    "category": "HOST_ROOT",
-    "line": 17
-  },
-  {
     "path": "image/src/c1-controller.mjs",
     "token": "@@VH_HOST_ROOT_1@@",
     "category": "HOST_ROOT",
@@ -568,24 +544,6 @@
     "token": "@@VH_HEX_2@@",
     "category": "HEX",
     "line": 147
-  },
-  {
-    "path": "image/src/dev-demand.mjs",
-    "token": "@@VH_SYSTEM_ROOT_1@@",
-    "category": "SYSTEM_ROOT",
-    "line": 12
-  },
-  {
-    "path": "image/src/dev-demand.mjs",
-    "token": "@@VH_SYSTEM_ROOT_2@@",
-    "category": "SYSTEM_ROOT",
-    "line": 114
-  },
-  {
-    "path": "image/src/dev-demand.mjs",
-    "token": "@@VH_HOSTNAME_3@@",
-    "category": "HOSTNAME",
-    "line": 114
   },
   {
     "path": "image/src/dev-policy.mjs",
@@ -886,5 +844,53 @@
     "token": "@@VH_HISTORY_9002@@",
     "category": "HISTORY",
     "line": 41
+  },
+  {
+    "path": "image/src/access.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 12
+  },
+  {
+    "path": "image/src/access.mjs",
+    "token": "@@VH_NAMESPACE_2@@",
+    "category": "NAMESPACE",
+    "line": 12
+  },
+  {
+    "path": "image/src/access.mjs",
+    "token": "@@VH_HOST_ROOT_3@@",
+    "category": "HOST_ROOT",
+    "line": 13
+  },
+  {
+    "path": "image/src/access.mjs",
+    "token": "@@VH_HOST_ROOT_4@@",
+    "category": "HOST_ROOT",
+    "line": 19
+  },
+  {
+    "path": "image/src/dev-demand.mjs",
+    "token": "@@VH_SYSTEM_ROOT_1@@",
+    "category": "SYSTEM_ROOT",
+    "line": 12
+  },
+  {
+    "path": "image/src/dev-demand.mjs",
+    "token": "@@VH_SYSTEM_ROOT_2@@",
+    "category": "SYSTEM_ROOT",
+    "line": 116
+  },
+  {
+    "path": "image/src/dev-demand.mjs",
+    "token": "@@VH_HOSTNAME_3@@",
+    "category": "HOSTNAME",
+    "line": 116
+  },
+  {
+    "path": "image/src/handoff.mjs",
+    "token": "@@VH_HOST_ROOT_1@@",
+    "category": "HOST_ROOT",
+    "line": 7
   }
 ]

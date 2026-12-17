@@ -9,7 +9,8 @@ param(
     [switch]$Automatic,
     [ValidatePattern('^[0-9a-f]{64}$')][string]$RuntimeTrustDomain,
     [switch]$PreparedStorageStart,
-    [IO.FileStream]$HeldRuntimeLock
+    [IO.FileStream]$HeldRuntimeLock,
+    [ref]$HandoffDeferred
 )
 
 $ErrorActionPreference = 'Stop'
@@ -413,6 +414,43 @@ try {
         }
         $proof.Automatic = $true
         $proof.BootChallenge = "$bootChallenge"
+    }
+    if ($Automatic) {
+        # Recheck before moving a reusable disk to ACTIVE. Do not turn
+        # ordinary pressure into a reset or isolate an otherwise healthy disk.
+        $turnId=Split-Path -Leaf $EvidenceRoot
+        $untilTurn=[DateTimeOffset]::UtcNow.AddSeconds(145)
+        $contention=0
+        do {
+            try { $turn=& "$env:ProgramFiles\VirtualHypoV3-Handoff\Gate.exe" windows power $turnId '-' $PID } catch { throw 'WINDOWS_HANDOFF_UNKNOWN_POWER' }
+            if($LASTEXITCODE -eq 0 -and $turn -cmatch '^VERIFY:([a-f0-9-]{36}):([0-9]+)$'){
+                $revision='verified.'+$Matches[2]
+                try { $peer=Get-VM -Id ([guid]$Matches[1]) -ErrorAction Stop }
+                catch { throw 'WINDOWS_HANDOFF_UNKNOWN_POWER' }
+                if($peer.State -ne 'Running' -or $peer.DynamicMemoryEnabled -or $peer.MemoryAssigned -ne 4GB){
+                    $turn='WAIT'
+                }else{
+                    try { $turn=& "$env:ProgramFiles\VirtualHypoV3-Handoff\Gate.exe" windows power $turnId $revision $PID } catch { throw 'WINDOWS_HANDOFF_UNKNOWN_POWER' }
+                    if($turn -clike 'VERIFY:*'){$turn='WAIT'}
+                }
+            }
+            if($LASTEXITCODE -ne 0 -or $turn -isnot [string] -or $turn -cnotin 'OK','WAIT','CAPACITY','CONTENDED'){
+                if($LASTEXITCODE -in 0,2 -and $turn -ceq 'FENCED'){throw 'WINDOWS_HANDOFF_FENCED_POWER'}
+                throw 'WINDOWS_HANDOFF_UNKNOWN_POWER'
+            }
+            if($turn -ceq 'OK'){break}
+            if($turn -ceq 'CONTENDED'){
+                if(++$contention -ge 5 -or [DateTimeOffset]::UtcNow -ge $untilTurn){throw 'WINDOWS_HANDOFF_CONTENDED_POWER'}
+                Start-Sleep -Milliseconds (80*$contention)
+                continue
+            }
+            if([DateTimeOffset]::UtcNow -ge $untilTurn){
+                Confirm-Condition ($reuse -and $HandoffDeferred -and !$PreparedStorageStart) 'WINDOWS_HANDOFF_FENCED'
+                $HandoffDeferred.Value=$true
+                return
+            }
+            Start-Sleep -Milliseconds 1500
+        }while($true)
     }
     if ($runtime -and -not $PreparedStorageStart) {
         $runtime = Set-WindowsRuntimePhase $runtime 'ACTIVE' -SessionId $proof.SessionId

@@ -314,6 +314,34 @@ export class TaskStore {
   hasNoSendSettlement(context,jobId,boot){
     return this.#live&&!!this.#noSendProof(this.#job(jobId,this.#sid(context)),boot);
   }
+  // Detached inputs are evidence, not delivered jobs. Check the original
+  // immutable disposition as well as the transfer retained by #archiveInput.
+  archivedTransfer(row,meta,intents,session,boot){
+    const a=meta.archivedAssociation;
+    if(!this.#live||!a||meta.releaseVersion!==2||'session' in meta||'boot' in meta||'busyUntil' in meta||
+       !uuid(a.session)||!uuid(a.boot)||a.session===session||a.boot===boot||!uuid(a.attemptId)||
+       row.phase!=='GUEST_SEALED'||intents.length!==1)return false;
+    const link=this.#lookup(row.sid,row.k);
+    if(link?.jobId!==row.job||link.requestDigest!==row.rd)return false;
+    const j=this.#job(row.job,row.sid),intent=JSON.parse(intents[0].body);
+    const b=JSON.parse(this.#get('SELECT binding FROM execution_attempts WHERE attemptId=? AND jobId=?',
+      a.attemptId,j.jobId)?.binding??'null');
+    if(j.phase!=='CLOSED'||j.disputed||j.attemptId!==a.attemptId||j.requestDigest!==row.rd||
+       !b||b.jobId!==row.job||b.attemptId!==a.attemptId||b.requestDigest!==row.rd||
+       b.controllerEpoch>=this.#owner.controllerEpoch||b.controllerEpoch!==intents[0].epoch||
+       b.bootId!==a.boot||!intent.writer||!equalOwner(intent.writer,b)||intent.writer.bootId!==a.boot||
+       intent.writer.agentInstanceId!==b.agentInstanceId||intent.binding?.uploadId!==row.id||
+       intent.binding.jobId!==row.job||intent.binding.requestDigest!==row.rd||digest(intent)!==a.intentDigest)return false;
+    if(a.kind==='RUN_NOT_SENT'){
+      const proof=this.#noSendProof(j,a.boot);
+      return !!proof && proof.eventId===a.eventId && proof.receiptDigest===a.receiptDigest;
+    }
+    if(!['SESSION_RECOVERED','AR_NO_START'].includes(a.kind)||!uuid(a.operationId)||j.verdict!=='INDETERMINATE')return false;
+    const op=this.#get('SELECT scope,evidence FROM maintenance_events WHERE operationId=?',a.operationId);
+    const scope=op&&JSON.parse(op.scope);
+    return !!scope && scope.action===a.kind && scope.jobId===row.job && scope.attemptId===a.attemptId &&
+      (a.kind!=='AR_NO_START'||JSON.parse(op.evidence).proofDigest===a.proofDigest);
+  }
   #archiveInput(row,sid,session,boot,j,b,archive){
     const meta=JSON.parse(row.meta),snap=this.#get('SELECT snapshot FROM jobs WHERE jobId=?',j.jobId);
     const snapshot=JSON.parse(snap?.snapshot??'null');

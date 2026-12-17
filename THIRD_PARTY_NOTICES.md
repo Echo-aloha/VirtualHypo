@@ -2,6 +2,8 @@
 
 This source distribution contains references to separately acquired software. No npm distribution, guest image, Windows component, compiler, SDK or external runtime is bundled. Package names and versions identify dependencies. They imply no endorsement. The project's Apache-2.0 license does not change the rights to any of these dependencies.
 
+The table covers the runtime lock. The separate [panel lock](tools/build-panel/package-lock.json) records 114 MIT, seven ISC, two BSD-3-Clause and one BSD-2-Clause entries. See the [SBOM](sbom.cdx.json) for exact versions and hashes. No generated panel bundle is distributed here.
+
 | Declared terms | Lock entries | Identification |
 | --- | ---: | --- |
 | [MIT](https://spdx.org/licenses/MIT.html) | 85 | Includes the two direct libraries, @modelcontextprotocol/sdk and zod. The complete inventory is in [the SBOM](sbom.cdx.json). |

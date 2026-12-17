@@ -34,12 +34,64 @@ export async function readWindowsLifecycle() {
   }
 }
 
+const system32='@@VH_SYSTEM_ROOT_4@@\\System32';
+
+// Only for a matching completed session. Query the fixed task and SCM without
+// credentials or elevation. An unreadable scheduler/service never proves exit.
+async function retirementFacts(){
+  const script=String.raw`
+    $ErrorActionPreference='Stop'
+    $scheduler=New-Object -ComObject Schedule.Service
+    $scheduler.Connect()
+    $task=$scheduler.GetFolder('\').GetTask($env:VH_FIXED_TASK)
+    $services=@(Get-Service -Name 'VirtualHypoV3-A2-Windows','VirtualHypoV3-Windows03-Adapter')
+    if($services.Count -ne 2 -or @($services | Where-Object Status -ne Stopped).Count){throw 'BUSY'}
+    [ordered]@{ready=($task.State -eq 3);result=$task.LastTaskResult;
+      start=([DateTimeOffset]$task.LastRunTime).ToUnixTimeMilliseconds()} | ConvertTo-Json -Compress
+  `;
+  const {stdout}=await run(system32+'\\WindowsPowerShell\\v1.0\\powershell.exe',
+    ['-NoProfile','-NonInteractive','-Command',script],{timeout:5000,windowsHide:true,maxBuffer:4096,
+      env:{SystemRoot:process.env.SystemRoot,VH_FIXED_TASK:task}});
+  return JSON.parse(stdout);
+}
+
+export async function retirementSnapshot(last,expected,io={}){
+  const requested=Date.parse(last?.RequestedAt),observed=Date.parse(last?.ObservedAt);
+  const now=(io.now??Date.now)();
+  if(!expected || !last || last.PersistentRuntime!==true || last.Dispatchable!==false ||
+    last.Continued || last.JobId!==expected.jobId||
+    !expected.jobId||last.SessionId!==expected.sessionId||last.Generation!==expected.generation||
+    last.Invocation!==expected.invocation||!/^[0-9a-f]{32}$/.test(last.Invocation)||
+    !['PASSED','FAILED','CANCELLED','TIMED_OUT'].includes(last.Verdict)||
+    !(requested<=expected.accepted && expected.accepted<=observed && observed<=now && now-observed<=300000))
+    return 'UNKNOWN';
+  try{
+    // Normal G3 publishes exactly this progress record. Recovery attempts use
+    // Reason/Attempt. Progress is a wait hint only, never proof of retirement.
+    if(last.Phase==='RECOVERING'){
+      const fields=['Invocation','Phase','VmId','PersistentRuntime','RequestedAt','ObservedAt',
+        'Dispatchable','Generation','SessionId','JobId','Verdict'];
+      if(!last.VmId || Object.keys(last).length!==fields.length || !fields.every(k=>Object.hasOwn(last,k)))
+        return 'UNKNOWN';
+      const current=await (io.lifecycle??readWindowsLifecycle)();
+      return JSON.stringify(current)===JSON.stringify(last)?'RETIRING':'UNKNOWN';
+    }
+    if(last.Phase!=='RECOVERED'||last.G1!=='PASS'||last.G3!=='PASS'||last.Power!=='Off'||
+       last.Controller!=='Stopped'||last.Adapter!=='Stopped')return 'UNKNOWN';
+    const facts=await (io.facts??retirementFacts)();
+    if(facts.ready!==true||facts.result!==0||!Number.isSafeInteger(facts.start)||
+       facts.start>requested||requested-facts.start>60000)return 'UNKNOWN';
+    const current=await (io.lifecycle??readWindowsLifecycle)();
+    return JSON.stringify(current)===JSON.stringify(last)?'RETIRED':'UNKNOWN';
+  }catch{return 'UNKNOWN';}
+}
+
 async function start() {
   requireOwnerEnabled();
   try {
     const env={...process.env};
     for(const key of Object.keys(env))if(key.toUpperCase()==='VH3_WINDOWS_DOMAIN_TOKEN')delete env[key];
-    await run('@@VH_SYSTEM_ROOT_4@@\\System32\\schtasks.exe', ['/Run','/TN',task],
+    await run(system32+'\\schtasks.exe', ['/Run','/TN',task],
       {windowsHide:true, timeout:10000, maxBuffer:16384, env});
   } catch {
     throw failure('WINDOWS_WAKE_REFUSED');
@@ -51,17 +103,50 @@ export async function wakeWindows(readStatus, io = {}) {
   const pause = io.pause ?? sleep;
   const end = now() + (io.limit ?? 330000);
   let requested = false;
-  let priorInvocation;
+  let priorInvocation, joiningBoot=false;
   async function request(lifecycle) {
+    io.signal?.throwIfAborted();
     requested=true;
     priorInvocation=lifecycle?.Invocation;
     await (io.start ?? start)();
   }
   while (now() < end) {
     requireOwnerEnabled();
+    io.signal?.throwIfAborted();
     const lifecycle=await (io.lifecycle ?? readWindowsLifecycle)();
+    io.signal?.throwIfAborted();
     const phase=lifecycle?.Phase;
     if (phase==='BLOCKED') throw failure('WINDOWS_LIFECYCLE_FENCED');
+    // Submitting a project must never initiate repair. Only a settled cold
+    // generation may start the fixed task. READY still requires SCM and R1.
+    if (io.direct) {
+      if (phase==='RECOVERING' || phase==='RECOVERY_PENDING') throw failure('WINDOWS_RUNTIME_RECOVERY_PENDING');
+      if (lifecycle?.PersistentRuntime!==true || !/^[0-9a-f]{32}$/.test(lifecycle.Invocation) ||
+          !Number.isFinite(Date.parse(lifecycle.ObservedAt))) throw failure('WINDOWS_LIFECYCLE_FENCED');
+      if (phase==='BOOTING') joiningBoot=true;
+      if(phase==='CAPACITY_WAIT'){
+        const old=lifecycle.Retirement;
+        if(lifecycle.Power!=='Off'||lifecycle.Reason!=='HANDOFF_CAPACITY'||lifecycle.Dispatchable!==false||
+           old?.Phase!=='RECOVERED'||old.Continued||old.PersistentRuntime!==true||old.Dispatchable!==false||
+           !lifecycle.VmId||old.VmId!==lifecycle.VmId||old.Invocation===lifecycle.Invocation||
+           !/^[a-f0-9]{32}$/.test(old.Invocation)||!/^[a-f0-9]{32}$/.test(old.SessionId)||
+           !Number.isSafeInteger(old.Generation)||old.Generation<1||!old.EnvironmentId||!old.RuntimeFileId||!old.RuntimeVhdId||
+           old.Controller!=='Stopped'||old.Adapter!=='Stopped'||old.Power!=='Off'||old.G1!=='PASS'||old.G3!=='PASS')
+          throw failure('WINDOWS_LIFECYCLE_FENCED');
+        if(joiningBoot || (requested && lifecycle.Invocation!==priorInvocation))throw Object.assign(failure('HANDOFF_CAPACITY'),{
+          diagnostic:{stage:'BEFORE_UPLOAD',admission:'NOT_SENT',continueSameKey:true}});
+        if(!requested)await request(lifecycle);
+      } else if (phase==='RECOVERED') {
+        if (joiningBoot || lifecycle.Continued || lifecycle.Power!=='Off' || lifecycle.Controller!=='Stopped' ||
+            lifecycle.Adapter!=='Stopped' || lifecycle.G3!=='PASS' || lifecycle.G1!=='PASS' ||
+            (requested && lifecycle.Invocation!==priorInvocation)) throw failure('WINDOWS_LIFECYCLE_FENCED');
+        if (!requested) await request(lifecycle);
+      } else if (phase!=='BOOTING' && phase!=='READY') throw failure('WINDOWS_LIFECYCLE_FENCED');
+      if (phase!=='READY') {
+        await pause(Math.min(750,Math.max(0,end-now())));
+        continue;
+      }
+    }
     const changed=lifecycle?.Invocation && lifecycle.Invocation!==priorInvocation;
     if (requested && changed && phase==='RESET_DONE') throw failure('WINDOWS_RUNTIME_RESET_COMPLETE');
     if (requested && changed && phase==='RECOVERED' && lifecycle.Continued===true)
@@ -74,7 +159,7 @@ export async function wakeWindows(readStatus, io = {}) {
       continue;
     }
     const elapsed=Date.now()-Date.parse(lifecycle?.ObservedAt);
-    if (!requested && lifecycle?.PersistentRuntime===true && ['BOOTING','READY','RECOVERING'].includes(phase) &&
+    if (!io.direct && !requested && lifecycle?.PersistentRuntime===true && ['BOOTING','READY','RECOVERING'].includes(phase) &&
         Number.isFinite(elapsed) && elapsed>90000) {
       await request(lifecycle); // The fixed task ignores duplicate starts and resumes only protected recovery state.
     }
@@ -83,21 +168,28 @@ export async function wakeWindows(readStatus, io = {}) {
     if (!transitioning) {
       try { status = await readStatus(); }
       catch (error) {
-        if (!transitional.has(error.code)) throw error;
+        if (io.direct || !transitional.has(error.code)) throw error;
       }
     }
     if (status) {
       if (status.platform !== 'windows' || status.scope !== 'windows-dev' ||
           status.identity !== 'OS_PIPE' || status.dispatchable !== false) throw failure('SERVICE_SCOPE');
-      if (status.acceptsDevelopmentJobs === true && status.taskGrant && status.project?.version === 2) return status;
       if (status.runtimeBlock) {
         const code = /^[A-Z][A-Z0-9_]{1,55}$/.test(status.runtimeBlock) ? status.runtimeBlock : 'WINDOWS_ADMISSION_CLOSED';
         throw failure(code);
+      }
+      if (status.acceptsDevelopmentJobs === true && status.taskGrant && status.project?.version === 2) {
+        if (io.direct && (status.activeJobId || status.queued || lifecycle.SessionId!==status.taskGrant.sessionId ||
+            lifecycle.Generation!==status.taskGrant.generation || !Number.isSafeInteger(lifecycle.Generation) || lifecycle.Generation<1 ||
+            !/^[0-9a-f]{32}$/.test(lifecycle.SessionId))) throw failure('WINDOWS_SESSION_STALE');
+        io.onReady?.(lifecycle?.Invocation);
+        return status;
       }
       if (status.activeJobId || status.queued || (status.taskAuthorization === 'WINDOWS_DEV' && phase!=='RECOVERING')) {
         throw failure('WINDOWS_SESSION_OCCUPIED');
       }
     }
+    if (io.direct) throw failure('WINDOWS_ADMISSION_CLOSED');
     if (!requested && !transitioning) {
       await request(lifecycle);
     }

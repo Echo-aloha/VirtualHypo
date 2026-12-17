@@ -1,6 +1,6 @@
-# VirtualHypo 本机控制面板 · 3.0.4
+# VirtualHypo 本机控制面板 · 3.0.6
 
-所有者使用 PowerShell 7.5 以上的 Windows x64 版本、WPF 和系统文件夹选择器。只在打开面板期间读取状态。无 Web 服务、常驻管理进程、新账户或逐项目登记。平台独立开关暂缓。全局开关同时控制 Windows 和 Linux，生产派单保持关闭。
+所有者使用 PowerShell 7.5 以上的 Windows x64 版本、WPF 和系统文件夹选择器。只在打开面板期间读取状态。无 Web 服务、常驻管理进程、新账户或逐项目登记。各 Harness 在局部面板中分别管理两个平台的接入。全局开关同时控制 Windows 和 Linux，生产派单保持关闭。
 
 ## 界面和首次确认
 
@@ -51,4 +51,4 @@ verification/control/check.mjs 使用三个角色的独立测试装配、原 B1 
 
 已绑定 Linux Guest 的关闭仍遵守原有空闲期。Windows 任务取消、失败或超时后，只有完整回收证据成立才可重新启用。详见[维护总结](../docs/maintenance/V303-SUMMARY.md)。
 
-V3.0.4 仅修正 Linux 空服务接管后的真实关机记录。面板程序和重新启用条件保持不变。详见[维护回执摘要](../docs/maintenance/V304-SUMMARY.md)。
+统一面板提供固定的 WPF 入口，保留 STA、正常 UAC 和所有者核验，隐藏额外的控制台。最小化时可能需要从任务栏手动切换。详见[本次维护总结](../docs/maintenance/V306-SUMMARY.md)。

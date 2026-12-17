@@ -1,12 +1,12 @@
 {
   "project": "VirtualHypo",
-  "version": "3.0.4",
-  "title": "VirtualHypo V3.0.4 — Security, Reliability and Owner Control Update",
-  "tag": "v3.0.4",
-  "registeredSiteVersion": "3.0.4",
-  "distribution": "Public source maintenance release",
-  "sourceCorrelationSHA256": "3C3E03E6CA634CCCC299949F97ED7F50ECF990E136252906D646F18071657D49",
-  "sbomSHA256": "7231230AC665297BD4DFDE6DEF5F8759FC21B4B1ABAD670AEB22BF0EFEC30C83",
+  "version": "3.0.7",
+  "title": "VirtualHypo V3.0.7 — Direct Submission and Node Handoff",
+  "tag": "v3.0.7",
+  "registeredSiteVersion": "3.0.7",
+  "distribution": "Public source release",
+  "sourceCorrelationSHA256": "C2E1030848A6B454A06ED1A32A56B25E064506D3FD3BE9279C5A157C93EF2046",
+  "sbomSHA256": "54B4AB1AC699E224F81A75E775B090F39E8EDDFF58A24F8EE2E0FAEAFA2AA8EE",
   "maintenance": {
     "issue": "DEP-01",
     "scope": "Historical DEP-01 maintenance only. Current site results are in release.acceptance.",
@@ -33,30 +33,30 @@
     "retrospective": "docs/maintenance/DEP-01-RETROSPECTIVE.md",
     "backlog": "docs/maintenance/BACKLOG.md"
   },
-  "status": "V3.0.4 accepted at one existing site for offline personal development. No independent first-site qualification or production dispatch.",
+  "status": "V3.0.7 accepted at one existing site for offline personal development. Public source release; no independent first-site qualification or production dispatch.",
   "releaseModel": "AI-assisted deployment",
   "productionDispatchable": false,
   "components": {
     "windows": {
       "line": "WR",
       "registry": "windows/source.json",
-      "registrySHA256": "3EF5B7235921F7C60CA79EA8FF7C191FD3336A051FB1AF7E83E73831CCD13455",
-      "bindingsSHA256": "EF9D9478BB1CF17A35D0C10FBB280F0339ED38F73897AB19D7D4E55F93288D3C",
+      "registrySHA256": "28258DF9B129EB0F11E8360A51168E4E490D026EA55BD60D0A30FFDC05B42734",
+      "bindingsSHA256": "E967225BDE1DDA09D7D5BACD5647FE9DC1DDFEF342E07B768176587653066162",
       "assemblerSHA256": "CE8FAF375AF266599B56B50A5BA93599A1DB4CA3BEBD8DA30E0CF1BE15B0BE28",
-      "entries": 219,
-      "fields": 836,
-      "imageFiles": 45
+      "entries": 222,
+      "fields": 837,
+      "imageFiles": 47
     },
     "linux": {
       "line": "Perf2",
       "registry": "linux/source.json",
       "guestInputsSHA256": "662DC6708D03472D86E6AA069F4B269C43392E1CA4E2DE4F997B9B3AB12132B2",
-      "registrySHA256": "763AECD78FD0163725F5A9C1452B384E3B1AEF48520145A34DCEC639200CF42D",
-      "bindingsSHA256": "E8CC086134912E9D195CFC1F15FE784CF237EC526B47CADC620FCA3BDE8A5126",
+      "registrySHA256": "FC6CA87D4D023021F9136E33E6DF0C95708EB8EDEDDA20CF5BF6E95F3EAF8505",
+      "bindingsSHA256": "D66D91B841105314F1D62EE7F9EDA423E000E0C1209C6CB4DB42F07250471B42",
       "assemblerSHA256": "CE8FAF375AF266599B56B50A5BA93599A1DB4CA3BEBD8DA30E0CF1BE15B0BE28",
-      "entries": 293,
-      "fields": 1214,
-      "imageFiles": 37,
+      "entries": 298,
+      "fields": 1215,
+      "imageFiles": 40,
       "seedMediaTool": {
         "path": "linux/tools/New-SeedIso.ps1",
         "sha256": "4A0BC6C179963B2C8344B79B822E786A8DD2B3771C57A5044BEF70CBA250805F",
@@ -67,23 +67,27 @@
     "client": {
       "line": "Perf1",
       "registry": "client/source.json",
-      "registrySHA256": "923E07E21FFFC98841A0B8F8747CD76E5E98332C15FCD74580CD8C25F4F4BD38",
-      "bindingsSHA256": "CAD0D3A6F339900C7E47BDC3F1670146F77FF6103AC065114CBE82CA930E4ACE",
+      "registrySHA256": "A087A4FBD138C52520FF44A6ADCA5D9557DE48C2A91E4CC68E2925A5B9A855FA",
+      "bindingsSHA256": "EC7AE53B6A029EC9706342B692BB15926EEB0E28F4D240ABD1C1B36FC7A9A182",
       "assemblerSHA256": "CE8FAF375AF266599B56B50A5BA93599A1DB4CA3BEBD8DA30E0CF1BE15B0BE28",
-      "entries": 86,
-      "fields": 148,
-      "imageFiles": 31
+      "entries": 93,
+      "fields": 149,
+      "imageFiles": 35
     },
     "common": {
       "index": "common/shared.json",
-      "sha256": "DE5FD8EA4E8F9E821B3F7F4356EE526AC9F770383DAFAEC6415150F87BF44036",
-      "groups": 54
+      "sha256": "F4FD302390D33E03CF07B6400121779C74CB07B1869FAA4D36BC19D78A63CA78",
+      "groups": 56,
+      "handoff": {
+        "common/handoff/Gate.cs": "220F9522908C64345CD2A628C585927EDCD471D4A117860B984E13F5EC8D216B",
+        "common/handoff/Provision.ps1": "6A4109AB72A698406020566DC05636A7BDBE61D8A6E8909D9ABA43EE26639BA5"
+      }
     },
     "owner": {
       "guide": "owner/README.md",
       "files": {
         "Control.ps1": "531F24AE9FED6953FDC8F0E1888744ECF17782F2EB3EFCF1ABCD55092A643F88",
-        "Status.mjs": "17929D6E9975570199310E8B69DF39E726224BAD3DC8594C94E676DC9B8A80EB",
+        "Status.mjs": "7DB7DAD026A171EBB8BECB5143218E8DB845ECBF718FA6E49EF54802C7893140",
         "Panel.ps1": "46BCD3DB2F09902CB430529029AC1269D672DE5A3381F8EFD29B58D43B51D1A6",
         "Panel.xaml": "9FA2747884A780E1DA97C5DE1C12504CACADA5A043510AD2BF0B2E1C6943163A",
         "site.json.in": "C99230B8C0A75E300B926B9EE1397C5A983690F3125DA961EE63371D84317508"
@@ -95,7 +99,7 @@
   "limitations": [
     "Historical baseline evidence remains scoped to its original version. No independent clean compile, full installation, new trust enrollment or end-to-end rebuild.",
     "The exact original .NET SDK distribution and Framework compiler version remain unverified.",
-    "The existing site accepted a paired Windows Guest and Adapter update. Site records are excluded. This source does not establish first-install trust.",
+    "Site acceptance includes a paired Windows Guest and Adapter update. This sanitized source snapshot does not include private site readbacks or independent first-install verification.",
     "Windows host reboot checkpoints and the full abnormal recovery chain remain open. A prior incident remains INDETERMINATE with G3 UNRESOLVED and initial cause UNKNOWN. A PowerShell task was rejected by guest policy.",
     "Linux installation was verified during DEP-01 maintenance. Later experimental optimizations are excluded.",
     "No production qualification or off-host disaster recovery validation."
@@ -104,50 +108,53 @@
   "license": "Apache-2.0",
   "assemblyProfiles": {
     "index": "assembly/index.json",
-    "sha256": "45743EE0CB0CF096B5D386E98EB2B41FCF5F9568B8085C81F7D4B927688C896F",
+    "sha256": "627526DC9CD21D47481179CFB51D44A22FF594968B32F99C74741935FEBBD483",
     "instructions": "assembly/README.md"
   },
   "release": {
-    "date": "2026-12-15",
-    "summary": "docs/maintenance/V304-SUMMARY.md",
-    "previous": "3.0.2",
-    "scope": "Owner control, capture protection, Windows cleanup, test isolation, MSVC selection and Linux idle power state",
+    "date": "2026-12-17",
+    "summary": "docs/maintenance/V307-SUMMARY.md",
+    "previous": "3.0.4",
+    "scope": "Direct submission and capacity-aware node handoff for existing installations",
     "buildProvenance": {
-      "linux": "3.0.4",
-      "windows": "3.0.3-rc.3",
-      "client": "3.0.3-rc.3",
-      "owner": "3.0.3-rc.7"
+      "client": "RC.3",
+      "linux": "RC.3 plus four RC.5 files",
+      "windows": "RC.3 plus one RC.5 file",
+      "owner": "Existing panel with RC.3 status module",
+      "gate": "RC.3"
     },
     "acceptance": {
-      "isolatedCasesPassed": 22,
-      "linuxServiceOff": "PASSED",
-      "vmWakeDuringCheck": false,
-      "newJobs": 0,
-      "newUploads": 0,
-      "newBusinessSessions": 0,
-      "spuriousSessionOff": false,
-      "onDemandRestored": true,
-      "reused": [
-        "ordinary-user configuration write denial",
-        "direct Windows entry denial"
-      ]
+      "desktop": 4,
+      "business": "8/8 PASS",
+      "windowsDirectCold": "4/4",
+      "twoBusinessCalls": "8/8",
+      "handoffs": "4/4",
+      "businessSerial": true,
+      "observedExplicitSessionActions": 0,
+      "observedDuplicateAdmissions": 0,
+      "cleanupAndDelivery": "8/8",
+      "windowsRuntimeRetained": true,
+      "windowsReleaseFilesVerified": 54,
+      "ownerAccepted": true
     },
     "unverified": [
-      "OFF persistence across owner-scheduled host reboot",
-      "shutdown during queueing and upload",
-      "real cleanup failures",
-      "multiple installed MSVC toolsets",
-      "full Codex and AGY desktop flows"
+      "Simultaneous VM uptime",
+      "Live pressure and fault scenarios",
+      "OpenCode final waitMs",
+      "Comparable token baseline and cross-order speedup"
     ],
-    "includedMilestone": "3.0.3",
-    "priorAcceptance": {
-      "milestone": "3.0.3",
-      "total": 12,
-      "passed": 8,
-      "cancelledConfirmed": 3,
-      "expectedCompileRejection": 1,
-      "cleanupConfirmed": 12,
-      "deliveredFilesVerified": 7
-    }
+    "includedMilestones": [
+      "3.0.5",
+      "3.0.6"
+    ]
+  },
+  "panelBuild": {
+    "lock": "tools/build-panel/package-lock.json",
+    "lockSHA256": "60F8F6F54909B7146B90F406C3470F0A4DFDD82588E1C424536DE2CCC9D6D417",
+    "builder": "tools/build-panel/build.mjs",
+    "builderSHA256": "9A2C96285F34BF8681FDF3028A4BBD2E4D4F9EE6E5CB6894EDBC0E74BACCD2D9",
+    "instructions": "verification/harness-panel/README.md",
+    "scope": "Source only. Generated assets are required separately for deployment.",
+    "lockEntries": 124
   }
 }

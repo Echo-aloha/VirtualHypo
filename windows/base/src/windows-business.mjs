@@ -31,6 +31,36 @@ export async function requestWindowsCleanup(transport,binding,persistent,remaini
   return transport.finalize(binding,left);
 }
 
+// One synchronous owner per live Controller session. CLI commands run in separate
+// processes and retain their existing shared CLI identity. A second submitter
+// leaves business usable, but only the normal lifecycle may retire a shared boot.
+export function sessionControls(){
+  let owner;
+  const shared=Symbol('shared');
+  function participant(instance){
+    need(instance===undefined||uuid(instance),'INVALID_FIELDS');
+    return instance??'cli';
+  }
+  return {
+    command(project,sessionId,apply){
+      shape(project,['action','command','sessionId'],['instance']);
+      const actor=participant(project.instance);
+      const command=project.command;
+      need(project.sessionId===sessionId && ['prepare','keep','release','reset'].includes(command),
+        'WINDOWS_SESSION_STALE','AUTH');
+      need(owner===actor || (owner===undefined && command==='prepare'),'HARNESS_SESSION_NOT_OWNED','AUTH');
+      const action=command==='release'?'RELEASE':command==='reset'?'RESET':'OPEN';
+      apply(action);
+      owner=actor;
+      return action;
+    },
+    submitted(instance){
+      const actor=participant(instance);
+      owner=owner===undefined||owner===actor?actor:shared;
+    }
+  };
+}
+
 // Only the existing Windows Controller opens this backend. The installer
 // publishes the session record after the guest supervisor and bridge exist.
 export function openWindowsBusiness({root,key,binding,clientSid,read,observe}) {
@@ -74,6 +104,7 @@ export function openWindowsBusiness({root,key,binding,clientSid,read,observe}) {
   let acceptance=null;
   let stopping=false;
   const offers=new Map();
+  const controls=sessionControls();
   const permitDigest=digest(grant);
   function valid() {
     const permit=host.db.prepare('SELECT digest,revokedAt FROM grants WHERE id=?').get(grant.id);
@@ -389,12 +420,9 @@ export function openWindowsBusiness({root,key,binding,clientSid,read,observe}) {
         need(['storage','status','release'].includes(project.action),'OWNER_DISABLED','AUTH');
       }
       if(project.action==='harnessSession') {
-        shape(project,['action','command'],['sessionId']);
-        need(persistent && valid() && ['prepare','keep','release','reset'].includes(project.command) &&
-          (project.command==='prepare' ? project.sessionId===undefined : project.sessionId===live.sessionId),
-          'WINDOWS_SESSION_STALE','AUTH');
-        const action=project.command==='release'?'RELEASE':project.command==='reset'?'RESET':'OPEN';
-        controlWindowsRuntime(host.db,host.pin,live,action);
+        need(persistent && valid(),'WINDOWS_SESSION_STALE','AUTH');
+        const action=controls.command(project,live.sessionId,
+          next=>controlWindowsRuntime(host.db,host.pin,live,next));
         if(action!=='OPEN'){
           revokeStreams();
           const snapshot=store.inspect();
@@ -432,6 +460,12 @@ export function openWindowsBusiness({root,key,binding,clientSid,read,observe}) {
       }
       if(project.action==='begin')need(ownerEnabled()&&(persistent?streamsValid():this.status().acceptsDevelopmentJobs)&&
         project.task?.platform==='windows','WINDOWS_ADMISSION_CLOSED','AUTH');
+      const submission=persistent && (project.action==='begin'||project.action==='commit');
+      const instance=project.instance;
+      if(submission && instance!==undefined){
+        need(uuid(instance),'INVALID_FIELDS');
+        delete project.instance;
+      }
       if(project.action==='commit'){
         const current=projects.local({action:'status',uploadId:project.uploadId},false);
         if(current.jobId) {
@@ -448,6 +482,7 @@ export function openWindowsBusiness({root,key,binding,clientSid,read,observe}) {
       }
       const result=projects.local(project,['begin','put'].includes(project.action)?accepting():valid(),
         persistent&&(project.action==='begin'?{requestId:request.requestId}:true));
+      if(submission)controls.submitted(instance);
       if(persistent && (project.action==='begin'||project.action==='put') && Date.now()-uploadActivity>10000) {
         uploadActivity=Date.now();
         controlWindowsRuntime(host.db,host.pin,live,'OPEN',uploadActivity);

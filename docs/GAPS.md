@@ -1,6 +1,6 @@
-# Deployment limits in V3.0.4
+# Deployment limits in V3.0.7
 
-V3.0.4 inherits the deployment limits of public V3.0.2. See the [maintenance backlog](maintenance/BACKLOG.md). The following restrictions apply to installation and activation. Independent first-site trust enrollment is planned for V3.1.0. Until it has been qualified, do not use historical migration records or bypass prerequisites on a blank host.
+V3.0.7 inherits the deployment limits of public V3.0.4 (and V3.0.2). See the [maintenance backlog](maintenance/BACKLOG.md). The following restrictions apply to installation and activation. Independent first-site trust enrollment is planned for V3.1.0. Until it has been qualified, do not use historical migration records or bypass prerequisites on a blank host.
 
 | Area | Recovered or verified | Before deployment |
 | --- | --- | --- |

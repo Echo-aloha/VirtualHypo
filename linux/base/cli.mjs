@@ -2,7 +2,7 @@
 import fs from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { projectCall, projectDownload, nodes, submit, lookup, call } from './src/access.mjs';
-import { scopeFromEnv } from './src/service-config.mjs';
+import { ownerPolicy, scopeFromEnv } from './src/service-config.mjs';
 
 const [command,arg,id,...extra]=process.argv.slice(2);
 try {
@@ -10,6 +10,14 @@ try {
   let data;
   if (command==='nodes' && arg===undefined) data=await nodes();
   else if (command==='node' && arg && !id) data=await call(arg,'nodeStatus');
+  else if (command==='harness-gate') {
+    const { runCliGateCommand } = await import('./src/harness-gate.mjs');
+    data = await runCliGateCommand({
+      argv: [arg, id, ...extra],
+      role: projectPlatform,
+      readOwnerPolicy: ownerPolicy
+    });
+  }
   else if(command==='submit'&&arg&&!extra.length&&(!id||id==='--wait')){
     const started=performance.now();
     const input=JSON.parse(await fs.readFile(arg,'utf8'));

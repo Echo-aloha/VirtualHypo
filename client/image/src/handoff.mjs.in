@@ -1,0 +1,67 @@
+// The unprivileged client only observes. Only a provisioned writer can reserve,
+// settle or retire. No credentials, project path or job payload goes to Gate.
+import {spawnSync} from 'node:child_process';
+import {setTimeout as pause} from 'node:timers/promises';
+import {performance} from 'node:perf_hooks';
+import {failure} from './local-protocol.mjs';
+const gate='@@VH_HOST_ROOT_1@@\\VirtualHypoV3-Handoff\\Gate.exe';
+
+export function handoff(role,op,token='-',binding='-'){
+  // Gate returns CONTENDED only before opening the exclusive handle.
+  // Keep the synchronous call within its original 2600 ms budget.
+  const end=performance.now()+2600;
+  for(let attempt=0;;attempt++){
+    const left=Math.floor(end-performance.now());
+    if(left<1)return 'CONTENDED';
+    const result=spawnSync(gate,[role,op,token,binding,String(process.pid)],{
+      windowsHide:true,encoding:'ascii',timeout:left,maxBuffer:256,
+      env:{SystemRoot:process.env.SystemRoot}});
+    const code=result.stdout?.trim();
+    if([0,2].includes(result.status)&&code==='FENCED')throw failure('HANDOFF_FENCED');
+    if(result.error || result.status!==0)throw failure('HANDOFF_UNKNOWN');
+    if(op==='reserve'&&role==='linux'&&code==='REBOOT')return code;
+    if(!['OK','WAIT','CAPACITY','CONTENDED'].includes(code))throw failure('HANDOFF_UNKNOWN');
+    if(code!=='CONTENDED'||attempt>=2||end-performance.now()<1000)return code;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,40*(attempt+1));
+  }
+}
+export function requireTurn(...args){
+  const code=handoff(...args);
+  if(code!=='OK')throw failure('HANDOFF_'+code);
+}
+
+// Delay only before acceptance. The same deadline covers input capture,
+// resource fallback and wake. The last 30 s are reserved for upload/response.
+export async function waitTurn(role,end,signal,recheck,op='probe',io={}){
+  const now=io.now??(()=>performance.now());
+  let last='WAIT';
+  for(let ms=600;;ms=Math.min(3000,ms*2)){
+    signal?.throwIfAborted();
+    recheck?.();
+    if(now()>=end)throw Object.assign(failure('HANDOFF_'+last),{
+      diagnostic:{stage:'BEFORE_WAKE',delivery:'NONE',admission:'NOT_SENT',continueSameKey:true}});
+    last=(io.test??handoff)(role,op);
+    if(last==='OK')return;
+    await (io.sleep??pause)(Math.min(ms,Math.max(1,end-now())),undefined,{signal});
+  }
+}
+
+// Only current-boot releases authenticated by the existing ProjectStore may
+// publish idle. Unbound uploads, missing receipts and interrupted ACKs stay busy.
+export function delivered(projects,view){
+  if(!projects.boot||view.slot||view.queued.length||!['READY','CLOSED'].includes(view.node.eligibility)||view.node.power!=='RUNNING'||view.node.agentHealth!=='HEALTHY'||projects.busy())return false;
+  const rows=projects.db.prepare("SELECT job,phase,meta FROM uploads WHERE sid=? AND (phase<>'RELEASED' OR json_extract(meta,'$.session')=?)")
+    .all(projects.sid,projects.session);
+  return rows.length>0 && rows.every(({job,phase,meta})=>{
+    if(!job||phase!=='RELEASED')return false;
+    const data=JSON.parse(meta);
+    if(data.session!==projects.session||data.boot!==projects.boot)return false;
+    const {job:facts,receipt}=projects.store.get(projects.sid,job);
+    if(facts.jobId!==job||facts.disputed||facts.phase!=='CLOSED')return false;
+    if(data.reason==='NOT_STARTED')return !facts.attemptId && facts.execution==='NOT_STARTED' &&
+      facts.cleanup==='NOT_REQUIRED' && ['FAILED','CANCELLED'].includes(facts.verdict);
+    return data.reason==='DELIVERED' && ['PASSED','FAILED','CANCELLED','TIMED_OUT'].includes(facts.verdict) &&
+      facts.cleanup==='CONFIRMED' && receipt?.success===true && receipt.processesZero===true &&
+      receipt.protectedRootVerified===true && receipt.targetBinding?.jobId===job;
+  });
+}

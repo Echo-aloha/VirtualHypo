@@ -6,9 +6,9 @@
     "component": {
       "type": "application",
       "name": "VirtualHypo",
-      "version": "3.0.4",
+      "version": "3.0.7",
       "bom-ref": "virtualhypo",
-      "description": "VirtualHypo V3.0.4. External dependencies and tools for acquisition, unchanged since the previous snapshot. No installed site inventory.",
+      "description": "VirtualHypo V3.0.7. Public source dependency inventory. Runtime lock entries, panel build lock entries and external prerequisites are listed separately. No site inventory.",
       "licenses": [
         {
           "license": {
@@ -3719,6 +3719,5090 @@
       "name": "Windows IMAPI2FS",
       "scope": "excluded",
       "description": "System-provided COM dependency for seed media creation."
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/aix-ppc64",
+      "name": "@esbuild/aix-ppc64",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/aix-ppc64@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "10A5F74309A1CF578C74426892100BAF46220F496140DC03AA43D8C8F8624B02AB87BFF82918D0734E2C67C75BFB90D55676752E66CD0C8D6E00C3C45019D03E"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/aix-ppc64/-/aix-ppc64-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/aix-ppc64"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/android-arm",
+      "name": "@esbuild/android-arm",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/android-arm@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8DB3D7BC1E188F6C8157B1D47C4D8A1DEE06257E75429942375A466D88EFB320996D09A27ACDBD12825B90473EBD8B94E68E3901F427DFBBD99725F2E1827C45"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/android-arm/-/android-arm-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/android-arm"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/android-arm64",
+      "name": "@esbuild/android-arm64",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/android-arm64@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "EB674F647A485F3BC285FBDF2C9A30DEAE5D0ED88D324C224733F295209FAE22EF65EAB46B56D60A1AC6C7F05B51B3F03ABB1628C9FC89D4A5964973072F9D81"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/android-arm64/-/android-arm64-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/android-arm64"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/android-x64",
+      "name": "@esbuild/android-x64",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/android-x64@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "C7956930E0E77950DBEF43D85765503A621452206D6370F798F046F0DC559390A882779886447B326337C91FEE31D2132EB0B59A5FCD575AE3E1B309BB2F4C0A"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/android-x64/-/android-x64-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/android-x64"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/darwin-arm64",
+      "name": "@esbuild/darwin-arm64",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/darwin-arm64@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "E6572476A7AE04F94A530BE80972202360FDFC00663EADD1769EC87CBEF4DFDDD881A012B7BB5B8EEDC073E78F562DCA0C7E8DD91A9E3DF1E75E4683B58F5F93"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/darwin-arm64/-/darwin-arm64-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/darwin-arm64"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/darwin-x64",
+      "name": "@esbuild/darwin-x64",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/darwin-x64@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "AD89D7ACA717B93ED9F962F92BDF348D515DBD52A1087854C2277E743610A47FAABBE4DE7DCA2688C009A48882D84337463B6AD2C3B74AD315FFEDF0DCCCB2A9"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/darwin-x64/-/darwin-x64-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/darwin-x64"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/freebsd-arm64",
+      "name": "@esbuild/freebsd-arm64",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/freebsd-arm64@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "078F0FA9E0AC1203ADCCC13619B34CDABA14DBD00C4EE38837DD5DB0C3B7D2DF98762B37CFFDCD8288F98619EC3924B03734BEE89A69A96B2E853A7A13CDA5DB"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/freebsd-arm64/-/freebsd-arm64-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/freebsd-arm64"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/freebsd-x64",
+      "name": "@esbuild/freebsd-x64",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/freebsd-x64@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8CE0432B95C48C0E26E4824ADDBA40405F7F2DE96EFD9F5971D85344B7F871A8E507EF151211454635A07F2DCCD4EE2B3B6190FDBD9D2F00941A9885FDE01335"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/freebsd-x64/-/freebsd-x64-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/freebsd-x64"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/linux-arm",
+      "name": "@esbuild/linux-arm",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/linux-arm@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4644FF6176014D250BA37F9A7FC21BD32907F2ED8C061E7BA3BABF0C0B37953265C95424810BE5ACF4E78C8CF344F4326AFC6D3ED7E0D04A29BC3C88B748F5AC"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-arm/-/linux-arm-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/linux-arm"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/linux-arm64",
+      "name": "@esbuild/linux-arm64",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/linux-arm64@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4593C7068C57B8D9CF40EF6BBE38798DD9119958B392D913ED3083903990D16D92C07227282015F79191BAF752BC0EF0E153307C28D488FC038B464EE8D7DEF4"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-arm64/-/linux-arm64-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/linux-arm64"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/linux-ia32",
+      "name": "@esbuild/linux-ia32",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/linux-ia32@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "180E3C68A364C900DB7772AD929958593D74D82E6C9FF1194D8E1744E93138D82BB873D4EF697E816F857C5F2D7F67058DE1DA45B5A93986BFB91073FD7AB53E"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-ia32/-/linux-ia32-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/linux-ia32"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/linux-loong64",
+      "name": "@esbuild/linux-loong64",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/linux-loong64@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "6B83CEAEE34CDA85AC0F858ABC148428622259017C7D9380B327073ADE8906967E24DDA7D891FD580BF9E923B2BBD5F922A023A9220F4DA264A8DF05ED7390E5"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-loong64/-/linux-loong64-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/linux-loong64"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/linux-mips64el",
+      "name": "@esbuild/linux-mips64el",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/linux-mips64el@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "29A6D3E48E92B62AC67C8CF414C825D48F91D47EF71A9D287CBF40DE71B78BF718149CCA1E1A2E055E5558AD424A02AF55A1B8AB544DA424D1D8BB93541DDF23"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-mips64el/-/linux-mips64el-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/linux-mips64el"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/linux-ppc64",
+      "name": "@esbuild/linux-ppc64",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/linux-ppc64@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "811B0BE31EB0B061C646A86D23E89FA4DFEFA4E15342D9DBB2EA54179479613020FB2FE529E9584758576E705DCC38C66CC6235492C94DDD8E16631EC0083095"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-ppc64/-/linux-ppc64-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/linux-ppc64"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/linux-riscv64",
+      "name": "@esbuild/linux-riscv64",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/linux-riscv64@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "84BDB92DBC4ED503A7806CEED94E71797B715DC5BEFC6BCC3777A300DA9793167FA29C9201932B73EF4B63F5B28C06A7E35BA7AD1DD8AE6B53B14A704FAE889D"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-riscv64/-/linux-riscv64-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/linux-riscv64"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/linux-s390x",
+      "name": "@esbuild/linux-s390x",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/linux-s390x@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "DA4F20A3C61CBB529BE3ABC47A586ED6FA843FE51E4558F6CD8D694AE3DD82F6DDE72900C3CD8BAEBA36F2F5D4AD19B312C515D0DCC27F9E3201120AF2BD1F77"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-s390x/-/linux-s390x-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/linux-s390x"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/linux-x64",
+      "name": "@esbuild/linux-x64",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/linux-x64@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "873CE79800CFB7E3A6B18CF0D44137DDC700F873DD22A88246AEDC41E2F5265AB681BD7E3B258190C0AB606049FACC55CEF7B664911579E3DB2CCDA2108652C4"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/linux-x64"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/netbsd-arm64",
+      "name": "@esbuild/netbsd-arm64",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/netbsd-arm64@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "6FAA6AB6B41D8A0641C19C409F55296B3122B2FC1A203BDD6CC6E6AE5CBB7034CC167C3FFB7955C7109318EAE43D59EC608A2C2495C0B082C6F577104BE62EEB"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/netbsd-arm64/-/netbsd-arm64-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/netbsd-arm64"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/netbsd-x64",
+      "name": "@esbuild/netbsd-x64",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/netbsd-x64@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "39F6AD90BA23AFA53E58DE440D8BA8421B4CFB5C5CA3EFFA152CC9267B96894C3979572271BC8ADDDAB911E57F4074F5BB2E86A038466C5A69AD4887518820AF"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/netbsd-x64/-/netbsd-x64-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/netbsd-x64"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/openbsd-arm64",
+      "name": "@esbuild/openbsd-arm64",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/openbsd-arm64@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "005BA88CC413C40CFBE45A3C89D55CAA84161072171516CE7354EB55C15280266D41F49D735457801DED8CE9FF92B44710D501E23D346DF1A3CA5DA626B537EC"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/openbsd-arm64/-/openbsd-arm64-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/openbsd-arm64"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/openbsd-x64",
+      "name": "@esbuild/openbsd-x64",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/openbsd-x64@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "F80D4D2667CCF16343BF908B550609E4FB21B919BFE1C23A58C6518356F2D46C0F2103C24ECD462C4507C22890193E730DDC8B89133F9751B43EFE7882FB4A22"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/openbsd-x64/-/openbsd-x64-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/openbsd-x64"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/openharmony-arm64",
+      "name": "@esbuild/openharmony-arm64",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/openharmony-arm64@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "F8AAEF61BFC2F3303D094FE0D2C47AC36441C3B20673927604F9DCDDD61CE552711C2485D7234CC535792D0EC6B8AB5E41766DB298C56E2B96E7F74E8FB1F863"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/openharmony-arm64/-/openharmony-arm64-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/openharmony-arm64"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/sunos-x64",
+      "name": "@esbuild/sunos-x64",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/sunos-x64@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8A492D221141CD036DFD00F238BE7CD2D8BDFB998BFD865E50F294DA2BC6B468DD4D8A2ACFA8CE6E3EA738C7E1012A52E0653843F0A587542DC5602F71829A98"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/sunos-x64/-/sunos-x64-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/sunos-x64"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/win32-arm64",
+      "name": "@esbuild/win32-arm64",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/win32-arm64@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "EF24616C7BCFA92A51515ED0DB456E0F06E35B99083304C7A69B6E53357E000E3A9223F37B967BAA0B7A08B08ADE9585AC778D7C377554A8323F83BE9E0D7B08"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/win32-arm64/-/win32-arm64-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/win32-arm64"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/win32-ia32",
+      "name": "@esbuild/win32-ia32",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/win32-ia32@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4A6C0A5DEE951C8C9961B04B26B84EA0225107F675B5C9339A04CB7C560E7E9300C7ADC124468BF44C48F31EEFD2800EDD987A0FF3A2D60571118AF9A1408587"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/win32-ia32/-/win32-ia32-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/win32-ia32"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@esbuild/win32-x64",
+      "name": "@esbuild/win32-x64",
+      "version": "0.27.7",
+      "purl": "pkg:npm/%40esbuild/win32-x64@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "E7A8620093E1C10D51E22FB6D45545ED5F24483E73653747715B9114C5B4867EF9DEF55F40DF31971E2E38F4F8C68187D19FE85404EE47CD808AA4930C8A5A1E"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@esbuild/win32-x64/-/win32-x64-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@esbuild/win32-x64"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@hono/node-server",
+      "name": "@hono/node-server",
+      "version": "2.1.12",
+      "purl": "pkg:npm/%40hono/node-server@2.1.12",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3A08E550EE691543CD4587F298376D79FC94672CC3F1C11FE4FB296F22FFCF2A68269427255A64965AD5039D8952120CE2D7B87FB6ADA269AAF61AA28F832A1D"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@hono/node-server/-/node-server-2.1.12.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@hono/node-server"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@modelcontextprotocol/ext-apps",
+      "name": "@modelcontextprotocol/ext-apps",
+      "version": "1.7.5",
+      "purl": "pkg:npm/%40modelcontextprotocol/ext-apps@1.7.5",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4E33C7D92DB2E541062A1988EBE5C616EA9FA8E578A697B5C7A0C0DEDC6751A116920B40E06E6FA35E2318A15999E81D919D47E1030BCAE8CBBE853504476702"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@modelcontextprotocol/ext-apps/-/ext-apps-1.7.5.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@modelcontextprotocol/ext-apps"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@modelcontextprotocol/sdk",
+      "name": "@modelcontextprotocol/sdk",
+      "version": "1.32.2",
+      "purl": "pkg:npm/%40modelcontextprotocol/sdk@1.32.2",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "496B15B47FF4BD42D2412B6867AC711F62B4F4B8BC7D7613302EB865EA2009DA59DD74A2D5E08F381C95D4EA6E271B88DCE7261E1A2C0D66328A2D3BB693EC2F"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@modelcontextprotocol/sdk/-/sdk-1.32.2.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@modelcontextprotocol/sdk"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/@standard-schema/spec",
+      "name": "@standard-schema/spec",
+      "version": "1.1.0",
+      "purl": "pkg:npm/%40standard-schema/spec@1.1.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "976685CB98C02E19E21B91E0AAB0FA8D72E2FEB516ACABEA37FA89C7ACA826C80A85B95577E8AAA94E110976AF9BF8CF8ADC83A394C2BCA327A632A73AB8B2D3"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@standard-schema/spec/-/spec-1.1.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/@standard-schema/spec"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/accepts",
+      "name": "accepts",
+      "version": "2.0.0",
+      "purl": "pkg:npm/accepts@2.0.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "E5CBE0E82B4AC1F81D995A98D562225CA7374356E446A18B8BED96FFA6A8FBA63B82EFD10B046E021184CE1E41E0A96CCD2B932E0658BAA16AA396C89A334A9E"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/accepts/-/accepts-2.0.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/accepts"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/ajv",
+      "name": "ajv",
+      "version": "8.20.0",
+      "purl": "pkg:npm/ajv@8.20.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4E16E58BE3A53A3FA230F60505505F2773A60809DA4B2367E0CD6FCFD4FA1A46B926DF5B6BF1C8479EA3A32EB9B58EA4C7F142179557341F35F58EFF194AC118"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/ajv/-/ajv-8.20.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/ajv"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/ajv-formats",
+      "name": "ajv-formats",
+      "version": "3.0.1",
+      "purl": "pkg:npm/ajv-formats@3.0.1",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "F2252A979D04511FAE51C7514371C3A9AE84572A3776870BF20E5627714D7169AEEB621B90652E7BFA44C8B056F1518A2AE7133E0A9E92CE1F214D43038CA8C1"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/ajv-formats/-/ajv-formats-3.0.1.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/ajv-formats"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/body-parser",
+      "name": "body-parser",
+      "version": "2.4.0",
+      "purl": "pkg:npm/body-parser@2.4.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "21F93529C2EBC5A1ADD6871C41A81034534D3AA46DD4B16E7A11271C7CC1F19E9C460231454D5305A888B14882740FA0CB93CBED8D485F7D4334A9119B1B578D"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/body-parser/-/body-parser-2.4.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/body-parser"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/body-parser/node_modules/content-type",
+      "name": "content-type",
+      "version": "2.1.0",
+      "purl": "pkg:npm/content-type@2.1.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "9A3ED43D71348DAA9A3ACBA435945411F122D8070BEC2FEFC26C1C1D5D0EF7B78ED44D69C4166ECA3959AF1E6C79368D060D54EBEA37E70A5ADF941F71CFBB6A"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/content-type/-/content-type-2.1.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/body-parser/node_modules/content-type"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/bytes",
+      "name": "bytes",
+      "version": "3.1.2",
+      "purl": "pkg:npm/bytes@3.1.2",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "FCD7FB4F2CD3C7A4B7C9124E6CE015EFDE7AAFC72BDBE3A3F000B976DF3048FDC1400A1E5F9F0DA07C8253C3FCCC690D5D2B634D28BA7F33BA174A4175C61B12"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/bytes/-/bytes-3.1.2.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/bytes"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/call-bind-apply-helpers",
+      "name": "call-bind-apply-helpers",
+      "version": "1.0.2",
+      "purl": "pkg:npm/call-bind-apply-helpers@1.0.2",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4A9D5A6E52748AF0E44B38DC68977112E9CDE7F5EF92C149DAC30115FABAC74AF285057FD9BFCAC057B6D5C329987B4F3928A3F0AF7DFF049FA04B9339B9AE31"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/call-bind-apply-helpers/-/call-bind-apply-helpers-1.0.2.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/call-bind-apply-helpers"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/call-bound",
+      "name": "call-bound",
+      "version": "1.0.4",
+      "purl": "pkg:npm/call-bound@1.0.4",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "FB2B3DF7B53DEA9A382B1FC0069042AA103D12EC49690583420EF6F791F8841A61BF72198346E804ABB0629B78617A7A319E4099942753FB72313951A5A49E8E"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/call-bound/-/call-bound-1.0.4.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/call-bound"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/content-disposition",
+      "name": "content-disposition",
+      "version": "2.0.1",
+      "purl": "pkg:npm/content-disposition@2.0.1",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "7BE1F46571D2598AC4361433C352CFB8FE2817933354A98353A77787196F68F1182CB83AD8CC6D40D3D1C784984AE6094815209D0206E0720DDAD12D36FEC3A2"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/content-disposition/-/content-disposition-2.0.1.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/content-disposition"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/content-type",
+      "name": "content-type",
+      "version": "1.0.5",
+      "purl": "pkg:npm/content-type@1.0.5",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "9D38EA7DC045122A4A7570AFE180D05827E670B64A9BCD65745D29028A53BF2AC51956DC47A3FF54001DE46ECDFB4B53AFC42A894D2D15A743E852B836D27038"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/content-type/-/content-type-1.0.5.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/content-type"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/cookie",
+      "name": "cookie",
+      "version": "0.7.2",
+      "purl": "pkg:npm/cookie@0.7.2",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "CA48B95E72AE7FBE74979D2E193965B7A90A20B6389D0D5E34841AB685C40726797568272AA6E7AA64EB044E41E0DEE5ACC24A436CAD58C8933B6A34BFA130FF"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/cookie/-/cookie-0.7.2.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/cookie"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/cookie-signature",
+      "name": "cookie-signature",
+      "version": "1.2.2",
+      "purl": "pkg:npm/cookie-signature@1.2.2",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0FBEAE53BDEE9525EB0F5517178284D93331555C21B270A07C0C9383D93C3FA2866639572AB38B7B874940A2370718B9C237AC6681572561253560633D931B86"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/cookie-signature/-/cookie-signature-1.2.2.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/cookie-signature"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/cors",
+      "name": "cors",
+      "version": "2.8.6",
+      "purl": "pkg:npm/cors@2.8.6",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "B49B590411C0EAF8C801A17A12721AABA95A0413FD6AAFD8DE8B9526311FA076D105C1C100761C321FF0F0B0EB9363EF20C32AF209A8A5AE43E15F1199BAF11B"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/cors/-/cors-2.8.6.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/cors"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/cross-spawn",
+      "name": "cross-spawn",
+      "version": "7.1.2",
+      "purl": "pkg:npm/cross-spawn@7.1.2",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "F013CADABFAC2960BCB038A74702F0AC532ADA55D3041C33618101F4B882CE77CCBAB3A2E053AF41F96ADD738B186F873DD3125697BE93FB3DEBE02D0C43A03E"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/cross-spawn"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/debug",
+      "name": "debug",
+      "version": "4.4.3",
+      "purl": "pkg:npm/debug@4.4.3",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "446C305A7C10BE455F6AF295B76D8518BC3EC5849DCC04709B4AEEE83853540DEE994E6165CDBC57790EE2CB6062BCAB4E52E9BAF808F468A28E5B408CD6DCA8"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/debug"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/depd",
+      "name": "depd",
+      "version": "2.0.0",
+      "purl": "pkg:npm/depd@2.0.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "83B9C7E8FE9DC838A8268800006A6B1A90AD5489898693E4FEBA02CDD6F77C887AD7FB3F9CFB1F47AA27C8CC2408047F3A50B7C810B49444AF52840402CB08AF"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/depd/-/depd-2.0.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/depd"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/dunder-proto",
+      "name": "dunder-proto",
+      "version": "1.0.1",
+      "purl": "pkg:npm/dunder-proto@1.0.1",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "28837F9C3241411717C3430B561644F62407986EBCA80548060F42AA65188E64088608A3F54E4C16FAEA9142F915BB72CB366E39E3ADD3375E45EE1463B72DF8"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/dunder-proto/-/dunder-proto-1.0.1.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/dunder-proto"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/ee-first",
+      "name": "ee-first",
+      "version": "1.1.1",
+      "purl": "pkg:npm/ee-first@1.1.1",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "58CC26F4B851528F9651A44DFAF46E113A86F3D22066985548D91D16079BEAC4BF1383AB0C837BB78F0201EC121D773A0BC95E7C3F0A29FAF9BD8EB56EB425A3"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/ee-first/-/ee-first-1.1.1.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/ee-first"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/encodeurl",
+      "name": "encodeurl",
+      "version": "2.0.3",
+      "purl": "pkg:npm/encodeurl@2.0.3",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "988B5E60E36211F738C567F6175597A2F87573C9E9CD2D34BCD7A250F770145F909552678BE80DBE9425B4B3108686FCADEC3F6D659CFDB193B94AF41141ADD3"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/encodeurl/-/encodeurl-2.0.3.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/encodeurl"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/es-define-property",
+      "name": "es-define-property",
+      "version": "1.0.1",
+      "purl": "pkg:npm/es-define-property@1.0.1",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "7B79D17E07D4678ACD18BDB7DA05205F4E90372C9ECF4E0A76316B17E2D34683979AB3A014A0E0E0109DB235BC1274FAF5EA9D606991A49C223D560DAC2696DE"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/es-define-property/-/es-define-property-1.0.1.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/es-define-property"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/es-errors",
+      "name": "es-errors",
+      "version": "1.3.0",
+      "purl": "pkg:npm/es-errors@1.3.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "65FE47D8AC6DDB18D3BDB26F3F66562C4202C40EA3FA1026333225CA9CB8C5C060D6F2959F1F3D5B2D066D2FA47F9730095145CDD0858765D20853542D2E9CB3"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/es-errors/-/es-errors-1.3.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/es-errors"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/es-object-atoms",
+      "name": "es-object-atoms",
+      "version": "1.1.2",
+      "purl": "pkg:npm/es-object-atoms@1.1.2",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "1D6701A0DE8D8A57AAB52C9D2B616A1DB4BF2E80DDDA9AAB9D01CBC89CC18F890EA7F932D8C58C37AF78C4E7E42BCFD29D4B16D831FB11FC9597274A0AC9B567"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/es-object-atoms/-/es-object-atoms-1.1.2.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/es-object-atoms"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/esbuild",
+      "name": "esbuild",
+      "version": "0.27.7",
+      "purl": "pkg:npm/esbuild@0.27.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "231A626D38F25679AB210A396AA3690A0A00080FDD4CA2D39613078A154785D9312B23CED6E041B61BA64F4ADD1E672C93DB8CA272164B49B81658D6CC82E1DF"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/esbuild/-/esbuild-0.27.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/esbuild"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/escape-html",
+      "name": "escape-html",
+      "version": "1.0.3",
+      "purl": "pkg:npm/escape-html@1.0.3",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3624AEA59E0E7AE1B0AFAF251887B29BF92C219309A1D506392099FC54A74F172B7A46EFAAB81D53194938CA628DA299563009AD6AC6B3FE89CBC38CBB28FDA3"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/escape-html/-/escape-html-1.0.3.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/escape-html"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/etag",
+      "name": "etag",
+      "version": "1.8.1",
+      "purl": "pkg:npm/etag@1.8.1",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "6882F9171EE66B055ADF4D1A976067104E2236FA35A844F12EB3C8FE8D392FBCFA828EDF0B0D49E844266CAE05989D804BB920545FCA1195AE7C17DD0A531C3E"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/etag/-/etag-1.8.1.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/etag"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/eventsource",
+      "name": "eventsource",
+      "version": "3.0.7",
+      "purl": "pkg:npm/eventsource@3.0.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0914F5593CAE4280FBEF5196E7A5C464543F66849F5A27756A52860D832692DDB297C517AD5478A6CA6A58D11CA8ABD523383A3C096D5A3C5C4923EB6E803888"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/eventsource/-/eventsource-3.0.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/eventsource"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/eventsource-parser",
+      "name": "eventsource-parser",
+      "version": "3.1.1",
+      "purl": "pkg:npm/eventsource-parser@3.1.1",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "10A375BCA00C719F0C95832968DBB137A47DC9A9331FAB9A8C7707553A96273BEEE695B0F43CA16CFDF91C7F0C54143E7598C07C3C64F80F0D891F4A59A5E2C9"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/eventsource-parser/-/eventsource-parser-3.1.1.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/eventsource-parser"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/express",
+      "name": "express",
+      "version": "5.3.0",
+      "purl": "pkg:npm/express@5.3.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "A82AB2D714A86AE831383E085476F5656764BC21765B7684DA890AA2E5A3F15C09FB3B6C912897A019C2489A9F293F9C54F261B89A9EF582DB638DB9F99874D2"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/express/-/express-5.3.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/express"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/express-rate-limit",
+      "name": "express-rate-limit",
+      "version": "8.7.6",
+      "purl": "pkg:npm/express-rate-limit@8.7.6",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "74984E115ABAE69906743BCCD6CC3FC3C15B6530BECEF6DF2B9DEC5BFEF05CB9C868DC3AA7D943F51E63CFCED3D5703238AAF153C2020E589B5BD56F959F69E1"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/express-rate-limit/-/express-rate-limit-8.7.6.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/express-rate-limit"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/express/node_modules/content-type",
+      "name": "content-type",
+      "version": "2.1.0",
+      "purl": "pkg:npm/content-type@2.1.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "9A3ED43D71348DAA9A3ACBA435945411F122D8070BEC2FEFC26C1C1D5D0EF7B78ED44D69C4166ECA3959AF1E6C79368D060D54EBEA37E70A5ADF941F71CFBB6A"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/content-type/-/content-type-2.1.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/express/node_modules/content-type"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/fast-deep-equal",
+      "name": "fast-deep-equal",
+      "version": "3.1.3",
+      "purl": "pkg:npm/fast-deep-equal@3.1.3",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "7F7A90F68432F63D808417BF1FD542F75C0B98A042094FE00CE9CA340606E61B303BB04B2A3D3D1DCE4760DCFD70623EFB19690C22200DA8AD56CD3701347CE1"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/fast-deep-equal/-/fast-deep-equal-3.1.3.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/fast-deep-equal"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/fast-uri",
+      "name": "fast-uri",
+      "version": "3.1.9",
+      "purl": "pkg:npm/fast-uri@3.1.9",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "852FF45ADDD86B4E37A0A5ECD2C231ACCA4A4084D784C2C8AD500A2978B8828CC60BDBFB6115959D7219CE334F4CED3633D05DC4B096A8AD7245780DCE257225"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/fast-uri/-/fast-uri-3.1.9.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/fast-uri"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/finalhandler",
+      "name": "finalhandler",
+      "version": "2.1.1",
+      "purl": "pkg:npm/finalhandler@2.1.1",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4BC2A866045937E6B9ACDC2A4F195965E3E34FFE1C9E6D11395EF42DE7511D9D29F2EF5F4480F484951942990A2F3AE8F0B7E60BCB31DB76D8EAD54DC6FF2940"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/finalhandler/-/finalhandler-2.1.1.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/finalhandler"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/forwarded",
+      "name": "forwarded",
+      "version": "0.2.0",
+      "purl": "pkg:npm/forwarded@0.2.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "6EE446D1FA41B511D24C238049EEA10F6E7CB44B9B16844B6F864D03A3713151CDC3680E7301E8F70C9A6E5CCCCCE039CFDC40F4BD4A36393F36DE8C4FD698A3"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/forwarded/-/forwarded-0.2.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/forwarded"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/fresh",
+      "name": "fresh",
+      "version": "2.0.0",
+      "purl": "pkg:npm/fresh@2.0.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "471FD6C9C67AD0739AA8B2808BA70744A288EF3C566C9DF53219ED9ADC0CA1A4DE17B5C51FD861069F2F21368C89D7E58D143A7985822A46932BECA45491CFD8"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/fresh/-/fresh-2.0.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/fresh"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/function-bind",
+      "name": "function-bind",
+      "version": "1.1.2",
+      "purl": "pkg:npm/function-bind@1.1.2",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ED71CDC47EEA5FDC46E66230C6486E993A31FCC21135C3A00EBC56B0CB76A40AF6DD61E9E8CAD194DEC50521690A9AFEA153B417BE38894811F369C931F1B648"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/function-bind/-/function-bind-1.1.2.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/function-bind"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/get-intrinsic",
+      "name": "get-intrinsic",
+      "version": "1.3.0",
+      "purl": "pkg:npm/get-intrinsic@1.3.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "F5F4A349AA2CFDF448548A7EC5226513A95FC21112ECB36D29A08121A987B23AF69DAD418800493E8D263A38F3F062435116AB9823C6A9A89583999F8DBF7C09"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/get-intrinsic/-/get-intrinsic-1.3.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/get-intrinsic"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/get-proto",
+      "name": "get-proto",
+      "version": "1.0.1",
+      "purl": "pkg:npm/get-proto@1.0.1",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "B1349F063A17069F3D26F20A21E7EAC3B53608279BB1CEF892263A6B0886A202ADA1219B823604FC6FFE97DB05DCC5853CD73D21CA0E0B83837CA1DFC459A9D2"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/get-proto/-/get-proto-1.0.1.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/get-proto"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/gopd",
+      "name": "gopd",
+      "version": "1.2.0",
+      "purl": "pkg:npm/gopd@1.2.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "65429187AFE4505A0089302D4D83D9277870F70371C7E04804E8A39E51BD3E7AC9B027128ECD70CB20FABC9A5A62D827CC3ACA6114AA7F738EE917DAF77C6C46"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/gopd/-/gopd-1.2.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/gopd"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/has-symbols",
+      "name": "has-symbols",
+      "version": "1.1.0",
+      "purl": "pkg:npm/has-symbols@1.1.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "D5C0CD77027625AA2199BDEC8383A629A301C2E0B8F2C6278B91D4C360EFB02F0B8C64CB2BD87E79BD57E91CAE3877B8853D142C25BAF22A26863528294AA53D"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/has-symbols/-/has-symbols-1.1.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/has-symbols"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/hasown",
+      "name": "hasown",
+      "version": "2.0.4",
+      "purl": "pkg:npm/hasown@2.0.4",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4F651B7DB044177DB089EA5722C3254D6F7E743602EB0321FEDFEF600E2DB8E30AA96CFF9F7BEBD4D152C508B23FECE4DA65ECA0C03F8BFEEA57A2CABADD6DD4"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/hasown/-/hasown-2.0.4.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/hasown"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/hono",
+      "name": "hono",
+      "version": "4.13.27",
+      "purl": "pkg:npm/hono@4.13.27",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "E42EB05F83F7788A50A44EDB2CDBB9103F74E2AF4EACA3CFE03917065BBF3C05B6D37DF6B6D4E2FDB6D917D8F93C2EB483B8E44B17BA04ECE407A5CB722AB699"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/hono/-/hono-4.13.27.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/hono"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/http-errors",
+      "name": "http-errors",
+      "version": "2.0.1",
+      "purl": "pkg:npm/http-errors@2.0.1",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "E056D17405FE6D2766A3801416E4B458D88FCFC36016DFABF138603569A5AE3423B7543B651F7ECD395C7B6F39F71E0A497AF022C69E4EA0E82909AD3FCA4B99"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/http-errors/-/http-errors-2.0.1.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/http-errors"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/iconv-lite",
+      "name": "iconv-lite",
+      "version": "0.7.3",
+      "purl": "pkg:npm/iconv-lite@0.7.3",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "20A5E9BC8CE39C2F574C051B54170C7C64B410F6885ED5BABFECEBF91469FA1A942C4A68D28C196B1EB0C91C0F3896D66F38D8B29430BAC4EC7D5AF489F878B9"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/iconv-lite/-/iconv-lite-0.7.3.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/iconv-lite"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/inherits",
+      "name": "inherits",
+      "version": "2.0.4",
+      "purl": "pkg:npm/inherits@2.0.4",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "93FBC6697E3F6256B75B3C8C0AF4D039761E207BEA38AB67A8176ECD31E9CE9419CC0B2428C859D8AF849C189233DCC64A820578CA572B16B8758799210A9EC1"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/inherits/-/inherits-2.0.4.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/inherits"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/ip-address",
+      "name": "ip-address",
+      "version": "10.7.7",
+      "purl": "pkg:npm/ip-address@10.7.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "1DED79AC0B388E2A79004033ED733D2FE4BA63C2C13080E3E987B06D8B897E60E73822966FEDD32CE1A71C50530085BBC299B9A21B59F97CA8E4F11A1BE3B6BD"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/ip-address/-/ip-address-10.7.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/ip-address"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/ipaddr.js",
+      "name": "ipaddr.js",
+      "version": "1.9.1",
+      "purl": "pkg:npm/ipaddr.js@1.9.1",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "D0A23FEB4EF1A31493A07EC68CDD457D26CBA14D3E6ED4E2723B1049642587F859CA437C2A998C7FBB98C0F5B747E6A467A47FC35F199574870585E26143CEDE"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/ipaddr.js/-/ipaddr.js-1.9.1.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/ipaddr.js"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/is-promise",
+      "name": "is-promise",
+      "version": "4.0.0",
+      "purl": "pkg:npm/is-promise@4.0.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "86FA6823A928AE124C9DE8F6F3975283A9EED7E7BABB1B3BCC6DC16009B96F2A83B2024D5B0C7333ACFA8998808104784C9DF42660533B0A99530DD69721F701"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/is-promise/-/is-promise-4.0.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/is-promise"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/isexe",
+      "name": "isexe",
+      "version": "2.0.0",
+      "purl": "pkg:npm/isexe@2.0.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "447C4C2E9F659CA1C61D19E0F5016144231B600715A67EBDB2648672ADDFDFAC638155564E18F8AAA2DB4CB96AED2B23F01F9F210D44B8210623694AB3241E23"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/isexe/-/isexe-2.0.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/isexe"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/jose",
+      "name": "jose",
+      "version": "6.3.1",
+      "purl": "pkg:npm/jose@6.3.1",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "9A4F77897FB11B16062EB1380A551943B7A37C122BE813BC659274FEC14794C000D6524946455337578E39FF8E587BD7E9DD321008B1C723CE13B3FAA1984E12"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/jose/-/jose-6.3.1.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/jose"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/json-schema-traverse",
+      "name": "json-schema-traverse",
+      "version": "1.0.0",
+      "purl": "pkg:npm/json-schema-traverse@1.0.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "34CF3F3FD9F75E35E12199F594B86415A0024CE5114178D6855E0103F4673AFF31BE0AADAA9017F483B89914314B1D51968E2DAB37AA6F4B0E96BB9A3B2DDDBA"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/json-schema-traverse/-/json-schema-traverse-1.0.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/json-schema-traverse"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/json-schema-typed",
+      "name": "json-schema-typed",
+      "version": "8.0.2",
+      "purl": "pkg:npm/json-schema-typed@8.0.2",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "7D08685DD72F737576F31EC2EC132CE0FE7E90D96051445EDA39944F54FFFE8051303AEACB540F7A52629B0646A3B1E0F553D5DC4415E419EAE216C5CB6BDEB4"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/json-schema-typed/-/json-schema-typed-8.0.2.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/json-schema-typed"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/math-intrinsics",
+      "name": "math-intrinsics",
+      "version": "1.1.0",
+      "purl": "pkg:npm/math-intrinsics@1.1.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "FC85ED6F0124E474CFC84C32297EA11A4617C4CF676E3EB807E8A55499C2FD1E81D291F91B85776F4A556CBEC3063E2D921040A696D05257FA17A5E5F4B1EED6"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/math-intrinsics/-/math-intrinsics-1.1.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/math-intrinsics"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/media-typer",
+      "name": "media-typer",
+      "version": "1.1.1",
+      "purl": "pkg:npm/media-typer@1.1.1",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "CB3DF145A1B6D1CEBF04ECEF6280DA1AD3E61AC72CED88AF22D64412A7BA19BC0D7C7BB1BBD60D9AF9C490CCCA95D006638FFCD2945C41165212786ABA4F57B9"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/media-typer/-/media-typer-1.1.1.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/media-typer"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/merge-descriptors",
+      "name": "merge-descriptors",
+      "version": "2.0.0",
+      "purl": "pkg:npm/merge-descriptors@2.0.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4A7937D785796B214B869DDF914444B9BE96B6305F3DD08F6352E7F3FF26BA7B8BBA2621B000600555ACA33006F8C58C6D512F71D7296E2F51EF0C36DA5F50DE"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/merge-descriptors/-/merge-descriptors-2.0.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/merge-descriptors"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/mime-db",
+      "name": "mime-db",
+      "version": "1.54.0",
+      "purl": "pkg:npm/mime-db@1.54.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "694E4426E20DD960DE982700A76BC505FA7F9B810085626750D492C348B1B3BFE45DB77A3E0EB8126C0990D745841F1A5ADD6C1F60935EB2F1A3F880195DE83D"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/mime-db/-/mime-db-1.54.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/mime-db"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/mime-types",
+      "name": "mime-types",
+      "version": "3.0.2",
+      "purl": "pkg:npm/mime-types@3.0.2",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2DB833764D21E23BA843D7C22975B86F2D1426A8FE9CE3AB23D309D6C4A3E2723C688D9EA35AA6BD01227B8543D6096C4B6E749F5E4BB16B18B42BA0892B52E4"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/mime-types/-/mime-types-3.0.2.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/mime-types"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/ms",
+      "name": "ms",
+      "version": "2.1.3",
+      "purl": "pkg:npm/ms@2.1.3",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "E85973B9B4CB646DC9D9AFCD542025784863CEAE68C601F268253DC985EF70BB2FA1568726AFECE715C8EBF5D73FAB73ED1F7100EB479D23BFB57B45DD645394"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/ms"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/negotiator",
+      "name": "negotiator",
+      "version": "1.1.0",
+      "purl": "pkg:npm/negotiator@1.1.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "34C3C144C2608901E36DDF29846DD579B771E246751F5DB5ADB97922432A78EB1A869B41F412A8FDDEE8277CD35EA4E06A09F66D694D497921D10506337D5162"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/negotiator/-/negotiator-1.1.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/negotiator"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/negotiator/node_modules/content-type",
+      "name": "content-type",
+      "version": "2.1.0",
+      "purl": "pkg:npm/content-type@2.1.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "9A3ED43D71348DAA9A3ACBA435945411F122D8070BEC2FEFC26C1C1D5D0EF7B78ED44D69C4166ECA3959AF1E6C79368D060D54EBEA37E70A5ADF941F71CFBB6A"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/content-type/-/content-type-2.1.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/negotiator/node_modules/content-type"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/object-assign",
+      "name": "object-assign",
+      "version": "4.1.1",
+      "purl": "pkg:npm/object-assign@4.1.1",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "AC98134279149C7D6C170F324FA552537CC3DEC5A6BBAB19848B1E63C557F8646EDCFE85EC5BBE24D0E85DF9251256CB2529DCDC55101D57B8714E618FE05C52"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/object-assign/-/object-assign-4.1.1.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/object-assign"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/object-inspect",
+      "name": "object-inspect",
+      "version": "1.14.0",
+      "purl": "pkg:npm/object-inspect@1.14.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "215807365A7F8F0417DBBD7E5F3A2AF4B64D4D65F164AF9C10EAC604E0715CD6E7EDF6A99D9F93B3A4D532034EB807B3C06DB076D9CC5FDEED4CF2BA5449EE39"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/object-inspect/-/object-inspect-1.14.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/object-inspect"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/on-finished",
+      "name": "on-finished",
+      "version": "2.4.2",
+      "purl": "pkg:npm/on-finished@2.4.2",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "013594BF7F3B8BE9CB0F8F44883A0E7EDE6C71FDF656C773DE4B6B4091BD6E2EE344599A5D3B2CBF2BE3D4499E295560BDEB1BA94B6F410BDA4B64E94EE90065"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/on-finished/-/on-finished-2.4.2.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/on-finished"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/once",
+      "name": "once",
+      "version": "1.4.0",
+      "purl": "pkg:npm/once@1.4.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "94D689808FB643951140191C7042874D038F697754C67659125413658D0C15402E684A9ED44F8DCAF81DCFF688C8D8BA67D3333B976FD47F27E7CFC610BA77FB"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/once/-/once-1.4.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/once"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/parseurl",
+      "name": "parseurl",
+      "version": "1.3.3",
+      "purl": "pkg:npm/parseurl@1.3.3",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0A2C9E3B1153FC96723799B4CFD3DF5F0E1208127A4B2833D43A65D30AA39610C418604FD469EC51510BD29EB78681B57DC8F77C7CA75E2F4D60EE2758E2FEA9"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/parseurl/-/parseurl-1.3.3.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/parseurl"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/path-key",
+      "name": "path-key",
+      "version": "3.1.1",
+      "purl": "pkg:npm/path-key@3.1.1",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "A2399E374A9DFB2D23B3312DA18E3CAF43DEAB97703049089423AEE90E5FE3595F92CC17B8AB58AE18284E92E7C887079B6E1486AC7EE53AA6D889D2C0B844E9"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/path-key/-/path-key-3.1.1.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/path-key"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/path-to-regexp",
+      "name": "path-to-regexp",
+      "version": "8.4.2",
+      "purl": "pkg:npm/path-to-regexp@8.4.2",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "A9172E21D3FAF4D3E6E2A6C008AF9A0E8808E42043322D6329ED2BCB9AD2409CFC2552EC0BB8D5F17A622631912CBA25DCDF91E6284661CACF2D39E8EA901D04"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/path-to-regexp/-/path-to-regexp-8.4.2.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/path-to-regexp"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/pkce-challenge",
+      "name": "pkce-challenge",
+      "version": "5.0.2",
+      "purl": "pkg:npm/pkce-challenge@5.0.2",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "BC2739E3EAB221F282E5ED94376F0064A125C2A8CB20D822215DD1288F290EEF774E368026807742B80CCC4068BB2F3238AB175577408A73B5400AC97FDC7958"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/pkce-challenge/-/pkce-challenge-5.0.2.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/pkce-challenge"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/proxy-addr",
+      "name": "proxy-addr",
+      "version": "2.0.8",
+      "purl": "pkg:npm/proxy-addr@2.0.8",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "E679F1D321B2554718EADF519D6700456B704FD1750FC3BDAEDD3C86D3EF9DDE3D5B522066D98B921BBD59F333423D5C1718C720EE9CA279D43555B993B015C9"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/proxy-addr/-/proxy-addr-2.0.8.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/proxy-addr"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/qs",
+      "name": "qs",
+      "version": "6.17.2",
+      "purl": "pkg:npm/qs@6.17.2",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "6EFA42D7F140C82B3D378CCEA2EE527CA1DFCB31270DA74DBACA4C98128553B7A7C54E8CC760CCB438576AF06CD86DD20B54A9C8384990E93922720830C124B3"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/qs/-/qs-6.17.2.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/qs"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/range-parser",
+      "name": "range-parser",
+      "version": "1.3.0",
+      "purl": "pkg:npm/range-parser@1.3.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "85E9369854293EE2381350412AB4ADA3E054DDEDF1E31B9AAEC6E2C2BDFE95FEE9E388EEBC5315D171564003F7C54CAA5C0E11AD72C8A1A49419B4ADD39E9933"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/range-parser/-/range-parser-1.3.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/range-parser"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/raw-body",
+      "name": "raw-body",
+      "version": "3.0.2",
+      "purl": "pkg:npm/raw-body@3.0.2",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2B9CD08C3965C5691FED9E7125D574FC1D164CDAB1EAFC46EF4CC9138374901B382E8BE6118589CD01B10BD6D2F5100ABB76E0338D25ADDE73A0B275D8C43904"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/raw-body/-/raw-body-3.0.2.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/raw-body"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/require-from-string",
+      "name": "require-from-string",
+      "version": "2.0.2",
+      "purl": "pkg:npm/require-from-string@2.0.2",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "5DFD2759EE91B1ECE214CBBE029F5B8A251B9A996AE92F7FA7EEF0ED85CFFC904786B5030D48706BEBC0372B9BBAA7D9593BDE53FFC36151AC0C6ED128BFEF13"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/require-from-string/-/require-from-string-2.0.2.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/require-from-string"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/router",
+      "name": "router",
+      "version": "2.3.0",
+      "purl": "pkg:npm/router@2.3.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "6E9A3045F1A310F7BCB7D47A7C92338709B2086017C0ABF1054B20266F9B26E93075C5A65176CCA3BA76DB0EDA6264013D04D430DA8C577F585F490CA2EDF3F3"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/router/-/router-2.3.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/router"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/safer-buffer",
+      "name": "safer-buffer",
+      "version": "2.1.2",
+      "purl": "pkg:npm/safer-buffer@2.1.2",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "619A372BCD920FB462CA2D04D4440FA232F3EE4A5EA6749023D2323DB1C78355D75DEBDBE5D248EEDA72376003C467106C71BBBDCC911E4D1C6F0A9C42B894B6"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/safer-buffer/-/safer-buffer-2.1.2.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/safer-buffer"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/send",
+      "name": "send",
+      "version": "1.2.1",
+      "purl": "pkg:npm/send@1.2.1",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "D609D97FB0C572821C6A34E34F08F0B838F3BB3E0F3DC6364AD28F96C180435F981F6D08455AC169749699D8E8C1327ABBC45CD353E860E1875DF3F599871935"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/send/-/send-1.2.1.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/send"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/serve-static",
+      "name": "serve-static",
+      "version": "2.2.1",
+      "purl": "pkg:npm/serve-static@2.2.1",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "C515C19F4A4FA904D54220BCC3242B2ACD8C3A55F6E334343CE19A8F492E96DBE8382B2D050339CAF3A1015494C0E32342D4EFB0F5A83421DF3C6C1A6902614F"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/serve-static/-/serve-static-2.2.1.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/serve-static"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/setprototypeof",
+      "name": "setprototypeof",
+      "version": "1.2.0",
+      "purl": "pkg:npm/setprototypeof@1.2.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "1392C35FB5ABA7CE4A8A5E5B859BF8EA3F2339E6E82AAE4932660CDE05467461FCC45A4F59750CB0DAE53830AB928C4C11E362FD7648C2E46F6385CDC18309A7"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/setprototypeof/-/setprototypeof-1.2.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/setprototypeof"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/shebang-command",
+      "name": "shebang-command",
+      "version": "2.0.0",
+      "purl": "pkg:npm/shebang-command@2.0.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "907C6BDB366962D766ACDD6A0E3AEB5FF675AD1D641BC0F1FA09292B51B87979AF5ECC26704D614D6056614CE5ADA630D7FC99A7A62E0D8EFB62DBDB3747660C"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/shebang-command/-/shebang-command-2.0.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/shebang-command"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/shebang-regex",
+      "name": "shebang-regex",
+      "version": "3.0.0",
+      "purl": "pkg:npm/shebang-regex@3.0.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "EFEF9D161B5CC77DF9DEE05AABC0C347836EC417AD0730BB6503A19934089C711DE9B4AB5DD884CB30AF1B4ED9E3851874B4A1594C97B7933FCA1CFC7A471BD4"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/shebang-regex/-/shebang-regex-3.0.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/shebang-regex"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/side-channel",
+      "name": "side-channel",
+      "version": "1.1.1",
+      "purl": "pkg:npm/side-channel@1.1.1",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "EB1E9D2BACC97694F3178B1078D631C2DBC1CDFE848381AD95EB12F781CEBD3B9D51EC8AD965C06887E60E0B32B2562B441785225B22E78018B05194BA19AFAD"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/side-channel/-/side-channel-1.1.1.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/side-channel"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/side-channel-list",
+      "name": "side-channel-list",
+      "version": "1.0.1",
+      "purl": "pkg:npm/side-channel-list@1.0.1",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "9A39FFD1B8BFA145118DCE5797B21A5A2FCE24926E9AEA0915025F0C3C8EE3AFA1056B1F69533AE53047AB67A864187397D11C8713A28E991B442F12541414D3"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/side-channel-list/-/side-channel-list-1.0.1.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/side-channel-list"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/side-channel-map",
+      "name": "side-channel-map",
+      "version": "1.0.1",
+      "purl": "pkg:npm/side-channel-map@1.0.1",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "5428C235F80CB1BCB7B53768D369DB8ED33F7B0ADAEA33C79A94E17A7913621F291BDB9C67FD4FF12A38BB814605E93F063A4E56C0C23282C0FE2B8128815744"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/side-channel-map/-/side-channel-map-1.0.1.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/side-channel-map"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/side-channel-weakmap",
+      "name": "side-channel-weakmap",
+      "version": "1.0.2",
+      "purl": "pkg:npm/side-channel-weakmap@1.0.2",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "58F4BF1EF1D04D89C78AC2E8F4C72A0473899361641CEFED969BE5772AE77A6E1A790A7885A8B7832B61B3083AA74D684A84E5E7CADCA621408C5D9BAF6024D8"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/side-channel-weakmap/-/side-channel-weakmap-1.0.2.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/side-channel-weakmap"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/statuses",
+      "name": "statuses",
+      "version": "2.0.2",
+      "purl": "pkg:npm/statuses@2.0.2",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0EF132E795770C1EEE927468FB888E193E5F3F5B2547CC10A2155D9278A064F32932CB5A289416870898040089137525DA94E70138A18416274616501C606247"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/statuses/-/statuses-2.0.2.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/statuses"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/toidentifier",
+      "name": "toidentifier",
+      "version": "1.0.1",
+      "purl": "pkg:npm/toidentifier@1.0.1",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "A39B123CA12483F0C840D987E37574FEE7AB2EBA7355E764521F2D18DBDA797A5FA6EC2329E9E54A8C7FD8EFC14E5654B447BE246EECE58844CFAD3C3E500744"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/toidentifier/-/toidentifier-1.0.1.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/toidentifier"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/type-is",
+      "name": "type-is",
+      "version": "2.1.0",
+      "purl": "pkg:npm/type-is@2.1.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "7DA607C346A705B73F916177CC54C49F14853801945FD1856CE06D86F0DD2EC22512858E14EB52D3380289063022C90BF6219764BDE40170FC3A86781A63004C"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/type-is/-/type-is-2.1.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/type-is"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/type-is/node_modules/content-type",
+      "name": "content-type",
+      "version": "2.1.0",
+      "purl": "pkg:npm/content-type@2.1.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "9A3ED43D71348DAA9A3ACBA435945411F122D8070BEC2FEFC26C1C1D5D0EF7B78ED44D69C4166ECA3959AF1E6C79368D060D54EBEA37E70A5ADF941F71CFBB6A"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/content-type/-/content-type-2.1.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/type-is/node_modules/content-type"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/unpipe",
+      "name": "unpipe",
+      "version": "1.0.0",
+      "purl": "pkg:npm/unpipe@1.0.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "A63CB66D8852B2E7F05A52B03DCFA5DDC37BFB0B8994AEAECF461D2443A54036E5EA3A3F6253E2E266FC6A0524542F0117B57C36ECDEC8F36A464B00DE1CED29"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/unpipe/-/unpipe-1.0.0.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/unpipe"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/vary",
+      "name": "vary",
+      "version": "1.1.2",
+      "purl": "pkg:npm/vary@1.1.2",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "04D19B58B7DDD1E50F69B8645D4566D23F2EBAF444C93879A2F45AFDDCA8C3F06A01B649C82FB97D4F88CD03B39802B362A6110084A8461750AF778867F3D7AA"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/vary/-/vary-1.1.2.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/vary"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/which",
+      "name": "which",
+      "version": "2.0.2",
+      "purl": "pkg:npm/which@2.0.2",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "04B2374E5D535B73EF97BD25DF2AB763AE22F9AC29C17AAC181616924A8CB676D782B303FB28FBAE15B492E103C7325A6171A3116E6881AA4A34C10A34C8E26C"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/which/-/which-2.0.2.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/which"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/wrappy",
+      "name": "wrappy",
+      "version": "1.0.2",
+      "purl": "pkg:npm/wrappy@1.0.2",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "9784A9FC346C7A8AFDC0BE84BD5DBE4EE427EB774C90F8D9FECA7D5E48214C46D5F4A94F4B5C54B19DEEEFF2103B8C31B5C141E1B82940F45C477402BDECCF71"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/wrappy/-/wrappy-1.0.2.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/wrappy"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/zod",
+      "name": "zod",
+      "version": "4.6.7",
+      "purl": "pkg:npm/zod@4.6.7",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "83C5B60F6914E9AF2E9ED734E777D7D6E5412B333BCAA0315BFDF3C24F37FBA472176F9228EB95F9CD30043854C335753DA19AA66647FAB99C5333DFFB7086C2"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/zod/-/zod-4.6.7.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/zod"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "panel/node_modules/zod-to-json-schema",
+      "name": "zod-to-json-schema",
+      "version": "3.25.2",
+      "purl": "pkg:npm/zod-to-json-schema@3.25.2",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3BF3E07E7A53D712920DE4184827D12391B2DE13DFF7598A543B982D41D924C883169B6F3F8D4C4A75A87E6F1D9C29B4DB9E9935F64833B0D2CEE48C0059E31C"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/zod-to-json-schema/-/zod-to-json-schema-3.25.2.tgz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "virtualhypo:lockFile",
+          "value": "tools/build-panel/package-lock.json"
+        },
+        {
+          "name": "virtualhypo:lockPath",
+          "value": "node_modules/zod-to-json-schema"
+        },
+        {
+          "name": "virtualhypo:direct",
+          "value": "false"
+        }
+      ]
     }
   ]
 }

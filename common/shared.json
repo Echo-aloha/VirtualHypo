@@ -1,7 +1,7 @@
 [
   {
     "stored": "base/cli.mjs",
-    "sha256": "92F8B2ACBA1CDC15D99C9D235A91BDF7487F09C55BEEF11B7663CEEB11D02F5E",
+    "sha256": "11EF1D2892D2806EB49F1150359945BBDA951657095D57B0B66035937896684E",
     "roles": [
       "linux",
       "client"
@@ -17,7 +17,7 @@
   },
   {
     "stored": "base/mcp.mjs",
-    "sha256": "01247BFE832187014F36D7B432F7B1FCDCAFE615D169E6F241DFCC05CDCF9D9A",
+    "sha256": "4587501496988BE33FB98DB65ACB0D906C599917C7600BE8C31D0F3B476806A1",
     "roles": [
       "linux",
       "client"
@@ -204,6 +204,15 @@
     ]
   },
   {
+    "stored": "base/src/harness-gate.mjs",
+    "sha256": "524FE788E2665E68426DF98AFE0B2E46E85BC1823E79971EFD0F7A066E9CEAC7",
+    "roles": [
+      "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
     "stored": "base/src/linux-domain.mjs",
     "sha256": "0DBC013A1C5F8EEF0B552A4DEB942F2EA4539B847C65C011B08F05C83A8FC09D",
     "roles": [
@@ -241,6 +250,14 @@
     "sha256": "B1D1C212873F7FC7C92EA9F97234B5C323EBEA1B29D0CA0D0D0AB7E8C1760D8A",
     "roles": [
       "windows",
+      "linux",
+      "client"
+    ]
+  },
+  {
+    "stored": "base/src/panel-control.mjs",
+    "sha256": "D497C6035677A675B83D4483B5CE7AA0AAEEDF8DCD9AEFD1DC7E097518DA0DC5",
+    "roles": [
       "linux",
       "client"
     ]

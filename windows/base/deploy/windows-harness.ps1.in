@@ -1,7 +1,8 @@
 #requires -Version 7.0
-[CmdletBinding()]
+[CmdletBinding(PositionalBinding=$false)]
 param(
-    [ValidateSet('Enroll','Check','CLI','MCP')][string]$Mode,
+    [Parameter(Position=0)][ValidateSet('Enroll','Check','CLI','MCP')][string]$Mode,
+    [ValidatePattern('^[a-z0-9][a-z0-9_-]{0,31}$')][string]$Harness,
     [Parameter(ValueFromRemainingArguments)][string[]]$ClientArguments
 )
 
@@ -74,9 +75,16 @@ if($Mode -cin 'CLI','MCP'){
     # The client loads the demand path before the SYSTEM lifecycle can verify the release.
     $clientFiles='build\node.exe',$entry,'deploy\windows-harness.ps1',
         'src\access.mjs','src\windows-demand.mjs','src\er-lifecycle.mjs','src\local-protocol.mjs',
-        'src\service-config.mjs','src\e-profile.mjs','src\request.mjs','src\task-model.mjs',
+        'src\service-config.mjs','src\harness-gate.mjs','src\e-profile.mjs','src\request.mjs','src\task-model.mjs',
         'src\project-client.mjs','src\project-model.mjs','src\windows-file-stream.mjs','src\windows-package-acceptance.mjs'
     if($Mode -ceq 'CLI'){$clientFiles+='src\dev-policy.mjs'}
+    if($Mode -ceq 'MCP'){
+        $clientFiles+='ui\panel.html'
+        $uiDir=Join-Path $app 'ui'
+        if((Test-Path -LiteralPath $uiDir) -and ((Get-Item -LiteralPath $uiDir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)){
+            throw 'WINDOWS_HARNESS_RELEASE'
+        }
+    }
     if((Get-Item -LiteralPath (Join-Path $app 'src') -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){
         throw 'WINDOWS_HARNESS_RELEASE'
     }
@@ -101,6 +109,10 @@ try {
     $start.UseShellExecute=$false
     $start.WorkingDirectory=(Get-Location).ProviderPath
     $start.ArgumentList.Add((Join-Path $app $entry))
+    if($Mode -ceq 'MCP' -and $Harness){
+        $start.ArgumentList.Add('--harness')
+        $start.ArgumentList.Add($Harness)
+    }
     foreach($arg in $ClientArguments){$start.ArgumentList.Add($arg)}
     foreach($name in @($start.Environment.Keys)){
         if($name -ieq 'VH3_WINDOWS_DOMAIN_TOKEN'){$null=$start.Environment.Remove($name)}

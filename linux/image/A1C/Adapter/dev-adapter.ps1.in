@@ -7,6 +7,50 @@ $common='@@VH_HOST_ROOT_3@@\@@VH_NAMESPACE_4@@\Adapter\dev-common.ps1'
 if((Get-FileHash -LiteralPath $common).Hash -cne '@@VH_HEX_5@@'){throw 'COMMON'}
 . $common
 $tools=$PSScriptRoot
+function LinuxTurn([string]$action) {
+    # Only exit 0 + CONTENDED proves that Decide was never entered.
+    $budget=[Diagnostics.Stopwatch]::StartNew()
+    for($retry=0;;$retry++){
+        if($retry -and $action -ceq 'off'){
+            $s=FixedRegistration Linux
+            Need ($s.State -eq 'Stopped' -and $s.ExitCode -eq 0 -and !(Test-Path $active) -and
+                !(Test-Path $powerPending) -and (InventoryD).State -eq 'Off' -and !$pending.IsCompleted) 'LINUX_HANDOFF_FENCED_OFF'
+        }
+        if($retry -and $budget.ElapsedMilliseconds -ge 5000){throw ("LINUX_HANDOFF_CONTENDED_"+$action.ToUpperInvariant())}
+        $key="$($pin.controllerEpoch).$($pin.controllerInstanceId)"
+        $reply=& "$env:ProgramFiles\VirtualHypoV3-Handoff\Gate.exe" linux $action $key $pin.controllerEpoch $PID
+        if($action -ceq 'boot' -and $LASTEXITCODE -eq 0 -and $reply -cmatch '^RECHECK:([a-f0-9-]{36}):([a-f0-9-]{36}):([a-f0-9]{32}\.[a-f0-9]{32})$'){
+            $bootProof=$Matches[3]
+            # Hyper-V on this host accepts a single GUID per -Id.
+            $ids=@([guid]::ParseExact($Matches[1],'D'),[guid]::ParseExact($Matches[2],'D'))
+            if($ids[0] -ne $vmId -or $ids[0] -eq $ids[1] -or [guid]::Empty -in $ids){throw 'HANDOFF_REBOOT_UNCONFIRMED'}
+            foreach($id in $ids){
+                $one=@(Get-VM -Id $id -ErrorAction Stop)
+                if($one.Count -ne 1 -or $one[0].Id -ne $id -or $one[0].State -ne 'Off'){throw 'HANDOFF_REBOOT_UNCONFIRMED'}
+            }
+            $reply=& "$env:ProgramFiles\VirtualHypoV3-Handoff\Gate.exe" linux boot '-' $bootProof $PID
+        }
+        if($LASTEXITCODE -eq 0 -and $reply -cmatch '^VERIFY:([a-f0-9-]{36}):([0-9]+)$'){
+            $revision='verified.'+$Matches[2]
+            $peer=Get-VM -Id ([guid]$Matches[1]) -ErrorAction Stop
+            if($peer.State -ne 'Running' -or $peer.DynamicMemoryEnabled -or $peer.MemoryAssigned -ne 8GB){
+                $reply='WAIT'
+            }else{
+                $reply=& "$env:ProgramFiles\VirtualHypoV3-Handoff\Gate.exe" linux power $key $revision $PID
+                if($reply -clike 'VERIFY:*'){$reply='WAIT'}
+            }
+        }
+        if($LASTEXITCODE -ne 0 -or $reply -isnot [string] -or $reply -cnotin 'OK','WAIT','CAPACITY','CONTENDED'){
+            $failure=if($LASTEXITCODE -in 0,2 -and $reply -ceq 'FENCED'){'FENCED'}else{'UNKNOWN'}
+            throw ("LINUX_HANDOFF_{0}_{1}" -f $failure,$action.ToUpperInvariant())
+        }
+        if($reply -cne 'CONTENDED'){return $reply}
+        if($retry -ge 5 -or $budget.ElapsedMilliseconds -ge 5000){
+            throw ("LINUX_HANDOFF_CONTENDED_{0}" -f $action.ToUpperInvariant())
+        }
+        Start-Sleep -Milliseconds ([Math]::Min(320,80*($retry+1)))
+    }
+}
 $logName='adapter.log'
 $allowed=@{Linux=sid $linuxSid}
 $active="$root\pending.json"
@@ -273,6 +317,7 @@ function PowerRequest($q){
  if($q.op -eq 'ensure'){
   $floor=if($v.State -eq 'Off'){9GB}else{4GB}
   $capacity=((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory*1KB -ge $floor -and (Get-PSDrive @@VH_HOST_DRIVE_9001@@).Free -ge 60GB)
+  if($capacity -and $v.State -eq 'Off'){$capacity=(LinuxTurn power) -ceq 'OK'}
   if($capacity -and $v.State -eq 'Off'){
    Need (!(Test-Path $active)) 'UNRESOLVED'
    Protection
@@ -764,6 +809,7 @@ try{
  # Hash under the original read lock before accepting the first 30s power RPC.
  $cold=[Diagnostics.Stopwatch]::StartNew()
  $diskTiming=[ordered]@{adapterInitMs=$initializing.ElapsedMilliseconds}
+ Need ((LinuxTurn boot) -ceq 'OK') 'HANDOFF_REBOOT'
  Record 'DISK_READY_BEGIN check=InventoryD'
  $null=InventoryD $diskTiming
  DemandGrant
@@ -783,6 +829,7 @@ try{
    if(!$stoppedAt){$stoppedAt=NowMs;$serviceStoppedAt=[Diagnostics.Stopwatch]::StartNew();continue}
    if((NowMs)-$stoppedAt -lt 8000 -or (Test-Path $active) -or (Test-Path $powerPending)){continue}
    if((InventoryD).State -eq 'Off' -and (FixedRegistration Linux).State -eq 'Stopped' -and !$pending.IsCompleted){
+    Need ((LinuxTurn off) -ceq 'OK') 'HANDOFF_RETIRE'
     Record "IDLE_EXIT epoch=$($pin.controllerEpoch) observedStoppedMs=$($serviceStoppedAt.ElapsedMilliseconds)"
     exit 0
    }
@@ -802,7 +849,7 @@ try{
 }catch{
  if($root -and (Test-Path $root)){
   $code=$_.Exception.Message
-  if($code -cnotin 'HOST_RELEASE','HOST_RELEASE_PIN','PROTECTION','F_DRIFT','INSTALLED_HASH','REGISTRATION','WORKER_IDENTITY'){$code='UNCLASSIFIED'}
+  if($code -cnotmatch '^LINUX_HANDOFF_(CONTENDED|FENCED|UNKNOWN)_(BOOT|POWER|OFF)$' -and $code -cnotin 'HOST_RELEASE','HOST_RELEASE_PIN','PROTECTION','F_DRIFT','INSTALLED_HASH','REGISTRATION','WORKER_IDENTITY'){$code='UNCLASSIFIED'}
   Record "ADAPTER_EXIT code=$code line=$($_.InvocationInfo.ScriptLineNumber) type=$($_.Exception.GetType().Name) inner=$($_.Exception.GetBaseException().GetType().Name) hr=$($_.Exception.GetBaseException().HResult)"
  }
  if(!(Test-Path $grantFile) -or (Test-Path "$root\revoked") -or (Test-Path "$linux\config\dev.revoked")){exit 0}

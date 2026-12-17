@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "role": "windows",
-  "source": "VirtualHypo-3.0.4-windows-first-build",
+  "source": "VirtualHypo-3.0.7-windows-first-build",
   "files": [
     {
       "path": "base/guest/windows/AppContainerIdentity.cs",
@@ -308,14 +308,14 @@
       "path": "image/cli.mjs",
       "stored": "image/cli.mjs",
       "kind": "selected-source",
-      "digest": "925E3CF5A7D13F46603E52034C8B287A05AA3E43EEAF7AA6F198CDB65C5BB9CE",
+      "digest": "3557BF13A7B6FFD7C852E7EB2AA877D6F21F5FA260E68F6B3F2DA567DB9FD1BF",
       "tokens": []
     },
     {
       "path": "image/mcp.mjs",
       "stored": "image/mcp.mjs",
       "kind": "selected-source",
-      "digest": "D3885E35EDED3BA13D40C97A0815E227A81F875788B1DF60C8A63C264146C995",
+      "digest": "953D12215CD31A2E8AD1627ABF2BA87A61A78C0641C828B4C248799E7317FC07",
       "tokens": []
     },
     {
@@ -387,7 +387,7 @@
       "path": "image/src/scheduler.mjs",
       "stored": "image/src/scheduler.mjs",
       "kind": "selected-source",
-      "digest": "B80EEE9D125A8458F643437C39AA2032650A9512F92BC06B199E29221AEEF7CF",
+      "digest": "47AE23287BAEB19FEC722CD1DC47A0EFE49B288D3504072AEAFA222D53B47BFD",
       "tokens": []
     },
     {
@@ -462,7 +462,7 @@
       "path": "image/src/project-client.mjs",
       "stored": "image/src/project-client.mjs.in",
       "kind": "selected-source",
-      "digest": "6FA8EC12DDEBB142E01F40AE487A8A52677EFE65E4CDF7B1A9989D2F123B8059",
+      "digest": "07C579E12B119CAA8266DF63D56EF9CB7E6E1D37567CBB94B24FC0AD06604567",
       "tokens": [
         "@@VH_HOST_ROOT_1@@"
       ]
@@ -571,7 +571,7 @@
       "path": "image/deploy/windows-g1.ps1",
       "stored": "image/deploy/windows-g1.ps1.in",
       "kind": "selected-source",
-      "digest": "5A43857F90F250660353CFCC61615E9CAC499339CAAD3A1A3CF792D78644839C",
+      "digest": "0826715714537EBEA8D57D4915900BE1BC7705F29C73CB045E4A04B160128E37",
       "tokens": [
         "@@VH_GUID_1@@",
         "@@VH_LOCATION_2@@",
@@ -604,7 +604,7 @@
       "path": "image/deploy/windows-job-state.mjs",
       "stored": "image/deploy/windows-job-state.mjs.in",
       "kind": "selected-source",
-      "digest": "A7FC4C3B456789A0D199A01E7F8FF0622687BAA3741171DC8DCCAE90A44EE7F2",
+      "digest": "5F1742FCAC0D5971217D151D070D880FB4CC85889DA241311A73D5340236352E",
       "tokens": [
         "@@VH_HOST_ROOT_1@@",
         "@@VH_HOST_ROOT_2@@",
@@ -615,7 +615,7 @@
       "path": "image/deploy/windows-open-session.ps1",
       "stored": "image/deploy/windows-open-session.ps1.in",
       "kind": "selected-source",
-      "digest": "F970157B2034902C08063CCA1A1B57CD9BA559E971AEF6228DD868D717A1A0A2",
+      "digest": "BEECA8D7960342BF1C979FB9A38EAF8A1B179C5ECF518BECC6C1FD018FB08FBA",
       "tokens": [
         "@@VH_HOST_ROOT_1@@",
         "@@VH_HOST_ROOT_2@@",
@@ -632,7 +632,7 @@
       "path": "image/deploy/windows-run-automatic.ps1",
       "stored": "image/deploy/windows-run-automatic.ps1.in",
       "kind": "selected-source",
-      "digest": "D0584453B25DEB87940BF6F6B4DC96E24D536787C8F1220F36EE0C992606764D",
+      "digest": "CAE179BA7D0D86CC5F00F93E99E0D3B1FF1BAAD443A08EFDC86924168569CC81",
       "tokens": [
         "@@VH_HOST_ROOT_1@@",
         "@@VH_HOST_ROOT_2@@",
@@ -671,7 +671,7 @@
       "path": "image/src/access.mjs",
       "stored": "image/src/access.mjs.in",
       "kind": "selected-source",
-      "digest": "F5984FDFE7E9D2480C0CAA3868563CB993377A7E7C228A684DFA5D8C3B8B5B91",
+      "digest": "E2AABED0B0BC480212D5D67A4BB7D850FC8D5C37B6CE3B02F74767D42855ED25",
       "tokens": [
         "@@VH_HOST_ROOT_1@@"
       ]
@@ -680,7 +680,7 @@
       "path": "image/src/windows-authority.mjs",
       "stored": "image/src/windows-authority.mjs.in",
       "kind": "selected-source",
-      "digest": "A7D1F20A6BF8E3E8F754E4EBA10E65021E4A58232040E8247415FE8A02FF0182",
+      "digest": "839917A6639989DCCF491C5438C8B92B7DA0181EAA1C4FF8331960CE007F3256",
       "tokens": [
         "@@VH_HOST_ROOT_1@@",
         "@@VH_HOST_ROOT_2@@",
@@ -691,14 +691,14 @@
       "path": "image/src/windows-business.mjs",
       "stored": "image/src/windows-business.mjs",
       "kind": "selected-source",
-      "digest": "7F94555E1A3A1F7B160F8991C7D45E5875E00ED8AABBB006B9191220338753AE",
+      "digest": "1AF62B1E037950018BB2AD1CBA9E307724AADF2679557D5F799958C24968F4E6",
       "tokens": []
     },
     {
       "path": "image/src/windows-demand.mjs",
       "stored": "image/src/windows-demand.mjs.in",
       "kind": "selected-source",
-      "digest": "599B44B911D4302B399AEC6DD812D10B2DF305B869B2FF8AB64E42EE87EC1D1F",
+      "digest": "7059190DAE9AE48322CEF4BF0943C7B735B625A70326413EEA7FD32EE9294666",
       "tokens": [
         "@@VH_HOSTNAME_1@@",
         "@@VH_HOST_ROOT_2@@",
@@ -736,7 +736,7 @@
       "path": "image/deploy/windows-runtime-reset.ps1",
       "stored": "image/deploy/windows-runtime-reset.ps1.in",
       "kind": "selected-source",
-      "digest": "1B9F0165916029A56A08D4FDF065358EFD4451653849799FD0ECD62E5C0B8339",
+      "digest": "35DCB6D91B4FF1614258AC71C879297FDAB3868B39E0D3DAFB7B5D716D42BB04",
       "tokens": [
         "@@VH_HOST_ROOT_1@@",
         "@@VH_HOST_ROOT_2@@",
@@ -759,7 +759,7 @@
       "path": "image/deploy/windows-harness.ps1",
       "stored": "image/deploy/windows-harness.ps1.in",
       "kind": "selected-source",
-      "digest": "E3BF22C4086FCF3071FF44F15126C2648AEF22B7FC7295E603126E6967F18799",
+      "digest": "6307BB5129FE2C0675A4AA0B96276812021FDCEC7A7D1844EAC505F82FDF78BC",
       "tokens": [
         "@@VH_HOST_ROOT_1@@",
         "@@VH_GUID_2@@"
@@ -854,6 +854,22 @@
       "digest": "D28EA60870F9D6089983A1DF9387CAB9C4AC992A426990E2967D5430212DBAF5",
       "tokens": [
         "@@VH_SYSTEM_ROOT_1@@"
+      ]
+    },
+    {
+      "path": "image/src/harness-gate.mjs",
+      "stored": "image/src/harness-gate.mjs",
+      "kind": "selected-source",
+      "digest": "C1D205DA8CCAED76026055FB07CE03BB979EE7E698BEBB625163EFCBB2F894FE",
+      "tokens": []
+    },
+    {
+      "path": "image/src/handoff.mjs",
+      "stored": "image/src/handoff.mjs.in",
+      "kind": "selected-source",
+      "digest": "305B471D3B27BCDEAEA4DE0CA3B13172AB6373498FB9980A59ACC5192C07F347",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@"
       ]
     }
   ]

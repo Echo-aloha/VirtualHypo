@@ -1,5 +1,7 @@
 # Security review and reporting
 
+Use an independent host for VH development, regression and authorized offline repair. Never submit VH maintenance as ordinary work. Ordinary projects may not bypass isolation by falling back to the host. Archive recovery verifies the protected DACL, explicit SYSTEM and Administrators entries, masks and flags. Only the equivalent AutoInherited control bit may differ.
+
 **Scope.** The source review is supplemented by limited maintenance acceptance at one existing site. The package retains platform-specific admission, service peer checks, manifest verification, task restrictions, offline exchange, cleanup and recovery evidence. Reversible template changes were checked against the frozen inputs. Static inspection does not establish absence of defects or validate a deployed system.
 
 | Boundary | Review outcome and required control |

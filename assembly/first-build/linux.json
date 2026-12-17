@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "role": "linux",
-  "source": "VirtualHypo-3.0.4-linux-first-build",
+  "source": "VirtualHypo-3.0.7-linux-first-build",
   "files": [
     {
       "path": "base/guest/d_agent.py",
@@ -172,7 +172,7 @@
       "path": "image/A1C/Adapter/dev-adapter.ps1",
       "stored": "image/A1C/Adapter/dev-adapter.ps1.in",
       "kind": "bound-source",
-      "digest": "17B10218AD134578212FF7CB0EA830C861EAD986A136CDEA33720E70B5E8DB8A",
+      "digest": "1F177E17D1E8515362FD3271A077EB77649446B68326BE68D3591072C6004B3C",
       "tokens": [
         "@@VH_HOST_ROOT_1@@",
         "@@VH_NAMESPACE_2@@",
@@ -244,14 +244,14 @@
       "path": "image/Controller/cli.mjs",
       "stored": "image/Controller/cli.mjs",
       "kind": "selected-source",
-      "digest": "92F8B2ACBA1CDC15D99C9D235A91BDF7487F09C55BEEF11B7663CEEB11D02F5E",
+      "digest": "11EF1D2892D2806EB49F1150359945BBDA951657095D57B0B66035937896684E",
       "tokens": []
     },
     {
       "path": "image/Controller/mcp.mjs",
       "stored": "image/Controller/mcp.mjs",
       "kind": "selected-source",
-      "digest": "01247BFE832187014F36D7B432F7B1FCDCAFE615D169E6F241DFCC05CDCF9D9A",
+      "digest": "5B293422715BA0D2DE8AE38DA0C97FEC0F7DA915E0A511E6B8EB76223DAF134C",
       "tokens": []
     },
     {
@@ -272,7 +272,7 @@
       "path": "image/Controller/src/access.mjs",
       "stored": "image/Controller/src/access.mjs.in",
       "kind": "selected-source",
-      "digest": "DC8575ACC552F19FB1766D54863E8BDD02C15D85F700F5EEEF04EFC4A5BD1950",
+      "digest": "BA64EF8FD05EFD0E9B10DFFDCA62EC145687E879AC89F8257B468475889C7330",
       "tokens": [
         "@@VH_HOST_ROOT_1@@"
       ]
@@ -303,7 +303,7 @@
       "path": "image/Controller/src/dev-demand.mjs",
       "stored": "image/Controller/src/dev-demand.mjs.in",
       "kind": "bound-source",
-      "digest": "708486F891655C40BA6634EC7F56643EDF1E4BDCB385798001E328EAD06920CF",
+      "digest": "2A27EEA234A0E16564504375EDF80742369808D74A664587E57A26C48F15F740",
       "tokens": [
         "@@VH_SYSTEM_ROOT_1@@",
         "@@VH_SYSTEM_ROOT_2@@",
@@ -325,7 +325,7 @@
       "path": "image/Controller/src/dev-service.mjs",
       "stored": "image/Controller/src/dev-service.mjs.in",
       "kind": "bound-source",
-      "digest": "A0B8245CE7D1EB072671D29D7EC9EE02DBC886651E9A7FD7B4F6DF1C268BCF65",
+      "digest": "77F2D6B3CC086AD6D0055A31A729DB25F61B87608E1A2C9E77FD7FB4F12762CA",
       "tokens": [
         "@@VH_HOST_ROOT_1@@",
         "@@VH_NAMESPACE_2@@",
@@ -421,7 +421,7 @@
       "path": "image/Controller/src/project-client.mjs",
       "stored": "image/Controller/src/project-client.mjs.in",
       "kind": "selected-source",
-      "digest": "6BF21BCE994810EB2BCD0EF65B5933D315BEFDCF3763BC3837F269C98E59AC2D",
+      "digest": "057F2A7B5B080E4BEA00DCF13059603BC787878C31D24094E631943707D1CB0B",
       "tokens": [
         "@@VH_HOST_ROOT_1@@"
       ]
@@ -458,7 +458,7 @@
       "path": "image/Controller/src/scheduler.mjs",
       "stored": "image/Controller/src/scheduler.mjs",
       "kind": "selected-source",
-      "digest": "799BF537216BF947C907119BA5CA6F581BFE73C247BABC7FF507D413C0A529DB",
+      "digest": "9771B7AFD7F434E17C4512DC7B80287E5E4A0C9223C2B082F4CB7BE80CC3786A",
       "tokens": []
     },
     {
@@ -503,7 +503,7 @@
       "path": "image/Controller/src/task-store.mjs",
       "stored": "image/Controller/src/task-store.mjs.in",
       "kind": "selected-source",
-      "digest": "CE89908CC8DA4A52F16789388687B9371893F47922D6D4E16ADFEC6BBB3601BC",
+      "digest": "E613A0A612A952057B1880968FEAF1B92B02E812DFE2F516454989AE7FBEFF7A",
       "tokens": [
         "@@VH_GUID_1@@",
         "@@VH_GUID_2@@",
@@ -572,6 +572,29 @@
         "@@VH_GUID_3@@",
         "@@VH_SERVICE_ACCOUNT_4@@",
         "@@VH_PROFILE_5@@"
+      ]
+    },
+    {
+      "path": "image/Controller/src/harness-gate.mjs",
+      "stored": "image/Controller/src/harness-gate.mjs",
+      "kind": "selected-source",
+      "digest": "C1D205DA8CCAED76026055FB07CE03BB979EE7E698BEBB625163EFCBB2F894FE",
+      "tokens": []
+    },
+    {
+      "path": "image/Controller/src/panel-control.mjs",
+      "stored": "image/Controller/src/panel-control.mjs",
+      "kind": "selected-source",
+      "digest": "D497C6035677A675B83D4483B5CE7AA0AAEEDF8DCD9AEFD1DC7E097518DA0DC5",
+      "tokens": []
+    },
+    {
+      "path": "image/Controller/src/handoff.mjs",
+      "stored": "image/Controller/src/handoff.mjs.in",
+      "kind": "selected-source",
+      "digest": "56206CDCA1359551808621296A14D82C2512637658230A422A09D28776CB723D",
+      "tokens": [
+        "@@VH_HOST_ROOT_1@@"
       ]
     }
   ]

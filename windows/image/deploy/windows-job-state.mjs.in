@@ -48,13 +48,37 @@ function settled(jobs, session, request, sid, jobId=null, unstarted=false) {
   } finally { jobs.exec('ROLLBACK'); }
 }
 
-function runtimeSettlement(db,current,sid) {
+// A bind fault never excuses independent disk, guest, job or upload evidence.
+function unusedBindFailure(db,current,runtime,sid,read,binding){
+  if(current.state!=='INVALIDATED'||current.admission!=='CLOSED'||!['OPEN','RELEASE'].includes(runtime?.action)||
+     !db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='runtime_bind_failure'").get())return;
+  const row=db.prepare('SELECT * FROM runtime_bind_failure WHERE generation=?').get(current.generation);
+  if(!row)return;
+  const proof=JSON.parse(read('security/g1.json').replace(/^\uFEFF/,''));
+  const state=JSON.parse(read('security/automatic/runtime.json'));
+  if(row.sessionId!==current.sessionId || row.bootId!==current.bootId || proof.VmId!==binding.vmId ||
+     runtime.bootId!==current.bootId || proof.G1!=='PASS'||proof.Admission!=='CLOSED'||
+     windowsProofBootId(proof)!==current.bootId || proof.SessionId!==row.sessionId ||
+     proof.ParentSha256.toLowerCase()!==current.parentDigest || state.Phase!=='ACTIVE' ||
+     state.SessionId!==row.sessionId || state.VmId!==proof.VmId || state.EnvironmentId!==runtime.environmentId ||
+     proof.EnvironmentId!==state.EnvironmentId || state.FileId!==proof.ChildFileId ||
+     state.VhdId.toLowerCase()!==proof.ChildDiskId.toLowerCase() || state.ParentSha256!==proof.ParentSha256 ||
+     !['HANDOFF_UNKNOWN','HANDOFF_FENCED'].includes(row.reason) || !/^[a-f0-9]{32}$/.test(row.invocation) ||
+     !runtimeSettlement(db,current,sid,true))return;
+  return row;
+}
+
+function runtimeSettlement(db,current,sid,emptyOnly=false) {
   const requests=db.prepare('SELECT c.*,u.uploadId FROM consumed c LEFT JOIN runtime_upload u ON c.requestId=u.requestId WHERE c.generation=? ORDER BY c.usedAt,c.requestId').all(current.generation);
   const jobs=new DatabaseSync(path.join(nodeRoot,'state','jobs.sqlite'),{readOnly:true,timeout:1000});
   let projects;
   try {
     projects=new DatabaseSync(spool,{readOnly:true,timeout:1000});
     projects.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; BEGIN');
+    if(emptyOnly)return !requests.length &&
+      ['jobs','execution_attempts','active_slot'].every(name=>!jobs.prepare('SELECT 1 FROM '+name+' LIMIT 1').get()) &&
+      !projects.prepare("SELECT 1 FROM uploads WHERE sid<>'RETIRED' OR phase<>'RELEASED' OR job IS NOT NULL OR meta<>'{}' LIMIT 1").get() &&
+      ['parts','intents','outputs'].every(name=>!projects.prepare('SELECT 1 FROM '+name+' LIMIT 1').get());
     need(!jobs.prepare("SELECT 1 FROM jobs WHERE phase<>'CLOSED' LIMIT 1").get() &&
       !jobs.prepare('SELECT 1 FROM active_slot LIMIT 1').get(),'WINDOWS_JOBS_NOT_SETTLED','STORAGE');
     need(!projects.prepare("SELECT 1 FROM uploads WHERE sid=? AND phase<>'RELEASED' AND json_extract(meta,'$.busyUntil')>? LIMIT 1").get(sid,Date.now()),
@@ -319,7 +343,7 @@ function main() {
         current?.state==='INVALIDATED'?'WINDOWS_RUNTIME_RESET_INCOMPLETE':'WINDOWS_SESSION_NOT_RETIRED','AUTH');
       const grant=JSON.parse(read('security/development-grant.json'));
       console.log(JSON.stringify({operation,generation:current.generation,sessionId:current.sessionId,
-        permit:requireWindowsDevelopmentGrant(db,pin,grant)}));
+        retired:current.state==='RETIRED' && current.admission==='CLOSED',permit:requireWindowsDevelopmentGrant(db,pin,grant)}));
       return;
     }
     if(operation==='runtime-unadmitted'){
@@ -342,7 +366,8 @@ function main() {
       need(state.EnvironmentId===requested && state.VmId===binding.vmId,'WINDOWS_RUNTIME_BINDING','AUTH');
       if (!['ACTIVE','REUSABLE'].includes(state.Phase) || runtime?.environmentId!==requested || current.state!=='RETIRED' ||
           (state.Phase==='ACTIVE' && state.SessionId!==current.sessionId)) {
-        console.log(JSON.stringify({retired:false}));
+        const bindFailure=unusedBindFailure(db,current,runtime,sid,read,binding);
+        console.log(JSON.stringify({retired:false,bindFailure}));
         return;
       }
       const g1=JSON.parse(read('security/g1.json').replace(/^\uFEFF/,''));
@@ -407,14 +432,26 @@ function main() {
     }
     const runtime=windowsRuntimeSession(db,current.generation);
     if(operation==='auto-release') {
-      need(runtime && current.state==='READY','WINDOWS_RUNTIME_ACTION','AUTH');
-      console.log(JSON.stringify(controlWindowsRuntime(db,pin,current,'RELEASE')));
+      // A release request can race the failed bind between two observations.
+      // Do not retry a write. The next auto-observe will report the durable fence.
+      try {
+        need(runtime && current.state==='READY','WINDOWS_RUNTIME_ACTION','AUTH');
+        console.log(JSON.stringify(controlWindowsRuntime(db,pin,current,'RELEASE')));
+      } catch(error) {
+        if(!['WINDOWS_RUNTIME_ACTION','WINDOWS_SESSION_STALE'].includes(error.code))throw error;
+        const latest=db.prepare('SELECT s.*,h.admission FROM host_state h JOIN session s ON h.generation=s.generation WHERE h.singleton=1').get();
+        const bindFailure=latest?.sessionId===requested && unusedBindFailure(db,latest,runtime,sid,read,binding);
+        if(!bindFailure)throw error;
+        console.log(JSON.stringify({operation,bindFailure}));
+      }
       return;
     }
     if(operation==='auto-observe') {
       if (runtime) {
         const status={operation,generation:current.generation,phase:current.state,action:runtime.action,
           activity:runtime.activity,recoverable:false,consumed:!!db.prepare('SELECT 1 FROM consumed WHERE generation=?').get(current.generation)};
+        if(current.state==='INVALIDATED' && !status.consumed)
+          status.bindFailure=unusedBindFailure(db,current,runtime,sid,read,binding);
         if(current.state==='READY') {
           try { Object.assign(status,runtimeSettlement(db,current,sid),{recoverable:true}); }
           catch(error) {

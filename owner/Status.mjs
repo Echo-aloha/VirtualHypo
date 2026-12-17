@@ -41,7 +41,15 @@ export function inspect(site,offline){
   const [windows,linux]=counts;
   if(counts.some(x=>['QUARANTINED','MAINTENANCE'].includes(x.eligibility)))return 'RECOVERY_REQUIRED';
   const w=site.windowsData,guard=path.join(w,'security','automatic');
-  const last=json(site.windowsStatus);
+  const report=json(site.windowsStatus);
+  const waiting=report.Phase==='CAPACITY_WAIT';
+  const last=waiting?report.Retirement:report;
+  if(waiting && (!last || report.Reason!=='HANDOFF_CAPACITY'||report.Power!=='Off'||
+      report.PersistentRuntime!==true||report.Dispatchable!==false||last.PersistentRuntime!==true||
+      !site.windowsVm||report.VmId?.toLowerCase()!==site.windowsVm.toLowerCase()||last.VmId!==report.VmId||
+      !/^[a-f0-9]{32}$/.test(report.Invocation)||!/^[a-f0-9]{32}$/.test(last.Invocation)||
+      report.Invocation===last.Invocation||last.Continued||last.Controller!=='Stopped'||last.Adapter!=='Stopped'))
+    return 'RECOVERY_REQUIRED';
   if(last.Phase==='BLOCKED'||last.Phase==='RECOVERY_PENDING')return 'RECOVERY_REQUIRED';
   if(!offline)return counts.some(x=>x.running)?'CANCELLING':'DRAINING';
   if(counts.some(x=>x.slots||x.pending||x.remaining))return 'RECOVERY_REQUIRED';
@@ -50,6 +58,9 @@ export function inspect(site,offline){
   const unused=last.PersistentRuntime===true&&last.JobId===null&&last.Verdict===null;
   const authority=query(path.join(w,'security','ledger','authority.sqlite'),true,one=>{
     const row=one('SELECT h.generation,h.admission,s.state FROM host_state h JOIN session s ON s.generation=h.generation');
+    if(waiting && (!row||!/^[a-f0-9]{32}$/.test(last.SessionId)||
+       one('SELECT s.sessionId FROM host_state h JOIN session s ON s.generation=h.generation')?.sessionId!==last.SessionId))
+      return null;
     if(unused&&one('SELECT 1 FROM consumed c JOIN host_state h ON h.generation=c.generation LIMIT 1'))return null;
     return row;
   });
@@ -66,9 +77,14 @@ export function inspect(site,offline){
     existsSync(path.join(w,'security','business.json'))||
     ['pending.json','power.pending','stop'].some(s=>existsSync(path.join(site.linuxData,'../admin/dev-a1',s)))||
     ['dev.pause','dev.gui-hold'].some(s=>existsSync(path.join(site.linuxData,'config',s)));
+  const runtime=json(path.join(guard,'runtime.json'));
+  if(waiting && (!last.EnvironmentId||!last.RuntimeFileId||!last.RuntimeVhdId||!Number.isSafeInteger(last.Generation)||last.Generation<1||
+     runtime.SessionId!==null||runtime.VmId!==last.VmId||runtime.EnvironmentId!==last.EnvironmentId||
+     runtime.FileId!==last.RuntimeFileId||runtime.VhdId?.toLowerCase()!==last.RuntimeVhdId.toLowerCase()||
+     windows.power!=='OFF'||windows.eligibility!=='CLOSED'))return 'RECOVERY_REQUIRED';
   if(marked||authority?.state!=='RETIRED'||authority.admission!=='CLOSED'||authority.generation!==last.Generation||
     last.Phase!=='RECOVERED'||last.Power!=='Off'||last.G1!=='PASS'||last.G3!=='PASS'||!settled||last.Dispatchable!==false||
-    json(path.join(guard,'runtime.json')).Phase!=='REUSABLE'||linux.eligibility!=='CLOSED'||linux.power!=='OFF'||
+    runtime.Phase!=='REUSABLE'||linux.eligibility!=='CLOSED'||linux.power!=='OFF'||
     !l||l.epoch!==l.checkpoint||l.pending!==0||l.reservations!==0)return 'RECOVERY_REQUIRED';
   return 'STOPPED';
 }

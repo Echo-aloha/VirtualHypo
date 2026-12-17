@@ -4,7 +4,7 @@ The first public source release, V3.0.1, retains application sources from the in
 
 The transformation preserves role boundaries, CLI/MCP entry points, controllers, channels, guest code, tests, historical maintenance logic, build inputs and the offline assembly tools. Template sites for environment-specific literals replace private paths, identities and historical identifiers. Original internal object IDs, runtime hashes and internal evidence references are excluded from the public metadata.
 
-Use [VERSION_MANIFEST.json](VERSION_MANIFEST.json) for each role's registry, binding and assembler hashes. Every registry entry maps logical path to stored bytes, kind, SHA-256 and token sequence. The 54 groups in [common/shared.json](common/shared.json) refer to identical base bytes. Selected images remain role-specific. A public source hash cannot authorize a live installation.
+Use [VERSION_MANIFEST.json](VERSION_MANIFEST.json) for each role's registry, binding and assembler hashes. Every registry entry maps logical path to stored bytes, kind, SHA-256 and token sequence. The 56 groups in [common/shared.json](common/shared.json) refer to identical base bytes. Selected images remain role-specific. A public source hash cannot authorize a live installation.
 
 ## V3.0.2 public maintenance release
 
@@ -19,3 +19,11 @@ The sole parent is public V3.0.2. This release includes the V3.0.3 maintenance m
 The two Linux Controller selections, test programs and five dependency locks match the reviewed source. The panel, Windows, Client, Guest and Adapter were carried forward from the earlier milestone. The version manifest records the accepted site's version. For this maintenance release its source correlation uses the accepted Linux correction commit and tree, with the digest convention above. The public Git history is independent.
 
 The [owner guide](owner/README.md) describes the eight site-specific fields of the separate owner/site.json.in template. The source archive contains no populated control file, deployment approvals or site receipts.
+
+## V3.0.7 public source release
+
+The sole parent is public V3.0.4. This public release incorporates the V3.0.5 (Unified Harness Panel), V3.0.6 (Harness Guidance and Windows Recovery), and V3.0.7 (Direct Submission and Node Handoff) milestones. There are no public V3.0.5 or V3.0.6 tags. No internal or private Git history is imported.
+
+The source delta covers the three role selections (`client`, `linux`, `windows`), the on-demand coordination sources (`common/handoff/Gate.cs` and `common/handoff/Provision.ps1`), the updated owner status module (`owner/Status.mjs`), the shared harness panel front end and native adapter build sources (`tools/build-panel`), the offline verification fixtures (`verification/harness-panel`, `verification/v306`, `verification/v307`), and the updated scenario profiles, SBOM and release manifest. Generated `ui/panel.html` and native GUI bundles are intentionally omitted and reproduced from the [panel build inputs](verification/harness-panel/README.md) in an approved offline build environment.
+
+The correlation digest in [VERSION_MANIFEST.json](VERSION_MANIFEST.json) uses the same lowercase commit-space-tree SHA-256 convention over the formal internal V3.0.7 release registration. All verification fixtures use synthetic identities and epochs. No real host paths, user accounts, credentials, deployment records, incident-specific scripts or operational receipts are included in this repository.

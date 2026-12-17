@@ -42,7 +42,9 @@ export async function wake(role,op,readStatus,io={}){
   let requested=false,failed=false,last='SCM_WAIT',draining=false;
   while(now()<end){
     requireOwnerEnabled();
+    io.signal?.throwIfAborted();
     const v=await (io.query??query)(role);
+    io.signal?.throwIfAborted();
     if(v.state===1){
       // The Windows lifecycle task owns startup. Linux compatibility status is read-only.
       if(role==='windows' && op==='nodeStatus')throw failure('SCM_NOT_RUNNING');
