@@ -1,4 +1,4 @@
-# VirtualHypo
+# <img src="assets/brand/virtualhypo.png" width="64" height="64" align="absmiddle" alt=""> VirtualHypo
 
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-24577a)](LICENSE)  [English](README.md)
 
