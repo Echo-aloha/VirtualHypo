@@ -28,13 +28,20 @@ export async function fixture(t) {
   }
   await substitute('config.mjs', /export const home = .*/, 'export const home = ' + JSON.stringify(home))
   await cp('test/fake-hyperv.mjs', path.join(src, 'hyperv.mjs'))
-  await substitute('ssh.mjs', /export async function ssh\([\s\S]*?\n}/, `
-export function ssh(c, vm, command, options) {
+  // Keep the real SSH result classification. Substitute only the external process.
+  await substitute('ssh.mjs', "run('ssh.exe', args, options)", 'localSsh(c, vm, command, options)')
+  await substitute('ssh.mjs', /export async function loggedIn[\s\S]+/, `
+async function localSsh(c, vm, command, options) {
+  if (vm.host === 'untrusted.invalid') {
+    const { appendFile } = await import('node:fs/promises')
+    await appendFile(path.join(c.home, 'attempts'), options.input ? 'exec' : 'probe')
+    return { exitCode: 255, stderr: 'Host key verification failed.' }
+  }
   if (!command) return run(process.execPath, ['-e', 'setTimeout(()=>{},1500)'])
   if (vm.os === 'linux') return run('wsl.exe', ['--exec','bash','--noprofile','--norc','-c',command], options)
   return run('powershell.exe', command.split(' ').slice(1), options)
-}`)
-  await substitute('ssh.mjs', /export async function loggedIn[\s\S]+/, `
+}
+
 export async function loggedIn(c, vm) {
   const {existsSync} = await import('node:fs')
   return existsSync(path.join(c.home, 'login'))

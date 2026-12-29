@@ -1,6 +1,6 @@
 {
   "name": "virtualhypo",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "On-demand virtual machines for AI coding agents.",
   "license": "Apache-2.0",
   "private": true,

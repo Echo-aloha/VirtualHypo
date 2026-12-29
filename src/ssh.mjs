@@ -23,11 +23,13 @@ export function remote(vm, script, readInput = false) {
     ['powershell.exe', ...psArgs(psInit + (readInput ? winInput : '') + script)].join(' ')
 }
 
-export async function ssh(c, vm, command, options) {
+export async function ssh(c, vm, command, { userCommand = false, ...options } = {}) {
   const args = sshArgs(c, vm)
   if (command) args.push(command)
   const r = await run('ssh.exe', args, options)
-  if (r.exitCode === 255 && /host key verification failed|host identification has changed|no .*host key is known/i.test(r.stderr))
+  // A user command can itself emit an SSH diagnostic and exit 255.
+  if (!userCommand && r.exitCode === 255 &&
+      /host key verification failed|host identification has changed|no .*host key is known/i.test(r.stderr))
     fail('SSH_KEY', '请核对独立 known_hosts 中的主机指纹。' + r.stderr)
   return r
 }
@@ -68,7 +70,9 @@ if ($null -ne $LASTEXITCODE) {exit $LASTEXITCODE}
 
 export async function execute(c, vm, args) {
   const b = bootstrap(vm, args)
-  const r = await ssh(c, vm, b.command, { input: b.input, timeout: (args.timeout ?? 120) * 1000 })
+  const r = await ssh(c, vm, b.command, {
+    userCommand: true, input: b.input, timeout: (args.timeout ?? 120) * 1000
+  })
   // Closing the local SSH session can't prove the fate of remote descendants.
   if (r.timedOut || r.exitCode === null || r.exitCode === 255) r.remoteEnd = 'unknown'
   return r

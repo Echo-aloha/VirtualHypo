@@ -59,40 +59,84 @@ async function live(c, key) {
   return false
 }
 
+// Missing until is valid. Reject coercion, invalid ISO dates and overflow before comparing.
+export function validTime(n) {
+  return Number.isFinite(n) && n >= 0 && n <= 8640000000000000
+}
+
+export function deadline(c, s) {
+  const minutes = c.idleShutdownMinutes
+  const until = Object.hasOwn(s, 'until') ? s.until : 0
+  if (!validTime(s.idle) || !validTime(until) || !Number.isFinite(minutes) || minutes < 0) return null
+  const due = s.idle + minutes * 60000
+  return validTime(due) ? Math.max(due, until) : null
+}
+
 export async function locked(c, fn, mode = 'write') {
-  let unlock
-  while (!(unlock = await claim(c, 'lock'))) await sleep(40)
+  const phase = mode === 'write' ? 'control' : mode === 'read' ? 'query' : mode
+  let unlock, original, result, step = 'lock'
   try {
+    while (!(unlock = await claim(c, 'lock'))) await sleep(40)
+    step = 'read'
     const file = path.join(c.home, 'state.json')
     let state = {}
     try { state = JSON.parse(await readFile(file, 'utf8')) }
-    catch (e) { if (e.code !== 'ENOENT') throw e }
+    catch (e) { if (e.code !== 'ENOENT' || mode === 'finish') throw e }
+    step = 'leases'
+    if (!state || typeof state !== 'object' || Array.isArray(state)) throw Error('Invalid state')
     for (const { vmId } of Object.values(c.vms)) {
-      const s = state[vmId] ??= { leases: [] }
-      const count = s.leases.length
+      if (!Object.hasOwn(state, vmId)) state[vmId] = { leases: [] }
+      const s = state[vmId]
+      if (!Array.isArray(s?.leases)) throw Error('Invalid leases')
       const active = []
-      for (const key of s.leases) if (await live(c, key)) active.push(key)
-      s.leases = active
-      if (count && !active.length) s.idle = Date.now()
-    }
-    if (mode === 'read') return await fn(state)
-    try {
-      return await fn(state)
-    } finally {
-      const tmp = file + '.' + randomUUID()
-      await writeFile(tmp, JSON.stringify(state), { flag: 'wx' })
-      await rename(tmp, file)
-      if (mode === 'write' && managed(c, state).length && !c.timerWarning) {
-        try { await ensureTimer(c) }
-        catch (e) { c.timerWarning = `TIMER_START: 自动关机计时器启动未确认，请检查虚拟机状态。 ${e.message}` }
+      for (const key of s.leases) {
+        if (typeof key !== 'string' || !key) throw Error('Invalid lease')
+        if (await live(c, key)) active.push(key)
       }
+      // Any writer may be first after a crash. Commit the pause and removal together.
+      if (active.length !== s.leases.length && s.boot && !s.paused) {
+        s.paused = 'task end unconfirmed'
+        if (mode === 'read') s.pausePending = true
+      }
+      s.leases = active
     }
-  } finally { unlock() }
+    step = 'callback'
+    if (mode === 'read') return await fn(state)
+    try { result = await fn(state) }
+    catch (e) {
+      if (mode === 'finish') throw e
+      original = e
+    }
+    step = 'write'
+    const tmp = file + '.' + randomUUID()
+    await writeFile(tmp, JSON.stringify(state), { flag: 'wx' })
+    step = 'rename'
+    await rename(tmp, file)
+    step = 'committed'
+    if (mode !== 'timer' && managed(c, state).length && !c.timerWarning) {
+      try { await ensureTimer(c) }
+      catch (e) { c.timerWarning = `TIMER_START: 自动关机计时器启动未确认，请检查虚拟机状态。 ${e.message}` }
+    }
+    if (original) throw original
+    return result
+  } catch (e) {
+    if (step === 'committed' || (mode === 'read' && step === 'callback')) {
+      e.details = { phase, state: step === 'committed' ? 'CONFIRMED' : 'READ_ONLY' }
+      throw e
+    }
+    // Do not expose file paths, raw JSON or the arguments of a rejected operation.
+    const error = new Error(`State ${step} failed during ${phase}`, { cause: e })
+    error.code = e.code ?? 'ERROR'
+    error.details = { phase, step, state: mode === 'read' ? 'READ_ONLY' : 'UNCONFIRMED' }
+    if (original) error.businessError = original
+    if (c.actions?.length) error.details.actions = c.actions
+    throw error
+  } finally { unlock?.() }
 }
 
 export function managed(c, state) {
   return Object.values(c.vms).filter(vm => {
     const s = state[vm.vmId]
-    return c.idleShutdownMinutes && s.boot && !s.paused
+    return c.idleShutdownMinutes && s.boot && !s.paused && deadline(c, s) !== null
   })
 }

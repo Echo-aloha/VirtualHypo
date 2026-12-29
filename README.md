@@ -1,6 +1,6 @@
 # <img src="assets/brand/virtualhypo.png" width="64" height="64" align="absmiddle" alt="">VirtualHypo
 
-[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-24577a)](LICENSE)  [简体中文](README.zh-CN.md)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-24577a)](LICENSE)  [简体中文](README.zh-CN.md)  ·  [v0.1.1 · SSH Result Preservation](CHANGELOG.md)
 
 **On-demand Hyper-V virtual machines for AI coding agents.**
 
@@ -12,7 +12,7 @@ With the [example instructions](#choosing-a-guest), your agent can choose Linux 
 
 You provide the VMs. One is enough. No custom guest agent or always-on VirtualHypo service is required.
 
-[Setup](#setup) · [First task](#first-task) · [Connect an agent](#connect-an-agent) · [CLI and MCP](#reference) · [Troubleshooting](#troubleshooting)
+[Setup](#setup) · [First task](#first-task) · [Connect an agent](#connect-an-agent) · [CLI and MCP](#reference) · [Command results](#command-results) · [Troubleshooting](#troubleshooting)
 
 ```mermaid
 flowchart TB
@@ -145,7 +145,7 @@ In the same host PowerShell session, run `vh status`. It lists the configured VM
 | Linux | `vh exec linux 'uname -a'` | Linux kernel information |
 | Windows | `vh exec win 'Get-Location'` | A Windows working directory |
 
-`vh exec` starts the guest if needed and waits for SSH. Check that `exitCode` is 0. For a running VM with `ssh: false`, check `sshError`, the address, `sshd`, key permissions and the exact entry in `known_hosts`.
+`vh exec` starts the guest if needed and waits for SSH. For these examples, check for `exitCode: 0` and the expected output. See [command results](#command-results) before retrying. For a running VM with `ssh: false`, check `sshError`, the address, `sshd`, key permissions and the exact entry in `known_hosts`.
 
 ### Transfer a file and bring back the result
 
@@ -200,7 +200,7 @@ Open a new session and confirm that five tools appear. Call `vm_control` with `{
 | DSH | Configure its MCP client in the active Cordis configuration and forward the Windows environment. |
 | OpenCode | Register a local stdio server in the active MCP configuration. Check tool discovery in a new session. |
 
-These clients have made real tool calls. Configuration and approvals vary by version. Other stdio clients, including Claude Code, have not been verified here.
+These clients have made real tool calls with v0.1.0. After upgrading, restart each MCP connection and check that `serverInfo.version` is `0.1.1`. Configuration and approvals vary by version. Other stdio clients, including Claude Code, have not been verified here.
 
 ### Choosing a guest
 
@@ -232,9 +232,49 @@ Try these tasks after installing the required tools in the guests:
 
 - `vh ssh linux` opens an interactive SSH session and holds a task lease. `vh mcp` starts a stdio server. Both are CLI-only entry points.
 - `exec` runs noninteractively in Bash or Windows PowerShell 5.1. For example, `vh exec linux 'npm test' --cwd /tmp/project --timeout 300`. The default command timeout is 120 seconds, separate from SSH readiness. Use a JSON object for `--env` and preserve its double quotes when passing it through your shell.
-- Check `exitCode`, `stdout`, `stderr`, `durationMs`, `timedOut` and `truncated`. A nonzero guest exit is a result, so the CLI can still succeed. Output is limited to 64 KiB combined. Write large results to a file and pull it. If `remoteEnd` is `unknown`, the command may still be running and automatic shutdown is paused. Investigate before retrying.
+- Check `exitCode`, `stdout`, `stderr`, `durationMs`, `timedOut` and `truncated`. A nonzero guest exit is a result, so the CLI can still succeed. Output is limited to 64 KiB combined. Write large results to a file and pull it. If `remoteEnd` is `unknown`, the command may still be running and automatic shutdown is paused if the state change is saved. Investigate before retrying.
 - Push merges directory contents and skips `.git`, `node_modules` and `.ssh`. Review other files, including `.env`, before sending. Pull to a new path. Use absolute guest paths (drive-qualified on Windows) and preferably absolute host paths in MCP. Transfer ordinary files and directories only. Avoid links, roots, home directories themselves, `..` and `.ssh`. Unix executable modes may need to be set in the guest.
 - `vh snap linux list` lists checkpoints. `vh snap linux create before-build` creates one. Only checkpoints with no children can be deleted. **Restoring stops a running guest and discards later changes.** It may restore an ancestor and does not create a safety copy. Keep [independent backups](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/checkpoints) and confirm the returned power state.
+
+### Command results
+
+**Check the call and the command separately.** A CLI process exit of 0 or an MCP response without `isError: true` can carry a failed command. For MCP, parse the JSON in `content[0].text` after checking `isError`. Read `exitCode`, `timedOut`, `truncated` and `remoteEnd`, then verify the expected output or artifact. A message on stderr alone cannot establish failure.
+
+| When | What to do |
+| --- | --- |
+| The readiness probe returns `SSH_KEY` | The command was not sent. Verify the address and host key through a trusted console. |
+| The command returns `exitCode: 255` and `remoteEnd: "unknown"` | Either SSH or the program could have produced the diagnostic, even if it says `Host key verification failed.` Both output streams are preserved within the shared limit. Idle shutdown pauses when the update is saved. |
+| The call times out or the exit code is null | Treat the outcome as unknown. Closing the local SSH process cannot confirm that work on the guest stopped. |
+
+**Never retry an uncertain command automatically.** Check the host identity, running processes and any files the command might have changed. With v0.1.1, integrations that used only `SSH_KEY`, the CLI process code or MCP's `isError` must also handle 255 and `remoteEnd`. The probe and command use separate SSH connections.
+
+**If saving state fails, keep the error response.** The CLI exits with 1 and writes JSON to stderr. MCP returns JSON in the error text. Keep `code` and `message`, then inspect `details` when present.
+
+- `phase: register` with `localSubmission: NOT_SENT` means the task was not submitted. Startup may already have run. Check `actions`. For `phase: finish`, read `result` for the original command result or `businessError` for a concurrent failure. A transfer may have completed. Never replay an operation based on the outer error alone.
+- `state: UNCONFIRMED` means the state change is unverified. An SSH exit code is evidence for this invocation. Local submission does not prove remote receipt or completion. Check the guest and artifacts independently. Preserve existing pauses and avoid replacing state from temporary files.
+- If a registered task disappears before finalization, VirtualHypo suspends idle shutdown for the managed boot. A read-only status can show `activeTasks: 0`, `managed: false` and `pausePending: true` before the next writer saves the pause. Missing or invalid idle time and invalid keep-alive times also prevent automatic shutdown. Verify that work has ended before an explicit shutdown. Drain older clients and timers before changing versions.
+
+### Windows PowerShell scripts
+
+Send the check, refusal and action as one `command`. VirtualHypo reads the complete script before Windows PowerShell 5.1 runs it with `$ErrorActionPreference = 'Stop'`. Feeding separate statements to a nested `pwsh -Command -` can let later actions run after a failed check and return 0. Check `$LASTEXITCODE` immediately after each native program. A later program can overwrite it. An explicit `Write-Error -ErrorAction Continue` can also leave the block with exit code 0.
+
+This example uses the setup variable `$vhCli` and intentionally rejects the action. Expect `CHECK_FAILED` in the result and a local exception. Set `$approved` to `$true` to try the harmless success path.
+
+```powershell
+# The example denies the action. Pass the full string to Node as one argument.
+$script = @'
+$approved = $false
+if (-not $approved) { throw 'CHECK_FAILED' }
+cmd.exe /d /c exit 0
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+'ACTION_COMPLETED'
+'@
+$json = node $vhCli exec win $script
+if ($LASTEXITCODE -ne 0) { throw 'VirtualHypo call failed' }
+$r = $json | ConvertFrom-Json -ErrorAction Stop
+if ($r.exitCode -ne 0 -or $r.timedOut -or $r.truncated -or $r.remoteEnd -eq 'unknown' -or
+    $r.stdout.Trim() -ne 'ACTION_COMPLETED') { throw 'Completion unconfirmed. Verify the outcome first.' }
+```
 
 ## Troubleshooting
 
